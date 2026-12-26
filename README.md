@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
 
 On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
 
-> **Statut : démarrage.** La solution contient la coquille installable (US-001 à US-003). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-004). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
 
 ## Documents de référence
 
@@ -38,6 +38,13 @@ dotnet publish src/Wasl.Web -c Release -o artifacts/web
 # servir artifacts/web/wwwroot avec n'importe quel serveur statique (le chemin de base doit être "/")
 ```
 
+Le module IndexedDB se vérifie aussi dans un vrai navigateur (Playwright requis, hors CI) :
+
+```bash
+npm i -g playwright && npx playwright install chromium
+node tools/storage-browser-test/run.mjs
+```
+
 Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application » (Chrome, Edge) ou « Sur l'écran d'accueil » (Safari iOS).
 
 ## Structure
@@ -46,18 +53,20 @@ Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application » 
 |---|---|---|
 | `Wasl.Domain` | Entités, règles métier, algorithmes. Aucune dépendance externe. | Tous |
 | `Wasl.Application` | Cas d'usage, interfaces (dépôts, services externes). | Tous |
-| `Wasl.Client.Core` | Services du client : stockage local, synchronisation, appels à l'IA. Sans interface. | Web, Desktop, MAUI |
+| `Wasl.Client.Core` | Services du client : dépôts, migrations du schéma, synchronisation, appels à l'IA. Sans interface, sans dépendance au navigateur. | Web, Desktop, MAUI |
+| `Wasl.Client.Web` | Ce qui touche le navigateur : stockage IndexedDB (module JavaScript). | Web seulement |
 | `Wasl.UI` | Bibliothèque Razor : toute l'interface. | Web (Blazor WebAssembly), MAUI Blazor Hybrid |
 | `Wasl.Web` | Hôte de la PWA : composition, manifeste, icônes, service worker. | — |
 | `tests/Wasl.Domain.Tests` | Tests unitaires du domaine. | — |
 | `tests/Wasl.Client.Core.Tests` | Tests des dépôts et de l'enregistrement des services. | — |
+| `tests/Wasl.Client.Web.Tests` | Tests de l'adaptateur IndexedDB avec un faux navigateur. | — |
 | `tests/Wasl.Web.Tests` | Contrôles du manifeste, du service worker et des traductions. | — |
 
-Dépendances : `Web → UI, Client.Core → Application → Domain`. L'interface ne connaît pas l'hôte.
+Dépendances : `Web → UI, Client.Web, Client.Core → Application → Domain` (`Client.Web → Client.Core`). L'interface ne connaît pas l'hôte.
 
 ### Ajouter plus tard Desktop et applications natives
 
-Un hôte **.NET MAUI Blazor Hybrid** (`Wasl.Maui`) référencera `Wasl.UI`, `Wasl.Client.Core`, `Wasl.Application` et `Wasl.Domain`, comme `Wasl.Web`. Il fournira ses propres implémentations des services dépendants de la plateforme (stockage SQLite, caméra, fichiers). Voir `docs/adr/0002-hotes-web-et-maui.md`.
+Un hôte **.NET MAUI Blazor Hybrid** (`Wasl.Maui`) référencera `Wasl.UI`, `Wasl.Client.Core`, `Wasl.Application` et `Wasl.Domain`, comme `Wasl.Web`, mais pas `Wasl.Client.Web`. Il fournira ses propres implémentations des services dépendants de la plateforme (`IDocumentStore` sur SQLite, `IStorageInitializer`, caméra, fichiers). Voir `docs/adr/0002-hotes-web-et-maui.md`.
 
 ## Conventions
 

@@ -1,5 +1,6 @@
 @page "/plus"
 @inject IStringLocalizer<Strings> L
+@inject IStorageInitializer Storage
 
 <PageTitle>@L["Nav_More"] · @L["App_Name"]</PageTitle>
 
@@ -13,4 +14,24 @@
         <dt>@L["About_Version"]</dt>
         <dd>@AppInfo.Version</dd>
     </dl>
+
+    <h2>@L["Storage_Title"]</h2>
+    <dl class="facts">
+        <dt>@L["Storage_Persistence"]</dt>
+        <dd>@PersistenceText()</dd>
+    </dl>
 </section>
+
+@code {
+    private PersistenceState _persistence = PersistenceState.Unknown;
+
+    protected override async Task OnInitializedAsync() => _persistence = (await Storage.InitializeAsync()).Persistence;
+
+    private string PersistenceText() => _persistence switch
+    {
+        PersistenceState.Granted => L["Storage_Persistence_Granted"].Value,
+        PersistenceState.Denied => L["Storage_Persistence_Denied"].Value,
+        PersistenceState.NotSupported => L["Storage_Persistence_NotSupported"].Value,
+        _ => string.Empty,
+    };
+}

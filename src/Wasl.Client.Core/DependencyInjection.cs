@@ -15,13 +15,22 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>
-    /// Enregistre le dépôt d'un type d'entité. Provisoirement en mémoire ; l'US-004 le remplacera par IndexedDB
-    /// sans changer les appelants.
-    /// </summary>
+    /// <summary>Enregistre le dépôt d'un type d'entité en mémoire (tests, démonstration). Les données disparaissent au rechargement.</summary>
     public static IServiceCollection AddRepository<T>(this IServiceCollection services) where T : Entity
     {
         services.TryAddSingleton<IRepository<T>, InMemoryRepository<T>>();
+        return services;
+    }
+
+    /// <summary>
+    /// Enregistre le dépôt persistant d'un type d'entité, rangé dans la collection indiquée.
+    /// La collection doit être créée par une migration (<see cref="SchemaMigrations"/>) et l'hôte doit fournir un
+    /// <see cref="IDocumentStore"/> (voir <c>AddWaslBrowserStorage</c> pour le web).
+    /// </summary>
+    public static IServiceCollection AddDocumentRepository<T>(this IServiceCollection services, string collection) where T : Entity
+    {
+        services.TryAddSingleton<IRepository<T>>(provider => new DocumentRepository<T>(
+            provider.GetRequiredService<IDocumentStore>(), collection, provider.GetRequiredService<TimeProvider>()));
         return services;
     }
 }

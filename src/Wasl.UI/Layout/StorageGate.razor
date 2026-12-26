@@ -1,0 +1,45 @@
+@inject IStorageInitializer Storage
+@inject IStringLocalizer<Strings> L
+
+@* Affiche l'application seulement quand le stockage local est prêt ; sinon un message clair à la place d'un écran vide. *@
+@if (_status is null)
+{
+    <div class="splash" role="status">
+        <p class="muted">@L["Storage_Loading"]</p>
+    </div>
+}
+else if (!_status.IsAvailable)
+{
+    <section class="page" role="alert">
+        <h1>@L["Storage_Unavailable_Title"]</h1>
+        <p>@Reason()</p>
+        <button type="button" class="button" @onclick="RetryAsync">@L["Storage_Retry"]</button>
+    </section>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private StorageStatus? _status;
+
+    protected override async Task OnInitializedAsync() => _status = await Storage.InitializeAsync();
+
+    private async Task RetryAsync()
+    {
+        _status = null;
+        _status = await Storage.InitializeAsync();
+    }
+
+    private string Reason() => _status!.Failure switch
+    {
+        StorageFailure.Unsupported => L["Storage_Unavailable_Unsupported"].Value,
+        StorageFailure.SchemaTooNew => L["Storage_Unavailable_SchemaTooNew"].Value,
+        StorageFailure.BlockedByOtherTab => L["Storage_Unavailable_Blocked"].Value,
+        _ => L["Storage_Unavailable_Unknown"].Value,
+    };
+}
