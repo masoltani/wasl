@@ -16,3 +16,7 @@ La version courante est définie dans `Directory.Build.props`.
 - Tests xUnit avec AutoFixture et AwesomeAssertions, structurés en Arrange / Act / Assert.
 - Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
 - Contrôle des licences de toutes les dépendances (`tools/check-licenses.sh`, exécuté par la CI) : seules les licences permissives sont acceptées.
+
+### Corrigé
+
+- Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.

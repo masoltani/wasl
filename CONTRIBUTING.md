@@ -50,7 +50,7 @@ Wasl peut être commercialisé un jour : **toute dépendance doit avoir une lice
 
 - Avant d'ajouter un paquet, lire sa licence. Méfiance envers les paquets passés d'une licence libre à une licence commerciale (cas de FluentAssertions 8) : épingler la dernière version libre ou choisir un fork.
 - Ajouter une licence à la liste est une décision à documenter (voir `docs/adr/0006-licences-des-dependances.md`).
-- Un ancien paquet qui ne déclare qu'une adresse de licence est signalé comme « illisible » : lire sa licence à la main, puis l'ignorer explicitement avec un commentaire qui dit pourquoi.
+- Un ancien paquet qui ne déclare qu'une adresse de licence est signalé comme « illisible » : lire sa licence à la main, puis l'ignorer explicitement avec un commentaire qui dit pourquoi. Les exceptions ne valent que pour les projets de test (liste `TEST_ONLY_UNREADABLE` dans `tools/check-licenses.sh`) ; le code livré n'en a aucune.
 - Le contrôle ne couvre que les paquets NuGet : les scripts JavaScript, polices et images ajoutés à la main se vérifient à la main.
 
 ## Avant de proposer un changement

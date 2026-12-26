@@ -1,0 +1,125 @@
+From 49730daf8da280450cf52249732d3cf86a179440 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:43:02 +0000
+Subject: [PATCH] Licences - ignorer 4 dependances de test illisibles (tests/
+ uniquement)
+
+- Fare, xunit.abstractions, NETStandard.Library 1.6.1, Microsoft.NETCore.Platforms 1.1.0
+  ne declarent qu'une adresse de licence : l'outil les signale illisibles
+- Exception par nom, uniquement sous tests/ ; src/ reste sans exception
+- Les deux paquets Microsoft ne sont PAS declares MIT (adresse fwlink ambigue)
+- ADR 0006, CONTRIBUTING, CHANGELOG, autotest avec la meme liste
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                              |  4 ++++
+ CONTRIBUTING.md                           |  2 +-
+ docs/adr/0006-licences-des-dependances.md |  9 +++++++++
+ tools/check-licenses.sh                   | 24 ++++++++++++++++++++---
+ 4 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 58d96e1..42aff0f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -21,3 +21,7 @@ La version courante est définie dans `Directory.Build.props`.
+ - Tests xUnit avec AutoFixture et AwesomeAssertions, structurés en Arrange / Act / Assert.
+ - Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
+ - Contrôle des licences de toutes les dépendances (`tools/check-licenses.sh`, exécuté par la CI) : seules les licences permissives sont acceptées.
++
++### Corrigé
++
++- Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index f7877a4..997d4cd 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -50,7 +50,7 @@ Wasl peut être commercialisé un jour : **toute dépendance doit avoir une lice
+ 
+ - Avant d'ajouter un paquet, lire sa licence. Méfiance envers les paquets passés d'une licence libre à une licence commerciale (cas de FluentAssertions 8) : épingler la dernière version libre ou choisir un fork.
+ - Ajouter une licence à la liste est une décision à documenter (voir `docs/adr/0006-licences-des-dependances.md`).
+-- Un ancien paquet qui ne déclare qu'une adresse de licence est signalé comme « illisible » : lire sa licence à la main, puis l'ignorer explicitement avec un commentaire qui dit pourquoi.
++- Un ancien paquet qui ne déclare qu'une adresse de licence est signalé comme « illisible » : lire sa licence à la main, puis l'ignorer explicitement avec un commentaire qui dit pourquoi. Les exceptions ne valent que pour les projets de test (liste `TEST_ONLY_UNREADABLE` dans `tools/check-licenses.sh`) ; le code livré n'en a aucune.
+ - Le contrôle ne couvre que les paquets NuGet : les scripts JavaScript, polices et images ajoutés à la main se vérifient à la main.
+ 
+ ## Avant de proposer un changement
+diff --git a/docs/adr/0006-licences-des-dependances.md b/docs/adr/0006-licences-des-dependances.md
+index 4e0f58c..7d3f871 100644
+--- a/docs/adr/0006-licences-des-dependances.md
++++ b/docs/adr/0006-licences-des-dependances.md
+@@ -14,6 +14,15 @@ Wasl peut être commercialisé un jour. Une licence de dépendance qui change (F
+ - Ajouter une licence à la liste, ou ignorer un paquet, est une décision écrite ici ou dans le commentaire du script.
+ - Pour les tests, AwesomeAssertions (Apache-2.0) remplace FluentAssertions 8.
+ 
++## Exception pour quatre paquets de test (26/12/2026)
++
++Au premier passage de la CI, quatre dépendances transitives des **projets de test** ont été signalées « illisibles » parce qu'elles ne déclarent qu'une adresse de licence : `Fare` et `NETStandard.Library` 1.6.1 / `Microsoft.NETCore.Platforms` 1.1.0 (tirés par AutoFixture), `xunit.abstractions` (tiré par xUnit).
++
++- Ils sont ignorés **par nom et uniquement sous `tests/`** (liste `TEST_ONLY_UNREADABLE` dans `tools/check-licenses.sh`). Le code livré (`src/`) n'a aucune exception : si l'un d'eux y apparaissait, la CI échouerait.
++- Raison : ils servent à compiler et exécuter les tests, ne sont ni livrés ni redistribués, donc leur licence ne pèse pas sur une commercialisation.
++- **Ce qui est vérifié et ce qui ne l'est pas.** `Fare` : indiqué MIT par une fiche de suivi de dépendances, fichier de licence non lu. `xunit.abstractions` : dépôt xUnit, fichier non lu. Les deux paquets Microsoft : l'adresse `fwlink/?LinkId=329770` a désigné la « Microsoft .NET Library License » (propriétaire gratuite, avec conditions de redistribution), puis, depuis 2024, une page qui précise n'être pas une licence ; Microsoft n'a pas tranché pour ces paquets. On ne les déclare donc **pas** MIT.
++- À revoir si un de ces paquets quitte les tests, ou si AutoFixture et xUnit publient des versions qui ne les tirent plus (la liste pourra alors se vider).
++
+ ## Conséquences
+ 
+ - Un ancien paquet qui ne déclare qu'une adresse de licence est signalé « illisible » : sa licence se lit à la main avant de l'ignorer.
+diff --git a/tools/check-licenses.sh b/tools/check-licenses.sh
+index 8c8c681..d32e757 100755
+--- a/tools/check-licenses.sh
++++ b/tools/check-licenses.sh
+@@ -7,7 +7,8 @@
+ #
+ # Le contrôle échoue si une dépendance a une licence hors de la liste ci-dessous, ou si sa licence est illisible.
+ # Dans ce dernier cas (ancien paquet qui ne déclare qu'une adresse de licence), lire la licence à la main, puis
+-# ajouter -ignore "Nom.Du.Paquet" à l'appel de `run` ci-dessous, avec un commentaire qui dit pourquoi.
++# ajouter son nom à TEST_ONLY_UNREADABLE ci-dessous, avec un commentaire qui dit pourquoi. Cette liste ne vaut que pour
++# les projets de test : le code livré (src) n'a aucune exception.
+ 
+ set -uo pipefail
+ cd "$(dirname "$0")/.."
+@@ -16,6 +17,18 @@ cd "$(dirname "$0")/.."
+ # En ajouter une est une décision à prendre consciemment (voir docs/adr/0006-licences-des-dependances.md).
+ ALLOWED="MIT;Apache-2.0;BSD-2-Clause;BSD-3-Clause;ISC"
+ 
++# Paquets dont la licence n'est déclarée que par une adresse (illisible pour l'outil), présents UNIQUEMENT dans les
++# projets de test (dépendances d'AutoFixture et de xUnit). Ils ne sont jamais livrés avec l'application.
++# Ignorés par nom, donc pour toutes leurs versions. Constat du 26/12/2026, à relire si la liste change :
++#   - Fare : licence d'après la fiche de dépôt de paquets consultée : MIT ; le fichier de licence n'a pas pu être ouvert.
++#   - xunit.abstractions : licence du dépôt xUnit (Apache-2.0 pour xUnit) ; fichier non ouvert.
++#   - NETStandard.Library 1.6.1 et Microsoft.NETCore.Platforms 1.1.0 : l'adresse fwlink 329770 désignait la
++#     « Microsoft .NET Library License » (licence propriétaire gratuite, redistribution encadrée), puis une page qui
++#     dit n'être « pas une licence ». Ambigu : on n'écrit PAS « MIT ». Acceptable ici parce que ces paquets ne servent
++#     qu'à compiler et exécuter les tests, et ne sont ni livrés ni redistribués. S'ils apparaissaient sous src, le
++#     contrôle échouerait (src n'a pas d'exception).
++TEST_ONLY_UNREADABLE="Fare;xunit.abstractions;NETStandard.Library;Microsoft.NETCore.Platforms"
++
+ run() { dotnet tool run nuget-license "$@"; }
+ 
+ if ! find src tests -name project.assets.json -path '*/obj/*' | grep -q .; then
+@@ -26,7 +39,11 @@ fi
+ failed=0
+ while IFS= read -r project; do
+   echo "== $project"
+-  if ! run -i "$project" -t -a "$ALLOWED" -err; then
++  extra=()
++  case "$project" in
++    tests/*) extra=(-ignore "$TEST_ONLY_UNREADABLE") ;;
++  esac
++  if ! run -i "$project" -t -a "$ALLOWED" ${extra[@]+"${extra[@]}"} -err; then
+     echo "ÉCHEC : licence non autorisée ou illisible dans $project" >&2
+     failed=1
+   fi
+@@ -36,7 +53,8 @@ done < <(find src tests -name '*.csproj' | sort)
+ # Sinon son code de sortie ne signalerait jamais rien et ce contrôle donnerait une fausse assurance.
+ probe="tests/Wasl.Domain.Tests/Wasl.Domain.Tests.csproj"
+ echo "== Autotest"
+-if run -i "$probe" -t -a "MIT" -err >/dev/null 2>&1; then
++# (avec la même liste d'exceptions que le contrôle : seul un vrai écart de licence doit faire échouer l'outil)
++if run -i "$probe" -t -a "MIT" -ignore "$TEST_ONLY_UNREADABLE" -err >/dev/null 2>&1; then
+   echo "ÉCHEC : l'outil ne signale rien avec une liste trop stricte. Son code de sortie n'est pas fiable :" >&2
+   echo "lire sa sortie JSON (-o Json) à la place avant de s'y fier." >&2
+   exit 2
+-- 
+2.43.0
+

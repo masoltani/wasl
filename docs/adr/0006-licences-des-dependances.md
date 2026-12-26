@@ -14,6 +14,15 @@ Wasl peut être commercialisé un jour. Une licence de dépendance qui change (F
 - Ajouter une licence à la liste, ou ignorer un paquet, est une décision écrite ici ou dans le commentaire du script.
 - Pour les tests, AwesomeAssertions (Apache-2.0) remplace FluentAssertions 8.
 
+## Exception pour quatre paquets de test (26/12/2026)
+
+Au premier passage de la CI, quatre dépendances transitives des **projets de test** ont été signalées « illisibles » parce qu'elles ne déclarent qu'une adresse de licence : `Fare` et `NETStandard.Library` 1.6.1 / `Microsoft.NETCore.Platforms` 1.1.0 (tirés par AutoFixture), `xunit.abstractions` (tiré par xUnit).
+
+- Ils sont ignorés **par nom et uniquement sous `tests/`** (liste `TEST_ONLY_UNREADABLE` dans `tools/check-licenses.sh`). Le code livré (`src/`) n'a aucune exception : si l'un d'eux y apparaissait, la CI échouerait.
+- Raison : ils servent à compiler et exécuter les tests, ne sont ni livrés ni redistribués, donc leur licence ne pèse pas sur une commercialisation.
+- **Ce qui est vérifié et ce qui ne l'est pas.** `Fare` : indiqué MIT par une fiche de suivi de dépendances, fichier de licence non lu. `xunit.abstractions` : dépôt xUnit, fichier non lu. Les deux paquets Microsoft : l'adresse `fwlink/?LinkId=329770` a désigné la « Microsoft .NET Library License » (propriétaire gratuite, avec conditions de redistribution), puis, depuis 2024, une page qui précise n'être pas une licence ; Microsoft n'a pas tranché pour ces paquets. On ne les déclare donc **pas** MIT.
+- À revoir si un de ces paquets quitte les tests, ou si AutoFixture et xUnit publient des versions qui ne les tirent plus (la liste pourra alors se vider).
+
 ## Conséquences
 
 - Un ancien paquet qui ne déclare qu'une adresse de licence est signalé « illisible » : sa licence se lit à la main avant de l'ignorer.
