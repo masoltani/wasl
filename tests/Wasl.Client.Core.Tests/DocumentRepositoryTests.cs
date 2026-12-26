@@ -1,0 +1,318 @@
+using System.Text.Json;
+using AutoFixture;
+using AwesomeAssertions;
+using Wasl.Client.Core.Storage;
+using Wasl.Domain;
+
+namespace Wasl.Client.Core.Tests;
+
+public class DocumentRepositoryTests
+{
+    public sealed class Sample : Entity
+    {
+        public string Label { get; set; } = string.Empty;
+
+        public decimal Amount { get; set; }
+    }
+
+    /// <summary>Stockage de documents en mémoire, qui garde les JSON tels quels comme le ferait IndexedDB.</summary>
+    private sealed class FakeDocumentStore : IDocumentStore
+    {
+        public Dictionary<string, Dictionary<string, string>> Collections { get; } = [];
+
+        public Task<string?> GetAsync(string collection, string key, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Documents(collection).GetValueOrDefault(key));
+
+        public Task<IReadOnlyList<string>> ListAsync(string collection, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(Documents(collection).Values.ToList());
+
+        public Task<bool> AddAsync(string collection, string json, CancellationToken cancellationToken = default)
+        {
+            var key = KeyOf(json);
+            return Task.FromResult(Documents(collection).TryAdd(key, json));
+        }
+
+        public Task PutAsync(string collection, string json, CancellationToken cancellationToken = default)
+        {
+            Documents(collection)[KeyOf(json)] = json;
+            return Task.CompletedTask;
+        }
+
+        public Dictionary<string, string> Documents(string collection)
+        {
+            if (!Collections.TryGetValue(collection, out var documents))
+            {
+                documents = [];
+                Collections[collection] = documents;
+            }
+
+            return documents;
+        }
+
+        private static string KeyOf(string json) => JsonDocument.Parse(json).RootElement.GetProperty("id").GetString()!;
+    }
+
+    private sealed class ControlledTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+
+        public void Advance(TimeSpan duration) => _now += duration;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+
+    private const string Collection = "samples";
+
+    private readonly Fixture _fixture = new();
+    private readonly DateTimeOffset _start = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
+
+    private Sample NewSample() => new() { Label = _fixture.Create<string>(), Amount = 12.34m };
+
+    private (DocumentRepository<Sample> Repository, FakeDocumentStore Store, ControlledTimeProvider Clock) CreateSut()
+    {
+        var store = new FakeDocumentStore();
+        var clock = new ControlledTimeProvider(_start);
+        return (new DocumentRepository<Sample>(store, Collection, clock), store, clock);
+    }
+
+    [Fact]
+    public async Task AddAsync_sets_creation_and_modification_dates_to_now()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+        var sample = NewSample();
+
+        // Act
+        await repository.AddAsync(sample);
+
+        // Assert
+        sample.CreatedAt.Should().Be(_start);
+        sample.UpdatedAt.Should().Be(_start);
+        sample.DeletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AddAsync_stores_the_document_under_its_id_in_the_collection()
+    {
+        // Arrange
+        var (repository, store, _) = CreateSut();
+        var sample = NewSample();
+
+        // Act
+        await repository.AddAsync(sample);
+
+        // Assert
+        store.Documents(Collection).Should().ContainKey(sample.Id.ToString());
+    }
+
+    [Fact]
+    public async Task AddAsync_writes_property_names_in_camel_case()
+    {
+        // Arrange
+        var (repository, store, _) = CreateSut();
+        var sample = NewSample();
+
+        // Act
+        await repository.AddAsync(sample);
+
+        // Assert
+        var root = JsonDocument.Parse(store.Documents(Collection)[sample.Id.ToString()]).RootElement;
+        root.EnumerateObject().Select(property => property.Name)
+            .Should().Contain(new[] { "id", "createdAt", "updatedAt", "deletedAt", "label", "amount" });
+    }
+
+    [Fact]
+    public async Task AddAsync_with_an_existing_id_throws_and_keeps_the_stored_document()
+    {
+        // Arrange
+        var (repository, store, _) = CreateSut();
+        var original = NewSample();
+        await repository.AddAsync(original);
+        var stored = store.Documents(Collection)[original.Id.ToString()];
+        var duplicate = new Sample { Id = original.Id, Label = _fixture.Create<string>() };
+
+        // Act
+        var act = () => repository.AddAsync(duplicate);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        store.Documents(Collection)[original.Id.ToString()].Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task GetAsync_returns_a_copy_with_the_stored_values()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+
+        // Act
+        var loaded = await repository.GetAsync(sample.Id);
+
+        // Assert
+        loaded.Should().NotBeNull();
+        loaded.Should().NotBeSameAs(sample);
+        loaded.Should().BeEquivalentTo(sample);
+    }
+
+    [Fact]
+    public async Task GetAsync_returns_null_for_an_unknown_id()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+
+        // Act
+        var loaded = await repository.GetAsync(Guid.CreateVersion7());
+
+        // Assert
+        loaded.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Data_written_by_one_repository_is_read_by_a_new_one_on_the_same_store()
+    {
+        // Arrange
+        var (first, store, clock) = CreateSut();
+        var sample = NewSample();
+        await first.AddAsync(sample);
+        var second = new DocumentRepository<Sample>(store, Collection, clock);
+
+        // Act
+        var loaded = await second.GetAsync(sample.Id);
+
+        // Assert
+        loaded.Should().BeEquivalentTo(sample);
+    }
+
+    [Fact]
+    public async Task ListAsync_returns_active_entities_only()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+        var kept = NewSample();
+        var removed = NewSample();
+        await repository.AddAsync(kept);
+        await repository.AddAsync(removed);
+        await repository.DeleteAsync(removed.Id);
+
+        // Act
+        var list = await repository.ListAsync();
+
+        // Assert
+        list.Select(item => item.Id).Should().BeEquivalentTo(new[] { kept.Id });
+    }
+
+    [Fact]
+    public async Task UpdateAsync_keeps_the_creation_date_and_refreshes_the_modification_date()
+    {
+        // Arrange
+        var (repository, _, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        clock.Advance(TimeSpan.FromHours(2));
+        var edited = new Sample { Id = sample.Id, Label = _fixture.Create<string>() };
+
+        // Act
+        await repository.UpdateAsync(edited);
+
+        // Assert
+        var loaded = await repository.GetAsync(sample.Id);
+        loaded!.Label.Should().Be(edited.Label);
+        loaded.CreatedAt.Should().Be(_start);
+        loaded.UpdatedAt.Should().Be(_start.AddHours(2));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_throws_for_an_unknown_entity()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+
+        // Act
+        var act = () => repository.UpdateAsync(NewSample());
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_throws_for_a_deleted_entity()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        await repository.DeleteAsync(sample.Id);
+
+        // Act
+        var act = () => repository.UpdateAsync(sample);
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_hides_the_entity_from_reads()
+    {
+        // Arrange
+        var (repository, _, _) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+
+        // Act
+        await repository.DeleteAsync(sample.Id);
+
+        // Assert
+        (await repository.GetAsync(sample.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_keeps_the_document_with_a_deletion_date_for_later_synchronisation()
+    {
+        // Arrange
+        var (repository, store, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Act
+        await repository.DeleteAsync(sample.Id);
+
+        // Assert
+        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
+        stored!.DeletedAt.Should().Be(_start.AddMinutes(5));
+        stored.UpdatedAt.Should().Be(_start.AddMinutes(5));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ignores_an_unknown_id()
+    {
+        // Arrange
+        var (repository, store, _) = CreateSut();
+
+        // Act
+        await repository.DeleteAsync(Guid.CreateVersion7());
+
+        // Assert
+        store.Documents(Collection).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_twice_keeps_the_first_deletion_date()
+    {
+        // Arrange
+        var (repository, store, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        await repository.DeleteAsync(sample.Id);
+        clock.Advance(TimeSpan.FromDays(1));
+
+        // Act
+        await repository.DeleteAsync(sample.Id);
+
+        // Assert
+        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
+        stored!.DeletedAt.Should().Be(_start);
+    }
+}

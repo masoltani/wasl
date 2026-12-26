@@ -1,6 +1,6 @@
 # ADR 0003 — Stockage local d'abord, serveur ensuite
 
-Statut : proposé — 06/12/2026
+Statut : accepté, appliqué par l'US-004 — 07/12/2026
 
 ## Contexte
 
@@ -13,6 +13,7 @@ L'application doit s'ouvrir et fonctionner hors ligne (en magasin, en mode avion
 - Le serveur (Supabase) arrive en R4 comme une **copie** : le local reste la référence en lecture et en écriture, avec une file d'envoi.
 - Les champs `user_id` et `household_id` existent dès la première version pour éviter une migration.
 - Le schéma local est versionné ; une migration livrée n'est jamais modifiée.
+- Réalisé par l'US-004 : voir `docs/specifications-techniques.md`, section 15.
 
 ## Conséquences
 

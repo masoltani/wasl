@@ -225,6 +225,8 @@ Critères d'acceptation :
 - L'application demande au navigateur de ne pas effacer les données (stockage persistant) et fonctionne si la demande est refusée.
 - Si le stockage est indisponible, un message clair s'affiche au lieu d'un écran vide.
 
+Statut : **fait dans la solution fournie.** Détails : `docs/specifications-techniques.md`, section 15.
+
 ### US-005 — Saisir un achat
 
 En tant qu'utilisateur, je veux enregistrer un achat avec son enseigne, sa date et son montant afin de suivre mes dépenses, même sans ticket.

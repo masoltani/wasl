@@ -35,10 +35,14 @@ public async Task DeleteAsync_hides_the_entity_from_reads()
 
 ## Code
 
-- Le domaine n'a aucune dépendance. L'application dépend du domaine. Le client dépend de l'application. L'interface ne dépend pas de l'hôte (web ou MAUI).
+- Le domaine n'a aucune dépendance. L'application dépend du domaine. Le client dépend de l'application. Ce qui parle au navigateur (JavaScript) reste dans `Wasl.Client.Web`. L'interface ne dépend pas de l'hôte (web ou MAUI).
 - Aucun texte en dur dans l'interface : tout passe par `src/Wasl.UI/Resources/Strings.resx` (`L["Cle"]`). Un test le vérifie.
 - Écrans pensés pour 360 px de large, cibles tactiles d'au moins 44 px, utilisables au clavier.
 - Les versions des paquets sont dans `Directory.Packages.props`, nulle part ailleurs.
+
+## Schéma de stockage
+
+Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (le test `Migration_1_is_frozen` échoue si on le fait).
 
 ## Licences des dépendances
 

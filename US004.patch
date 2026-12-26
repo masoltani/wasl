@@ -1,0 +1,2395 @@
+From b0e1b6dae656bb936c24d4b8ea6a071dfad35aca Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:41:31 +0000
+Subject: [PATCH] US-004 - Garder mes donnees sur l'appareil (IndexedDB)
+
+- DocumentRepository<T> derriere IRepository<T> (InMemoryRepository conserve)
+- Nouveau projet Wasl.Client.Web : module wasl-storage.js, IndexedDbDocumentStore
+- Migrations versionnees (SchemaMigrations), migration 1 figee par un test
+- Demande de stockage persistant, tolerante au refus
+- StorageGate : message clair si le stockage est indisponible
+- Tests unitaires, controle navigateur (tools/storage-browser-test), docs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ .github/workflows/ci.yml                      |   2 +
+ CHANGELOG.md                                  |   2 +
+ CONTRIBUTING.md                               |   6 +-
+ Directory.Packages.props                      |   1 +
+ README.md                                     |  17 +-
+ Wasl.slnx                                     |   2 +
+ docs/adr/0002-hotes-web-et-maui.md            |   1 +
+ docs/adr/0003-stockage-local-d-abord.md       |   3 +-
+ docs/specifications-techniques.md             |  70 +++-
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/IStorageInitializer.cs   |  11 +
+ src/Wasl.Application/StorageStatus.cs         |  38 +++
+ .../StorageUnavailableException.cs            |  13 +
+ src/Wasl.Client.Core/DependencyInjection.cs   |  17 +-
+ .../Storage/DocumentRepository.cs             |  76 +++++
+ .../Storage/IDocumentStore.cs                 |  20 ++
+ .../Storage/SchemaMigration.cs                |  17 +
+ .../Storage/SchemaMigrations.cs               |  73 ++++
+ src/Wasl.Client.Core/Storage/StorageJson.cs   |  12 +
+ src/Wasl.Client.Web/DependencyInjection.cs    |  21 ++
+ src/Wasl.Client.Web/IndexedDbConnection.cs    | 115 +++++++
+ src/Wasl.Client.Web/IndexedDbDocumentStore.cs |  34 ++
+ src/Wasl.Client.Web/Wasl.Client.Web.csproj    |  25 ++
+ .../wwwroot/js/wasl-storage.js                | 186 ++++++++++
+ src/Wasl.UI/Layout/MainLayout.razor           |   2 +-
+ src/Wasl.UI/Layout/StorageGate.razor          |  45 +++
+ src/Wasl.UI/Pages/More.razor                  |  21 ++
+ src/Wasl.UI/Resources/Strings.resx            |  13 +
+ src/Wasl.UI/_Imports.razor                    |   1 +
+ src/Wasl.Web/Program.cs                       |   2 +
+ src/Wasl.Web/Wasl.Web.csproj                  |   1 +
+ .../DocumentRepositoryTests.cs                | 318 ++++++++++++++++++
+ .../SchemaMigrationsTests.cs                  | 148 ++++++++
+ .../DependencyInjectionTests.cs               |  63 ++++
+ tests/Wasl.Client.Web.Tests/FakeJs.cs         |  60 ++++
+ .../IndexedDbConnectionTests.cs               | 168 +++++++++
+ .../IndexedDbDocumentStoreTests.cs            | 126 +++++++
+ .../Wasl.Client.Web.Tests.csproj              |  29 ++
+ tests/Wasl.Web.Tests/StorageModuleTests.cs    |  45 +++
+ tools/storage-browser-test/run.mjs            |  85 +++++
+ 40 files changed, 1872 insertions(+), 19 deletions(-)
+ create mode 100644 src/Wasl.Application/IStorageInitializer.cs
+ create mode 100644 src/Wasl.Application/StorageStatus.cs
+ create mode 100644 src/Wasl.Application/StorageUnavailableException.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/DocumentRepository.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/IDocumentStore.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/SchemaMigration.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/StorageJson.cs
+ create mode 100644 src/Wasl.Client.Web/DependencyInjection.cs
+ create mode 100644 src/Wasl.Client.Web/IndexedDbConnection.cs
+ create mode 100644 src/Wasl.Client.Web/IndexedDbDocumentStore.cs
+ create mode 100644 src/Wasl.Client.Web/Wasl.Client.Web.csproj
+ create mode 100644 src/Wasl.Client.Web/wwwroot/js/wasl-storage.js
+ create mode 100644 src/Wasl.UI/Layout/StorageGate.razor
+ create mode 100644 tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+ create mode 100644 tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/FakeJs.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/IndexedDbConnectionTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/IndexedDbDocumentStoreTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj
+ create mode 100644 tests/Wasl.Web.Tests/StorageModuleTests.cs
+ create mode 100644 tools/storage-browser-test/run.mjs
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1f4f666..d611938 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -43,6 +43,8 @@ jobs:
+           test -f manifest.webmanifest
+           test -f service-worker.js
+           test -f service-worker-assets.js
++          test -f _content/Wasl.Client.Web/js/wasl-storage.js
++          grep -q "_content/Wasl.Client.Web/js/wasl-storage.js" service-worker-assets.js
+           grep -q "assetsManifest" service-worker.js
+           grep -q "SKIP_WAITING" service-worker.js
+ 
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b042148..5a1d98a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,8 @@ La version courante est définie dans `Directory.Build.props`.
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
++- Stockage local IndexedDB (US-004) : `DocumentRepository<T>` derrière `IRepository<T>`, projet `Wasl.Client.Web` (module `wasl-storage.js`), migrations versionnées (`SchemaMigrations`), demande de stockage persistant, écran d'erreur si le stockage est indisponible, état de la persistance dans « Plus ».
++- Contrôle du module IndexedDB dans un vrai navigateur : `tools/storage-browser-test/run.mjs` (hors CI).
+ - Dépôt en mémoire `InMemoryRepository<T>` et contrat `IRepository<T>` (suppression logique, dates gérées).
+ - Tests xUnit avec AutoFixture et AwesomeAssertions, structurés en Arrange / Act / Assert.
+ - Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index b28e938..f7877a4 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -35,11 +35,15 @@ public async Task DeleteAsync_hides_the_entity_from_reads()
+ 
+ ## Code
+ 
+-- Le domaine n'a aucune dépendance. L'application dépend du domaine. Le client dépend de l'application. L'interface ne dépend pas de l'hôte (web ou MAUI).
++- Le domaine n'a aucune dépendance. L'application dépend du domaine. Le client dépend de l'application. Ce qui parle au navigateur (JavaScript) reste dans `Wasl.Client.Web`. L'interface ne dépend pas de l'hôte (web ou MAUI).
+ - Aucun texte en dur dans l'interface : tout passe par `src/Wasl.UI/Resources/Strings.resx` (`L["Cle"]`). Un test le vérifie.
+ - Écrans pensés pour 360 px de large, cibles tactiles d'au moins 44 px, utilisables au clavier.
+ - Les versions des paquets sont dans `Directory.Packages.props`, nulle part ailleurs.
+ 
++## Schéma de stockage
++
++Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (le test `Migration_1_is_frozen` échoue si on le fait).
++
+ ## Licences des dépendances
+ 
+ Wasl peut être commercialisé un jour : **toute dépendance doit avoir une licence permissive** (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC). La liste est dans `tools/check-licenses.sh` et la CI échoue si une dépendance (directe ou transitive, y compris de test) sort de cette liste.
+diff --git a/Directory.Packages.props b/Directory.Packages.props
+index abe2f4e..e17b036 100644
+--- a/Directory.Packages.props
++++ b/Directory.Packages.props
+@@ -9,6 +9,7 @@
+     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.0" />
+     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />
+     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.0" />
++    <PackageVersion Include="Microsoft.JSInterop" Version="10.0.0" />
+     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.0" />
+     <PackageVersion Include="Microsoft.Extensions.Localization" Version="10.0.0" />
+diff --git a/README.md b/README.md
+index 5f49e69..d7e6829 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable (US-001 à US-003). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-004). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+@@ -38,6 +38,13 @@ dotnet publish src/Wasl.Web -c Release -o artifacts/web
+ # servir artifacts/web/wwwroot avec n'importe quel serveur statique (le chemin de base doit être "/")
+ ```
+ 
++Le module IndexedDB se vérifie aussi dans un vrai navigateur (Playwright requis, hors CI) :
++
++```bash
++npm i -g playwright && npx playwright install chromium
++node tools/storage-browser-test/run.mjs
++```
++
+ Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application » (Chrome, Edge) ou « Sur l'écran d'accueil » (Safari iOS).
+ 
+ ## Structure
+@@ -46,18 +53,20 @@ Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application »
+ |---|---|---|
+ | `Wasl.Domain` | Entités, règles métier, algorithmes. Aucune dépendance externe. | Tous |
+ | `Wasl.Application` | Cas d'usage, interfaces (dépôts, services externes). | Tous |
+-| `Wasl.Client.Core` | Services du client : stockage local, synchronisation, appels à l'IA. Sans interface. | Web, Desktop, MAUI |
++| `Wasl.Client.Core` | Services du client : dépôts, migrations du schéma, synchronisation, appels à l'IA. Sans interface, sans dépendance au navigateur. | Web, Desktop, MAUI |
++| `Wasl.Client.Web` | Ce qui touche le navigateur : stockage IndexedDB (module JavaScript). | Web seulement |
+ | `Wasl.UI` | Bibliothèque Razor : toute l'interface. | Web (Blazor WebAssembly), MAUI Blazor Hybrid |
+ | `Wasl.Web` | Hôte de la PWA : composition, manifeste, icônes, service worker. | — |
+ | `tests/Wasl.Domain.Tests` | Tests unitaires du domaine. | — |
+ | `tests/Wasl.Client.Core.Tests` | Tests des dépôts et de l'enregistrement des services. | — |
++| `tests/Wasl.Client.Web.Tests` | Tests de l'adaptateur IndexedDB avec un faux navigateur. | — |
+ | `tests/Wasl.Web.Tests` | Contrôles du manifeste, du service worker et des traductions. | — |
+ 
+-Dépendances : `Web → UI, Client.Core → Application → Domain`. L'interface ne connaît pas l'hôte.
++Dépendances : `Web → UI, Client.Web, Client.Core → Application → Domain` (`Client.Web → Client.Core`). L'interface ne connaît pas l'hôte.
+ 
+ ### Ajouter plus tard Desktop et applications natives
+ 
+-Un hôte **.NET MAUI Blazor Hybrid** (`Wasl.Maui`) référencera `Wasl.UI`, `Wasl.Client.Core`, `Wasl.Application` et `Wasl.Domain`, comme `Wasl.Web`. Il fournira ses propres implémentations des services dépendants de la plateforme (stockage SQLite, caméra, fichiers). Voir `docs/adr/0002-hotes-web-et-maui.md`.
++Un hôte **.NET MAUI Blazor Hybrid** (`Wasl.Maui`) référencera `Wasl.UI`, `Wasl.Client.Core`, `Wasl.Application` et `Wasl.Domain`, comme `Wasl.Web`, mais pas `Wasl.Client.Web`. Il fournira ses propres implémentations des services dépendants de la plateforme (`IDocumentStore` sur SQLite, `IStorageInitializer`, caméra, fichiers). Voir `docs/adr/0002-hotes-web-et-maui.md`.
+ 
+ ## Conventions
+ 
+diff --git a/Wasl.slnx b/Wasl.slnx
+index 40afb1a..e9f65fa 100644
+--- a/Wasl.slnx
++++ b/Wasl.slnx
+@@ -3,12 +3,14 @@
+     <Project Path="src/Wasl.Domain/Wasl.Domain.csproj" />
+     <Project Path="src/Wasl.Application/Wasl.Application.csproj" />
+     <Project Path="src/Wasl.Client.Core/Wasl.Client.Core.csproj" />
++    <Project Path="src/Wasl.Client.Web/Wasl.Client.Web.csproj" />
+     <Project Path="src/Wasl.UI/Wasl.UI.csproj" />
+     <Project Path="src/Wasl.Web/Wasl.Web.csproj" />
+   </Folder>
+   <Folder Name="/tests/">
+     <Project Path="tests/Wasl.Domain.Tests/Wasl.Domain.Tests.csproj" />
+     <Project Path="tests/Wasl.Client.Core.Tests/Wasl.Client.Core.Tests.csproj" />
++    <Project Path="tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj" />
+     <Project Path="tests/Wasl.Web.Tests/Wasl.Web.Tests.csproj" />
+   </Folder>
+ </Solution>
+diff --git a/docs/adr/0002-hotes-web-et-maui.md b/docs/adr/0002-hotes-web-et-maui.md
+index 20a3efb..aebb255 100644
+--- a/docs/adr/0002-hotes-web-et-maui.md
++++ b/docs/adr/0002-hotes-web-et-maui.md
+@@ -11,6 +11,7 @@ Wasl démarre en PWA. Desktop et applications natives viendront plus tard avec .
+ - Toute l'interface vit dans `Wasl.UI`, une bibliothèque Razor qui ne dépend d'aucun hôte.
+ - `Wasl.Web` (Blazor WebAssembly) est l'hôte de la PWA : composition, manifeste, icônes, service worker.
+ - Un futur `Wasl.Maui` (MAUI Blazor Hybrid : Windows, macOS, Android, iOS) référencera les mêmes projets.
++- `Wasl.Client.Web` regroupe ce qui parle au navigateur (IndexedDB aujourd'hui). `Wasl.Client.Core` reste sans dépendance à la plateforme et sert aussi à MAUI.
+ - Ce qui dépend de la plateforme (stockage, caméra, fichiers, coffre à secrets, partage) est défini par des interfaces dans `Wasl.Application` et implémenté par chaque hôte. Une interface n'est créée que quand elle sert.
+ 
+ ## Conséquences
+diff --git a/docs/adr/0003-stockage-local-d-abord.md b/docs/adr/0003-stockage-local-d-abord.md
+index 0b4a417..1dfda90 100644
+--- a/docs/adr/0003-stockage-local-d-abord.md
++++ b/docs/adr/0003-stockage-local-d-abord.md
+@@ -1,6 +1,6 @@
+ # ADR 0003 — Stockage local d'abord, serveur ensuite
+ 
+-Statut : proposé — 06/12/2026
++Statut : accepté, appliqué par l'US-004 — 07/12/2026
+ 
+ ## Contexte
+ 
+@@ -13,6 +13,7 @@ L'application doit s'ouvrir et fonctionner hors ligne (en magasin, en mode avion
+ - Le serveur (Supabase) arrive en R4 comme une **copie** : le local reste la référence en lecture et en écriture, avec une file d'envoi.
+ - Les champs `user_id` et `household_id` existent dès la première version pour éviter une migration.
+ - Le schéma local est versionné ; une migration livrée n'est jamais modifiée.
++- Réalisé par l'US-004 : voir `docs/specifications-techniques.md`, section 15.
+ 
+ ## Conséquences
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index c4d0975..8336f04 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -46,11 +46,14 @@ flowchart TB
+         Maui["Wasl.Maui (plus tard)<br/>MAUI Blazor Hybrid : Windows, macOS, Android, iOS"]
+     end
+     UI["Wasl.UI<br/>Bibliothèque Razor : toute l'interface"]
+-    Client["Wasl.Client.Core<br/>Stockage local, synchronisation, appels à l'IA"]
++    Client["Wasl.Client.Core<br/>Dépôts, migrations, synchronisation, appels à l'IA"]
++    ClientWeb["Wasl.Client.Web<br/>IndexedDB, caméra, fichiers du navigateur"]
+     App["Wasl.Application<br/>Cas d'usage et interfaces"]
+     Dom["Wasl.Domain<br/>Entités, règles, algorithmes"]
+     Web --> UI
+     Web --> Client
++    Web --> ClientWeb
++    ClientWeb --> Client
+     Maui --> UI
+     Maui --> Client
+     UI --> App
+@@ -62,7 +65,8 @@ Règles de dépendance :
+ 
+ - Le **domaine** n'a aucune dépendance (ni paquet, ni plateforme).
+ - L'**application** dépend du domaine. Elle définit les interfaces dont elle a besoin (`IRepository<T>`, extraction, synchronisation).
+-- Le **client** implémente ces interfaces. Il n'a pas d'interface graphique.
++- Le **client** (`Wasl.Client.Core`) implémente ces interfaces sans rien supposer de la plateforme : dépôts, migrations, synchronisation. Il n'a pas d'interface graphique.
++- Ce qui touche **le navigateur** (IndexedDB, plus tard caméra et fichiers) vit dans `Wasl.Client.Web`. Un hôte MAUI ne le référence pas et fournit ses propres implémentations.
+ - L'**interface** (`Wasl.UI`) dépend de l'application et du domaine, jamais d'un hôte.
+ - Un **hôte** compose les services et fournit ce qui dépend de la plateforme.
+ 
+@@ -71,8 +75,9 @@ Règles de dépendance :
+ | Projet | Contenu | Réutilisable par |
+ |---|---|---|
+ | `Wasl.Domain` | `Entity`, `AppInfo`, puis achats, lignes, produits, alias, familles, règles (cohérence, normalisation), algorithmes (rapprochement flou, optimiseur de courses) | Tous |
+-| `Wasl.Application` | `IRepository<T>`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
+-| `Wasl.Client.Core` | `InMemoryRepository<T>`, puis dépôt IndexedDB, file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
++| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
++| `Wasl.Client.Core` | `InMemoryRepository<T>`, `DocumentRepository<T>` et `IDocumentStore`, migrations du schéma (`SchemaMigrations`), puis file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
++| `Wasl.Client.Web` | `IndexedDbDocumentStore`, `IndexedDbConnection`, module `wasl-storage.js` | Web seulement |
+ | `Wasl.UI` | Pages, composants, mise en page, ressources de traduction, CSS | Web, MAUI Blazor Hybrid |
+ | `Wasl.Web` | `Program.cs`, `index.html`, manifeste, icônes, service worker | — |
+ | `Wasl.Maui` (à créer) | Hôte natif et implémentations propres à la plateforme | — |
+@@ -83,7 +88,7 @@ Certains services dépendent de la plateforme. Ils sont définis comme interface
+ 
+ | Interface | Web (PWA) | MAUI |
+ |---|---|---|
+-| `IRepository<T>` (stockage) | IndexedDB par interopérabilité JavaScript | SQLite |
++| `IDocumentStore` (stockage, sous `IRepository<T>`) | IndexedDB par interopérabilité JavaScript (`Wasl.Client.Web`) | SQLite |
+ | `ISecretStore` (clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
+ | `IFilePicker` | `<InputFile>` | `FilePicker` de MAUI |
+ | `ICameraService` | `<InputFile capture="environment">` | `MediaPicker` de MAUI |
+@@ -121,7 +126,7 @@ Tant qu'un seul hôte existe, seules les interfaces réellement utilisées sont
+ | AutoFixture | Données de test | Pour les valeurs dont le contenu n'importe pas |
+ | **AwesomeAssertions** | Assertions `.Should()` | Voir ci-dessous |
+ | bUnit (plus tard) | Tests de composants Razor | À ajouter avec les premières pages riches |
+-| Playwright (plus tard) | Parcours dans un vrai navigateur (hors ligne, installation, IndexedDB) | À ajouter avec US-004 |
++| Playwright | Module IndexedDB dans un vrai navigateur (`tools/storage-browser-test`), plus tard hors ligne et installation | Hors CI pour l'instant ; outil de développement (Apache-2.0) |
+ 
+ **FluentAssertions ou AwesomeAssertions.** Tu as demandé FluentAssertions. Depuis la version 8, FluentAssertions est sous licence commerciale pour un usage professionnel. AwesomeAssertions en est un fork maintenu sous licence Apache 2.0, avec la même API (seul l'espace de noms change : `using AwesomeAssertions;`). Comme Wasl peut s'ouvrir à d'autres et que AlFariq l'utilise déjà, **la solution utilise AwesomeAssertions**. Passer à FluentAssertions demande de changer le paquet dans `Directory.Packages.props` et les `using` des tests ; les assertions restent identiques. À vérifier : les conditions de licence en vigueur de FluentAssertions pour ton cas.
+ 
+@@ -333,10 +338,11 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
+ 
+ | Niveau | Ce qui est testé | Où |
+ |---|---|---|
+-| Unitaire | Règles du domaine, dépôts, normalisation, optimiseur | `tests/Wasl.Domain.Tests`, `tests/Wasl.Client.Core.Tests` |
++| Unitaire | Règles du domaine, dépôts, migrations, normalisation, optimiseur | `tests/Wasl.Domain.Tests`, `tests/Wasl.Client.Core.Tests` |
++| Adaptateur | Appels vers le module JavaScript, conversion des erreurs (faux navigateur) | `tests/Wasl.Client.Web.Tests` |
+ | Statique | Manifeste, icônes, service worker, clés de traduction | `tests/Wasl.Web.Tests` |
+ | Composants | Pages et formulaires | bUnit, à ajouter |
+-| Navigateur | Hors ligne, installation, IndexedDB réel | Playwright, à ajouter avec US-004 |
++| Navigateur | IndexedDB réel : ouverture, doublon, migration 1 → 2, base trop récente, ouverture bloquée, persistance | `node tools/storage-browser-test/run.mjs` (21 contrôles, Chromium). Hors ligne et installation : à ajouter |
+ | Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI (US-013) |
+ | Licences | Toutes les dépendances NuGet sont sous licence permissive | `tools/check-licenses.sh`, dans la CI |
+ 
+@@ -379,3 +385,51 @@ CI (`.github/workflows/ci.yml`) : restauration, contrôle des licences, build en
+ 
+ - [InfoQ — .NET 11 : sortie, support standard de deux ans, changements pour MAUI, ASP.NET Core et EF Core](https://infoq.com/news/2026/11/dotnet-11-release)
+ - Dépôt de référence : `github.com/masoltani/alfariq` (structure de la solution, fichiers PWA, CI).
++
++---
++
++## 15. Stockage local (US-004)
++
++**Couches.**
++
++```text
++IRepository<T>                      Wasl.Application   contrat vu par les cas d'usage
++  DocumentRepository<T>             Client.Core        règles : dates, suppression logique, doublons
++    IDocumentStore                  Client.Core        get / list / add / put de documents JSON, par collection
++      IndexedDbDocumentStore        Client.Web         traduit en appels JavaScript
++        wasl-storage.js             Client.Web         IndexedDB (un magasin d'objets par collection, clé « id »)
++```
++
++`InMemoryRepository<T>` reste disponible : même contrat, aucun stockage. `AddDocumentRepository<T>("collection")` enregistre le dépôt persistant, `AddRepository<T>()` le dépôt en mémoire.
++
++**Documents.** Un document est l'entité sérialisée en JSON (`StorageJson.Options`, noms en camelCase : `Id` devient `id`, la clé du magasin). Les dates sont en ISO 8601 UTC. Changer ce format demande une migration des données.
++
++**Migrations.** Le schéma est décrit en données (`SchemaMigrations.All`) : une liste de migrations numérotées 1, 2, 3, chacune avec des opérations (`createCollection`, `addIndex`). La version d'IndexedDB est celle de la dernière migration. À l'ouverture, le module applique seulement les migrations dont la version dépasse celle de la base. Règles :
++
++- Une migration livrée ne se modifie jamais. Pour changer le schéma, on ajoute une migration à la fin.
++- `SchemaMigrations.Validate` refuse un historique avec un trou, une opération vide ou un type inconnu.
++- Le test `Migration_1_is_frozen` fige le contenu de la migration 1 ; chaque migration suivante devra avoir son propre test de ce genre.
++- Une migration qui transforme des données (renommer un champ, par exemple) demandera un type d'opération de plus, ajouté au module et à `MigrationKinds`, avec ses tests dans le navigateur.
++
++**Démarrage.** `StorageGate` (dans `MainLayout`) appelle `IStorageInitializer.InitializeAsync` avant d'afficher une page :
++
++1. charge le module, ouvre la base, applique les migrations ;
++2. si l'ouverture réussit, demande le stockage persistant (`navigator.storage.persist()`). Un refus ou l'absence de l'API ne bloque rien : l'écran « Plus » indique la réponse ;
++3. si l'ouverture échoue, l'écran affiche un message adapté à la cause avec un bouton « Réessayer », jamais un écran vide.
++
++| Cause | Origine | Message |
++|---|---|---|
++| `Unsupported` | IndexedDB absent ou interdit (navigation privée de certains navigateurs) | Utiliser une fenêtre normale ou un autre navigateur |
++| `SchemaTooNew` | Base créée par une version plus récente | Recharger pour obtenir la dernière version |
++| `BlockedByOtherTab` | Un autre onglet garde une ancienne version ouverte | Fermer les autres onglets puis réessayer |
++| `Unknown` | Toute autre erreur (module introuvable, quota, migration en échec) | Recharger ; vérifier l'espace disponible |
++
++**Mise à jour de l'application.** Quand une nouvelle version livre une migration, le premier onglet qui s'ouvre met la base à jour ; les anciens onglets reçoivent `versionchange` et ferment leur connexion (leurs écritures échouent alors avec `StorageUnavailableException` jusqu'au rechargement).
++
++**Hors ligne.** Le module est un fichier statique de la bibliothèque `Wasl.Client.Web` (`_content/Wasl.Client.Web/js/wasl-storage.js`). Le manifeste des ressources du service worker l'inclut, et son filtre accepte les `.js`.
++
++**Limites connues.**
++
++- Les écritures de plusieurs entités à la fois ne sont pas atomiques entre elles (une transaction par appel). Les cas d'usage qui en auront besoin (ticket et lignes) enregistreront le ticket comme un seul document.
++- `ListAsync` charge toute la collection. Suffisant pour des milliers de tickets ; les index (migration `addIndex`) serviront quand les statistiques en auront besoin.
++- Le navigateur peut refuser l'écriture (quota atteint) : l'erreur remonte en `StorageUnavailableException`, que l'interface affichera avec l'US qui écrit.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index be6692d..fb14766 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -225,6 +225,8 @@ Critères d'acceptation :
+ - L'application demande au navigateur de ne pas effacer les données (stockage persistant) et fonctionne si la demande est refusée.
+ - Si le stockage est indisponible, un message clair s'affiche au lieu d'un écran vide.
+ 
++Statut : **fait dans la solution fournie.** Détails : `docs/specifications-techniques.md`, section 15.
++
+ ### US-005 — Saisir un achat
+ 
+ En tant qu'utilisateur, je veux enregistrer un achat avec son enseigne, sa date et son montant afin de suivre mes dépenses, même sans ticket.
+diff --git a/src/Wasl.Application/IStorageInitializer.cs b/src/Wasl.Application/IStorageInitializer.cs
+new file mode 100644
+index 0000000..9a20b9e
+--- /dev/null
++++ b/src/Wasl.Application/IStorageInitializer.cs
+@@ -0,0 +1,11 @@
++namespace Wasl.Application;
++
++/// <summary>Prépare le stockage local (ouverture, migrations, demande de persistance) avant que l'interface n'en dépende.</summary>
++public interface IStorageInitializer
++{
++    /// <summary>
++    /// Initialise le stockage et renvoie son état. Ne lève jamais d'exception : un échec devient un <see cref="StorageStatus"/>
++    /// non disponible. Un succès est mémorisé ; après un échec, un nouvel appel retente l'initialisation.
++    /// </summary>
++    Task<StorageStatus> InitializeAsync(CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Application/StorageStatus.cs b/src/Wasl.Application/StorageStatus.cs
+new file mode 100644
+index 0000000..8ff9097
+--- /dev/null
++++ b/src/Wasl.Application/StorageStatus.cs
+@@ -0,0 +1,38 @@
++namespace Wasl.Application;
++
++/// <summary>Raison pour laquelle le stockage local est inutilisable.</summary>
++public enum StorageFailure
++{
++    /// <summary>Le stockage est utilisable.</summary>
++    None,
++
++    /// <summary>Le navigateur n'offre pas IndexedDB, ou en interdit l'usage (navigation privée de certains navigateurs).</summary>
++    Unsupported,
++
++    /// <summary>La base a été créée par une version plus récente de l'application.</summary>
++    SchemaTooNew,
++
++    /// <summary>Un autre onglet garde une ancienne version de la base ouverte.</summary>
++    BlockedByOtherTab,
++
++    /// <summary>Autre erreur.</summary>
++    Unknown,
++}
++
++/// <summary>Réponse du navigateur à la demande de stockage persistant (qui évite l'effacement automatique des données).</summary>
++public enum PersistenceState
++{
++    /// <summary>Pas demandé, ou stockage indisponible.</summary>
++    Unknown,
++    Granted,
++    Denied,
++    NotSupported,
++}
++
++/// <summary>État du stockage local après initialisation. Un refus de persistance n'empêche pas d'utiliser l'application.</summary>
++public sealed record StorageStatus(StorageFailure Failure, PersistenceState Persistence = PersistenceState.Unknown, string? Detail = null)
++{
++    public bool IsAvailable => Failure == StorageFailure.None;
++
++    public static StorageStatus Failed(StorageFailure failure, string? detail = null) => new(failure, PersistenceState.Unknown, detail);
++}
+diff --git a/src/Wasl.Application/StorageUnavailableException.cs b/src/Wasl.Application/StorageUnavailableException.cs
+new file mode 100644
+index 0000000..aa7bb75
+--- /dev/null
++++ b/src/Wasl.Application/StorageUnavailableException.cs
+@@ -0,0 +1,13 @@
++namespace Wasl.Application;
++
++/// <summary>Le stockage local ne peut pas être lu ou écrit (indisponible, fermé par le navigateur, quota atteint...).</summary>
++public class StorageUnavailableException : Exception
++{
++    public StorageUnavailableException(string message) : base(message)
++    {
++    }
++
++    public StorageUnavailableException(string message, Exception innerException) : base(message, innerException)
++    {
++    }
++}
+diff --git a/src/Wasl.Client.Core/DependencyInjection.cs b/src/Wasl.Client.Core/DependencyInjection.cs
+index b5cf9d3..11995a2 100644
+--- a/src/Wasl.Client.Core/DependencyInjection.cs
++++ b/src/Wasl.Client.Core/DependencyInjection.cs
+@@ -15,13 +15,22 @@ public static class DependencyInjection
+         return services;
+     }
+ 
+-    /// <summary>
+-    /// Enregistre le dépôt d'un type d'entité. Provisoirement en mémoire ; l'US-004 le remplacera par IndexedDB
+-    /// sans changer les appelants.
+-    /// </summary>
++    /// <summary>Enregistre le dépôt d'un type d'entité en mémoire (tests, démonstration). Les données disparaissent au rechargement.</summary>
+     public static IServiceCollection AddRepository<T>(this IServiceCollection services) where T : Entity
+     {
+         services.TryAddSingleton<IRepository<T>, InMemoryRepository<T>>();
+         return services;
+     }
++
++    /// <summary>
++    /// Enregistre le dépôt persistant d'un type d'entité, rangé dans la collection indiquée.
++    /// La collection doit être créée par une migration (<see cref="SchemaMigrations"/>) et l'hôte doit fournir un
++    /// <see cref="IDocumentStore"/> (voir <c>AddWaslBrowserStorage</c> pour le web).
++    /// </summary>
++    public static IServiceCollection AddDocumentRepository<T>(this IServiceCollection services, string collection) where T : Entity
++    {
++        services.TryAddSingleton<IRepository<T>>(provider => new DocumentRepository<T>(
++            provider.GetRequiredService<IDocumentStore>(), collection, provider.GetRequiredService<TimeProvider>()));
++        return services;
++    }
+ }
+diff --git a/src/Wasl.Client.Core/Storage/DocumentRepository.cs b/src/Wasl.Client.Core/Storage/DocumentRepository.cs
+new file mode 100644
+index 0000000..9b9529d
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/DocumentRepository.cs
+@@ -0,0 +1,76 @@
++using System.Text.Json;
++using Wasl.Application;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Dépôt persistant au-dessus d'un <see cref="IDocumentStore"/>. Même contrat et mêmes règles que
++/// <see cref="InMemoryRepository{T}"/> : seul l'endroit où vivent les données change.
++/// </summary>
++public sealed class DocumentRepository<T>(IDocumentStore store, string collection, TimeProvider timeProvider)
++    : IRepository<T> where T : Entity
++{
++    public async Task<T?> GetAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var item = await ReadAsync(id, cancellationToken);
++        return item is { IsDeleted: false } ? item : null;
++    }
++
++    public async Task<IReadOnlyList<T>> ListAsync(CancellationToken cancellationToken = default)
++    {
++        var documents = await store.ListAsync(collection, cancellationToken);
++        return documents.Select(Deserialize).Where(item => !item.IsDeleted).ToList();
++    }
++
++    public async Task AddAsync(T entity, CancellationToken cancellationToken = default)
++    {
++        var now = timeProvider.GetUtcNow();
++        entity.CreatedAt = now;
++        entity.UpdatedAt = now;
++
++        if (!await store.AddAsync(collection, Serialize(entity), cancellationToken))
++        {
++            throw new InvalidOperationException($"Une entité porte déjà l'identifiant {entity.Id}.");
++        }
++    }
++
++    public async Task UpdateAsync(T entity, CancellationToken cancellationToken = default)
++    {
++        var existing = await ReadAsync(entity.Id, cancellationToken);
++        if (existing is null || existing.IsDeleted)
++        {
++            throw new KeyNotFoundException($"Aucune entité active ne porte l'identifiant {entity.Id}.");
++        }
++
++        entity.CreatedAt = existing.CreatedAt;
++        entity.UpdatedAt = timeProvider.GetUtcNow();
++        await store.PutAsync(collection, Serialize(entity), cancellationToken);
++    }
++
++    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var existing = await ReadAsync(id, cancellationToken);
++        if (existing is null || existing.IsDeleted)
++        {
++            return;
++        }
++
++        var now = timeProvider.GetUtcNow();
++        existing.DeletedAt = now;
++        existing.UpdatedAt = now;
++        await store.PutAsync(collection, Serialize(existing), cancellationToken);
++    }
++
++    private async Task<T?> ReadAsync(Guid id, CancellationToken cancellationToken)
++    {
++        var document = await store.GetAsync(collection, id.ToString(), cancellationToken);
++        return document is null ? null : Deserialize(document);
++    }
++
++    private static string Serialize(T entity) => JsonSerializer.Serialize(entity, StorageJson.Options);
++
++    private static T Deserialize(string json) =>
++        JsonSerializer.Deserialize<T>(json, StorageJson.Options)
++        ?? throw new InvalidOperationException("Document stocké illisible.");
++}
+diff --git a/src/Wasl.Client.Core/Storage/IDocumentStore.cs b/src/Wasl.Client.Core/Storage/IDocumentStore.cs
+new file mode 100644
+index 0000000..028e967
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/IDocumentStore.cs
+@@ -0,0 +1,20 @@
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Stockage bas niveau par collection : des documents JSON identifiés par une clé texte.
++/// Implémenté par l'hôte (IndexedDB pour le web ; SQLite pour MAUI plus tard).
++/// </summary>
++public interface IDocumentStore
++{
++    /// <summary>Document JSON de la clé, ou null s'il n'existe pas.</summary>
++    Task<string?> GetAsync(string collection, string key, CancellationToken cancellationToken = default);
++
++    /// <summary>Tous les documents JSON de la collection.</summary>
++    Task<IReadOnlyList<string>> ListAsync(string collection, CancellationToken cancellationToken = default);
++
++    /// <summary>Ajoute le document. Renvoie false, sans rien écrire, si la clé existe déjà.</summary>
++    Task<bool> AddAsync(string collection, string json, CancellationToken cancellationToken = default);
++
++    /// <summary>Remplace le document de même clé, ou le crée.</summary>
++    Task PutAsync(string collection, string json, CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigration.cs b/src/Wasl.Client.Core/Storage/SchemaMigration.cs
+new file mode 100644
+index 0000000..4cbbaa6
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/SchemaMigration.cs
+@@ -0,0 +1,17 @@
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>Types d'opérations qu'une migration peut demander au stockage.</summary>
++public static class MigrationKinds
++{
++    public const string CreateCollection = "createCollection";
++    public const string AddIndex = "addIndex";
++}
++
++/// <summary>Une opération de migration. <see cref="Property"/> et <see cref="Unique"/> ne servent qu'à <see cref="MigrationKinds.AddIndex"/>.</summary>
++public sealed record MigrationOperation(string Kind, string Collection, string? Property = null, bool Unique = false);
++
++/// <summary>
++/// Une évolution du schéma local. Décrite en données pour que chaque hôte (IndexedDB, SQLite) l'applique à sa façon.
++/// Une migration livrée ne se modifie jamais : on en ajoute une nouvelle.
++/// </summary>
++public sealed record SchemaMigration(int Version, string Description, IReadOnlyList<MigrationOperation> Operations);
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+new file mode 100644
+index 0000000..7121828
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+@@ -0,0 +1,73 @@
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Historique des migrations du schéma local. La version de la base est celle de la dernière migration.
++/// <b>Règle : ne jamais modifier une migration déjà livrée.</b> Une évolution = une nouvelle entrée à la fin, avec la
++/// version suivante. Le test <c>SchemaMigrationsTests</c> fige le contenu des migrations existantes.
++/// </summary>
++public static class SchemaMigrations
++{
++    public const string DatabaseName = "wasl";
++
++    public static IReadOnlyList<SchemaMigration> All { get; } =
++    [
++        new(1, "Collection des tickets de caisse",
++        [
++            new(MigrationKinds.CreateCollection, "receipts"),
++        ]),
++    ];
++
++    public static int CurrentVersion => All[^1].Version;
++
++    /// <summary>Vérifie qu'un historique est cohérent : versions 1, 2, 3... sans trou, opérations valides.</summary>
++    /// <exception cref="InvalidOperationException">L'historique est incohérent.</exception>
++    public static void Validate(IReadOnlyList<SchemaMigration> migrations)
++    {
++        if (migrations.Count == 0)
++        {
++            throw new InvalidOperationException("Aucune migration définie.");
++        }
++
++        for (var index = 0; index < migrations.Count; index++)
++        {
++            var migration = migrations[index];
++            var expected = index + 1;
++
++            if (migration.Version != expected)
++            {
++                throw new InvalidOperationException(
++                    $"La migration en position {expected} porte la version {migration.Version} ; les versions doivent se suivre (1, 2, 3...).");
++            }
++
++            if (migration.Operations.Count == 0)
++            {
++                throw new InvalidOperationException($"La migration {migration.Version} ne contient aucune opération.");
++            }
++
++            foreach (var operation in migration.Operations)
++            {
++                ValidateOperation(migration.Version, operation);
++            }
++        }
++    }
++
++    private static void ValidateOperation(int version, MigrationOperation operation)
++    {
++        if (string.IsNullOrWhiteSpace(operation.Collection))
++        {
++            throw new InvalidOperationException($"Migration {version} : une opération n'a pas de collection.");
++        }
++
++        switch (operation.Kind)
++        {
++            case MigrationKinds.CreateCollection:
++                break;
++            case MigrationKinds.AddIndex when !string.IsNullOrWhiteSpace(operation.Property):
++                break;
++            case MigrationKinds.AddIndex:
++                throw new InvalidOperationException($"Migration {version} : un index sur « {operation.Collection} » n'a pas de propriété.");
++            default:
++                throw new InvalidOperationException($"Migration {version} : type d'opération inconnu « {operation.Kind} ».");
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Core/Storage/StorageJson.cs b/src/Wasl.Client.Core/Storage/StorageJson.cs
+new file mode 100644
+index 0000000..34f65a2
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/StorageJson.cs
+@@ -0,0 +1,12 @@
++using System.Text.Json;
++
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Format JSON des documents stockés. Les noms sont en camelCase : <c>Entity.Id</c> devient la clé <c>id</c> du document.
++/// Changer ce format demande une migration des données.
++/// </summary>
++public static class StorageJson
++{
++    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web);
++}
+diff --git a/src/Wasl.Client.Web/DependencyInjection.cs b/src/Wasl.Client.Web/DependencyInjection.cs
+new file mode 100644
+index 0000000..c55e05b
+--- /dev/null
++++ b/src/Wasl.Client.Web/DependencyInjection.cs
+@@ -0,0 +1,21 @@
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.DependencyInjection.Extensions;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Web;
++
++public static class DependencyInjection
++{
++    /// <summary>
++    /// Enregistre le stockage du navigateur (IndexedDB) : le magasin de documents et l'initialiseur appelé au démarrage.
++    /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
++    /// </summary>
++    public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
++    {
++        services.TryAddSingleton<IndexedDbConnection>();
++        services.TryAddSingleton<IStorageInitializer>(provider => provider.GetRequiredService<IndexedDbConnection>());
++        services.TryAddSingleton<IDocumentStore, IndexedDbDocumentStore>();
++        return services;
++    }
++}
+diff --git a/src/Wasl.Client.Web/IndexedDbConnection.cs b/src/Wasl.Client.Web/IndexedDbConnection.cs
+new file mode 100644
+index 0000000..38990d4
+--- /dev/null
++++ b/src/Wasl.Client.Web/IndexedDbConnection.cs
+@@ -0,0 +1,115 @@
++using System.Text.Json;
++using Microsoft.JSInterop;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Web;
++
++/// <summary>Résultat brut renvoyé par <c>open</c> côté JavaScript.</summary>
++internal sealed record OpenResult(string? Failure, string? Detail);
++
++/// <summary>
++/// Connexion unique à IndexedDB. Charge le module JavaScript à la demande, ouvre la base, applique les migrations et
++/// demande la persistance. Après un échec, un nouvel appel retente tout (cas d'un autre onglet qui se ferme).
++/// </summary>
++internal sealed class IndexedDbConnection(IJSRuntime js) : IStorageInitializer, IAsyncDisposable
++{
++    internal const string ModulePath = "./_content/Wasl.Client.Web/js/wasl-storage.js";
++
++    private readonly SemaphoreSlim _gate = new(1, 1);
++    private IJSObjectReference? _module;
++    private StorageStatus? _status;
++
++    public async Task<StorageStatus> InitializeAsync(CancellationToken cancellationToken = default)
++    {
++        await _gate.WaitAsync(cancellationToken);
++        try
++        {
++            if (_status is { IsAvailable: true })
++            {
++                return _status;
++            }
++
++            _status = await OpenAsync(cancellationToken);
++            return _status;
++        }
++        finally
++        {
++            _gate.Release();
++        }
++    }
++
++    /// <summary>Module prêt à l'emploi, ou <see cref="StorageUnavailableException"/> si le stockage n'a pas pu s'ouvrir.</summary>
++    public async Task<IJSObjectReference> GetOpenModuleAsync(CancellationToken cancellationToken)
++    {
++        var status = await InitializeAsync(cancellationToken);
++        if (!status.IsAvailable || _module is null)
++        {
++            throw new StorageUnavailableException($"Stockage local indisponible ({status.Failure}).");
++        }
++
++        return _module;
++    }
++
++    private async Task<StorageStatus> OpenAsync(CancellationToken cancellationToken)
++    {
++        try
++        {
++            SchemaMigrations.Validate(SchemaMigrations.All);
++
++            _module ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
++
++            var opened = await _module.InvokeAsync<OpenResult>(
++                "open", cancellationToken, SchemaMigrations.DatabaseName, SchemaMigrations.All);
++
++            if (opened.Failure is not null)
++            {
++                return StorageStatus.Failed(ParseFailure(opened.Failure), opened.Detail);
++            }
++
++            var persistence = await _module.InvokeAsync<string>("requestPersistence", cancellationToken);
++            return new StorageStatus(StorageFailure.None, ParsePersistence(persistence));
++        }
++        catch (OperationCanceledException)
++        {
++            throw;
++        }
++        catch (Exception exception) when (exception is JSException or InvalidOperationException or JsonException or HttpRequestException)
++        {
++            return StorageStatus.Failed(StorageFailure.Unknown, exception.Message);
++        }
++    }
++
++    internal static StorageFailure ParseFailure(string failure) => failure switch
++    {
++        "unsupported" => StorageFailure.Unsupported,
++        "schemaTooNew" => StorageFailure.SchemaTooNew,
++        "blocked" => StorageFailure.BlockedByOtherTab,
++        _ => StorageFailure.Unknown,
++    };
++
++    internal static PersistenceState ParsePersistence(string state) => state switch
++    {
++        "granted" => PersistenceState.Granted,
++        "denied" => PersistenceState.Denied,
++        "unsupported" => PersistenceState.NotSupported,
++        _ => PersistenceState.Unknown,
++    };
++
++    public async ValueTask DisposeAsync()
++    {
++        if (_module is not null)
++        {
++            try
++            {
++                await _module.DisposeAsync();
++            }
++            catch (JSDisconnectedException)
++            {
++                // Le navigateur est déjà fermé : rien à libérer.
++            }
++        }
++
++        _gate.Dispose();
++    }
++}
+diff --git a/src/Wasl.Client.Web/IndexedDbDocumentStore.cs b/src/Wasl.Client.Web/IndexedDbDocumentStore.cs
+new file mode 100644
+index 0000000..e897450
+--- /dev/null
++++ b/src/Wasl.Client.Web/IndexedDbDocumentStore.cs
+@@ -0,0 +1,34 @@
++using Microsoft.JSInterop;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Web;
++
++/// <summary>Stockage de documents dans IndexedDB. Toute panne du navigateur devient une <see cref="StorageUnavailableException"/>.</summary>
++internal sealed class IndexedDbDocumentStore(IndexedDbConnection connection) : IDocumentStore
++{
++    public Task<string?> GetAsync(string collection, string key, CancellationToken cancellationToken = default) =>
++        InvokeAsync<string?>("get", cancellationToken, collection, key);
++
++    public async Task<IReadOnlyList<string>> ListAsync(string collection, CancellationToken cancellationToken = default) =>
++        await InvokeAsync<string[]>("getAll", cancellationToken, collection);
++
++    public Task<bool> AddAsync(string collection, string json, CancellationToken cancellationToken = default) =>
++        InvokeAsync<bool>("add", cancellationToken, collection, json);
++
++    public async Task PutAsync(string collection, string json, CancellationToken cancellationToken = default) =>
++        await InvokeAsync<bool>("put", cancellationToken, collection, json);
++
++    private async Task<T> InvokeAsync<T>(string function, CancellationToken cancellationToken, params object?[] args)
++    {
++        var module = await connection.GetOpenModuleAsync(cancellationToken);
++        try
++        {
++            return await module.InvokeAsync<T>(function, cancellationToken, args);
++        }
++        catch (JSException exception)
++        {
++            throw new StorageUnavailableException($"Échec de l'opération « {function} » sur le stockage local.", exception);
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Web/Wasl.Client.Web.csproj b/src/Wasl.Client.Web/Wasl.Client.Web.csproj
+new file mode 100644
+index 0000000..3f36d7b
+--- /dev/null
++++ b/src/Wasl.Client.Web/Wasl.Client.Web.csproj
+@@ -0,0 +1,25 @@
++<Project Sdk="Microsoft.NET.Sdk.Razor">
++
++  <!-- Services propres au navigateur : stockage IndexedDB (module JavaScript embarqué), puis plus tard caméra et fichiers.
++       Un hôte MAUI n'y fait pas référence : il fournit ses propres implémentations des interfaces de Client.Core. -->
++
++  <ItemGroup>
++    <SupportedPlatform Include="browser" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Microsoft.JSInterop" />
++    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\Wasl.Client.Core\Wasl.Client.Core.csproj" />
++    <ProjectReference Include="..\Wasl.Application\Wasl.Application.csproj" />
++    <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <InternalsVisibleTo Include="Wasl.Client.Web.Tests" />
++  </ItemGroup>
++
++</Project>
+diff --git a/src/Wasl.Client.Web/wwwroot/js/wasl-storage.js b/src/Wasl.Client.Web/wwwroot/js/wasl-storage.js
+new file mode 100644
+index 0000000..9236f02
+--- /dev/null
++++ b/src/Wasl.Client.Web/wwwroot/js/wasl-storage.js
+@@ -0,0 +1,186 @@
++// Stockage local de Wasl : documents JSON dans IndexedDB, un magasin d'objets par collection, clé = propriété "id".
++// Le schéma est décrit par des migrations (données) envoyées par l'application : ce fichier ne connaît aucune collection.
++// Aucune dépendance externe. Chargé à la demande par IndexedDbConnection.cs.
++
++let db = null;
++
++/**
++ * Ouvre la base et applique les migrations manquantes. Ne lève jamais d'exception : renvoie { failure, detail }.
++ * failure : null (succès) | "unsupported" | "schemaTooNew" | "blocked" | "unknown".
++ */
++export async function open(name, migrations) {
++  if (typeof indexedDB === "undefined" || indexedDB === null) {
++    return { failure: "unsupported", detail: "indexedDB absent" };
++  }
++
++  if (db) {
++    return { failure: null, detail: null };
++  }
++
++  const version = migrations.reduce((highest, migration) => Math.max(highest, migration.version), 0);
++
++  try {
++    db = await new Promise((resolve, reject) => {
++      let settled = false;
++      const done = (action) => (value) => {
++        if (settled) {
++          // La demande aboutit après un échec déjà signalé (cas "blocked") : on ne garde pas la connexion.
++          if (action === resolve && value && typeof value.close === "function") {
++            value.close();
++          }
++          return;
++        }
++        settled = true;
++        action(value);
++      };
++
++      let request;
++      try {
++        request = indexedDB.open(name, version);
++      } catch (error) {
++        reject(error);
++        return;
++      }
++
++      request.onupgradeneeded = (event) => {
++        const database = request.result;
++        const transaction = request.transaction;
++        for (const migration of migrations) {
++          if (migration.version <= event.oldVersion || migration.version > version) {
++            continue;
++          }
++          for (const operation of migration.operations) {
++            applyOperation(database, transaction, operation);
++          }
++        }
++      };
++      request.onsuccess = () => done(resolve)(request.result);
++      request.onerror = () => done(reject)(request.error);
++      request.onblocked = () => done(reject)(new DOMException("Ouverture bloquée par un autre onglet.", "BlockedError"));
++    });
++  } catch (error) {
++    return { failure: classify(error), detail: describe(error) };
++  }
++
++  // Une autre version de l'application demande à mettre la base à jour : on libère la connexion.
++  db.onversionchange = () => {
++    db.close();
++    db = null;
++  };
++  return { failure: null, detail: null };
++}
++
++function applyOperation(database, transaction, operation) {
++  switch (operation.kind) {
++    case "createCollection":
++      if (!database.objectStoreNames.contains(operation.collection)) {
++        database.createObjectStore(operation.collection, { keyPath: "id" });
++      }
++      break;
++    case "addIndex": {
++      const store = transaction.objectStore(operation.collection);
++      if (!store.indexNames.contains(operation.property)) {
++        store.createIndex(operation.property, operation.property, { unique: !!operation.unique });
++      }
++      break;
++    }
++    default:
++      throw new Error(`Opération de migration inconnue : ${operation.kind}`);
++  }
++}
++
++function classify(error) {
++  switch (error && error.name) {
++    case "VersionError":
++      return "schemaTooNew";
++    case "BlockedError":
++      return "blocked";
++    case "SecurityError":
++    case "InvalidStateError":
++      return "unsupported";
++    default:
++      return "unknown";
++  }
++}
++
++function describe(error) {
++  return error ? `${error.name ?? "Error"}: ${error.message ?? ""}`.trim() : null;
++}
++
++function requireOpen() {
++  if (!db) {
++    throw new Error("Le stockage local n'est pas ouvert.");
++  }
++  return db;
++}
++
++/** Exécute work(store, setResult) dans une transaction et attend sa validation complète avant de répondre. */
++function inTransaction(collection, mode, work) {
++  return new Promise((resolve, reject) => {
++    let transaction;
++    try {
++      transaction = requireOpen().transaction(collection, mode);
++    } catch (error) {
++      reject(error);
++      return;
++    }
++    let result = null;
++    transaction.oncomplete = () => resolve(result);
++    transaction.onabort = () => reject(transaction.error ?? new Error("Transaction annulée."));
++    work(transaction.objectStore(collection), (value) => { result = value; });
++  });
++}
++
++/** Document JSON (texte) de la clé, ou null. */
++export function get(collection, key) {
++  return inTransaction(collection, "readonly", (store, setResult) => {
++    const request = store.get(key);
++    request.onsuccess = () => setResult(request.result === undefined ? null : JSON.stringify(request.result));
++  });
++}
++
++/** Tous les documents JSON de la collection. */
++export function getAll(collection) {
++  return inTransaction(collection, "readonly", (store, setResult) => {
++    const request = store.getAll();
++    request.onsuccess = () => setResult(request.result.map((item) => JSON.stringify(item)));
++  });
++}
++
++/** Ajoute le document. Renvoie false si la clé existe déjà (rien n'est écrit). */
++export function add(collection, json) {
++  return inTransaction(collection, "readwrite", (store, setResult) => {
++    const request = store.add(JSON.parse(json));
++    request.onsuccess = () => setResult(true);
++    request.onerror = (event) => {
++      if (request.error && request.error.name === "ConstraintError") {
++        event.preventDefault(); // évite l'annulation de la transaction : le doublon est un résultat, pas une panne
++        setResult(false);
++      }
++    };
++  });
++}
++
++/** Remplace le document de même clé, ou le crée. */
++export function put(collection, json) {
++  return inTransaction(collection, "readwrite", (store, setResult) => {
++    const request = store.put(JSON.parse(json));
++    request.onsuccess = () => setResult(true);
++  });
++}
++
++/** Demande au navigateur de ne pas effacer les données. Renvoie "granted", "denied" ou "unsupported". */
++export async function requestPersistence() {
++  const storage = typeof navigator === "undefined" ? undefined : navigator.storage;
++  if (!storage || typeof storage.persist !== "function") {
++    return "unsupported";
++  }
++  try {
++    if (typeof storage.persisted === "function" && (await storage.persisted())) {
++      return "granted";
++    }
++    return (await storage.persist()) ? "granted" : "denied";
++  } catch {
++    return "denied";
++  }
++}
+diff --git a/src/Wasl.UI/Layout/MainLayout.razor b/src/Wasl.UI/Layout/MainLayout.razor
+index ff40bbe..b5b43da 100644
+--- a/src/Wasl.UI/Layout/MainLayout.razor
++++ b/src/Wasl.UI/Layout/MainLayout.razor
+@@ -5,7 +5,7 @@
+     <a class="skip-link" href="#main">@L["Skip_To_Content"]</a>
+ 
+     <main class="app-main" id="main">
+-        @Body
++        <StorageGate>@Body</StorageGate>
+     </main>
+ 
+     <BottomNav />
+diff --git a/src/Wasl.UI/Layout/StorageGate.razor b/src/Wasl.UI/Layout/StorageGate.razor
+new file mode 100644
+index 0000000..2d985bb
+--- /dev/null
++++ b/src/Wasl.UI/Layout/StorageGate.razor
+@@ -0,0 +1,45 @@
++@inject IStorageInitializer Storage
++@inject IStringLocalizer<Strings> L
++
++@* Affiche l'application seulement quand le stockage local est prêt ; sinon un message clair à la place d'un écran vide. *@
++@if (_status is null)
++{
++    <div class="splash" role="status">
++        <p class="muted">@L["Storage_Loading"]</p>
++    </div>
++}
++else if (!_status.IsAvailable)
++{
++    <section class="page" role="alert">
++        <h1>@L["Storage_Unavailable_Title"]</h1>
++        <p>@Reason()</p>
++        <button type="button" class="button" @onclick="RetryAsync">@L["Storage_Retry"]</button>
++    </section>
++}
++else
++{
++    @ChildContent
++}
++
++@code {
++    [Parameter]
++    public RenderFragment? ChildContent { get; set; }
++
++    private StorageStatus? _status;
++
++    protected override async Task OnInitializedAsync() => _status = await Storage.InitializeAsync();
++
++    private async Task RetryAsync()
++    {
++        _status = null;
++        _status = await Storage.InitializeAsync();
++    }
++
++    private string Reason() => _status!.Failure switch
++    {
++        StorageFailure.Unsupported => L["Storage_Unavailable_Unsupported"].Value,
++        StorageFailure.SchemaTooNew => L["Storage_Unavailable_SchemaTooNew"].Value,
++        StorageFailure.BlockedByOtherTab => L["Storage_Unavailable_Blocked"].Value,
++        _ => L["Storage_Unavailable_Unknown"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index fb26323..6e6f3d3 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -1,5 +1,6 @@
+ @page "/plus"
+ @inject IStringLocalizer<Strings> L
++@inject IStorageInitializer Storage
+ 
+ <PageTitle>@L["Nav_More"] · @L["App_Name"]</PageTitle>
+ 
+@@ -13,4 +14,24 @@
+         <dt>@L["About_Version"]</dt>
+         <dd>@AppInfo.Version</dd>
+     </dl>
++
++    <h2>@L["Storage_Title"]</h2>
++    <dl class="facts">
++        <dt>@L["Storage_Persistence"]</dt>
++        <dd>@PersistenceText()</dd>
++    </dl>
+ </section>
++
++@code {
++    private PersistenceState _persistence = PersistenceState.Unknown;
++
++    protected override async Task OnInitializedAsync() => _persistence = (await Storage.InitializeAsync()).Persistence;
++
++    private string PersistenceText() => _persistence switch
++    {
++        PersistenceState.Granted => L["Storage_Persistence_Granted"].Value,
++        PersistenceState.Denied => L["Storage_Persistence_Denied"].Value,
++        PersistenceState.NotSupported => L["Storage_Persistence_NotSupported"].Value,
++        _ => string.Empty,
++    };
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 41c01c8..163585e 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -77,4 +77,17 @@
+   <data name="NotFound_Title" xml:space="preserve"><value>Page introuvable</value></data>
+   <data name="NotFound_Message" xml:space="preserve"><value>Cette page n'existe pas ou a été déplacée.</value></data>
+   <data name="NotFound_Back" xml:space="preserve"><value>Retour à l'accueil</value></data>
++
++  <data name="Storage_Loading" xml:space="preserve"><value>Ouverture de tes données…</value></data>
++  <data name="Storage_Unavailable_Title" xml:space="preserve"><value>Tes données sont inaccessibles</value></data>
++  <data name="Storage_Unavailable_Unsupported" xml:space="preserve"><value>Ce navigateur n'autorise pas le stockage sur l'appareil. C'est fréquent en navigation privée. Ouvre Wasl dans une fenêtre normale ou dans un autre navigateur.</value></data>
++  <data name="Storage_Unavailable_SchemaTooNew" xml:space="preserve"><value>Tes données ont été enregistrées par une version plus récente de Wasl. Recharge la page pour obtenir la dernière version.</value></data>
++  <data name="Storage_Unavailable_Blocked" xml:space="preserve"><value>Wasl est ouvert dans un autre onglet avec une ancienne version. Ferme les autres onglets de Wasl, puis réessaie.</value></data>
++  <data name="Storage_Unavailable_Unknown" xml:space="preserve"><value>Une erreur est survenue à l'ouverture du stockage. Recharge la page ; si le problème continue, vérifie l'espace disponible sur l'appareil.</value></data>
++  <data name="Storage_Retry" xml:space="preserve"><value>Réessayer</value></data>
++  <data name="Storage_Title" xml:space="preserve"><value>Stockage</value></data>
++  <data name="Storage_Persistence" xml:space="preserve"><value>Protection contre l’effacement</value></data>
++  <data name="Storage_Persistence_Granted" xml:space="preserve"><value>Active : le navigateur ne supprimera pas tes données automatiquement.</value></data>
++  <data name="Storage_Persistence_Denied" xml:space="preserve"><value>Refusée : tes données restent utilisables, mais le navigateur pourrait les effacer si l'appareil manque de place. Installer l'application aide à l'obtenir.</value></data>
++  <data name="Storage_Persistence_NotSupported" xml:space="preserve"><value>Non disponible sur ce navigateur : tes données restent utilisables.</value></data>
+ </root>
+diff --git a/src/Wasl.UI/_Imports.razor b/src/Wasl.UI/_Imports.razor
+index b788776..88ade5d 100644
+--- a/src/Wasl.UI/_Imports.razor
++++ b/src/Wasl.UI/_Imports.razor
+@@ -2,6 +2,7 @@
+ @using Microsoft.AspNetCore.Components.Routing
+ @using Microsoft.AspNetCore.Components.Web
+ @using Microsoft.Extensions.Localization
++@using Wasl.Application
+ @using Wasl.Domain
+ @using Wasl.UI.Layout
+ @using Wasl.UI.Resources
+diff --git a/src/Wasl.Web/Program.cs b/src/Wasl.Web/Program.cs
+index 4a1dc1e..da3c289 100644
+--- a/src/Wasl.Web/Program.cs
++++ b/src/Wasl.Web/Program.cs
+@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Web;
+ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+ using Wasl.Application;
+ using Wasl.Client.Core;
++using Wasl.Client.Web;
+ using Wasl.UI;
+ 
+ var builder = WebAssemblyHostBuilder.CreateDefault(args);
+@@ -12,6 +13,7 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
+ builder.Services
+     .AddWaslApplication()
+     .AddWaslClientCore()
++    .AddWaslBrowserStorage()
+     .AddWaslUi();
+ 
+ await builder.Build().RunAsync();
+diff --git a/src/Wasl.Web/Wasl.Web.csproj b/src/Wasl.Web/Wasl.Web.csproj
+index ef0dfd8..2a6dbbf 100644
+--- a/src/Wasl.Web/Wasl.Web.csproj
++++ b/src/Wasl.Web/Wasl.Web.csproj
+@@ -15,6 +15,7 @@
+   <ItemGroup>
+     <ProjectReference Include="..\Wasl.UI\Wasl.UI.csproj" />
+     <ProjectReference Include="..\Wasl.Client.Core\Wasl.Client.Core.csproj" />
++    <ProjectReference Include="..\Wasl.Client.Web\Wasl.Client.Web.csproj" />
+     <ProjectReference Include="..\Wasl.Application\Wasl.Application.csproj" />
+     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
+   </ItemGroup>
+diff --git a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+new file mode 100644
+index 0000000..81b7c0d
+--- /dev/null
++++ b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+@@ -0,0 +1,318 @@
++using System.Text.Json;
++using AutoFixture;
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Tests;
++
++public class DocumentRepositoryTests
++{
++    public sealed class Sample : Entity
++    {
++        public string Label { get; set; } = string.Empty;
++
++        public decimal Amount { get; set; }
++    }
++
++    /// <summary>Stockage de documents en mémoire, qui garde les JSON tels quels comme le ferait IndexedDB.</summary>
++    private sealed class FakeDocumentStore : IDocumentStore
++    {
++        public Dictionary<string, Dictionary<string, string>> Collections { get; } = [];
++
++        public Task<string?> GetAsync(string collection, string key, CancellationToken cancellationToken = default) =>
++            Task.FromResult(Documents(collection).GetValueOrDefault(key));
++
++        public Task<IReadOnlyList<string>> ListAsync(string collection, CancellationToken cancellationToken = default) =>
++            Task.FromResult<IReadOnlyList<string>>(Documents(collection).Values.ToList());
++
++        public Task<bool> AddAsync(string collection, string json, CancellationToken cancellationToken = default)
++        {
++            var key = KeyOf(json);
++            return Task.FromResult(Documents(collection).TryAdd(key, json));
++        }
++
++        public Task PutAsync(string collection, string json, CancellationToken cancellationToken = default)
++        {
++            Documents(collection)[KeyOf(json)] = json;
++            return Task.CompletedTask;
++        }
++
++        public Dictionary<string, string> Documents(string collection)
++        {
++            if (!Collections.TryGetValue(collection, out var documents))
++            {
++                documents = [];
++                Collections[collection] = documents;
++            }
++
++            return documents;
++        }
++
++        private static string KeyOf(string json) => JsonDocument.Parse(json).RootElement.GetProperty("id").GetString()!;
++    }
++
++    private sealed class ControlledTimeProvider(DateTimeOffset start) : TimeProvider
++    {
++        private DateTimeOffset _now = start;
++
++        public void Advance(TimeSpan duration) => _now += duration;
++
++        public override DateTimeOffset GetUtcNow() => _now;
++    }
++
++    private const string Collection = "samples";
++
++    private readonly Fixture _fixture = new();
++    private readonly DateTimeOffset _start = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
++
++    private Sample NewSample() => new() { Label = _fixture.Create<string>(), Amount = 12.34m };
++
++    private (DocumentRepository<Sample> Repository, FakeDocumentStore Store, ControlledTimeProvider Clock) CreateSut()
++    {
++        var store = new FakeDocumentStore();
++        var clock = new ControlledTimeProvider(_start);
++        return (new DocumentRepository<Sample>(store, Collection, clock), store, clock);
++    }
++
++    [Fact]
++    public async Task AddAsync_sets_creation_and_modification_dates_to_now()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++        var sample = NewSample();
++
++        // Act
++        await repository.AddAsync(sample);
++
++        // Assert
++        sample.CreatedAt.Should().Be(_start);
++        sample.UpdatedAt.Should().Be(_start);
++        sample.DeletedAt.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task AddAsync_stores_the_document_under_its_id_in_the_collection()
++    {
++        // Arrange
++        var (repository, store, _) = CreateSut();
++        var sample = NewSample();
++
++        // Act
++        await repository.AddAsync(sample);
++
++        // Assert
++        store.Documents(Collection).Should().ContainKey(sample.Id.ToString());
++    }
++
++    [Fact]
++    public async Task AddAsync_writes_property_names_in_camel_case()
++    {
++        // Arrange
++        var (repository, store, _) = CreateSut();
++        var sample = NewSample();
++
++        // Act
++        await repository.AddAsync(sample);
++
++        // Assert
++        var root = JsonDocument.Parse(store.Documents(Collection)[sample.Id.ToString()]).RootElement;
++        root.EnumerateObject().Select(property => property.Name)
++            .Should().Contain(new[] { "id", "createdAt", "updatedAt", "deletedAt", "label", "amount" });
++    }
++
++    [Fact]
++    public async Task AddAsync_with_an_existing_id_throws_and_keeps_the_stored_document()
++    {
++        // Arrange
++        var (repository, store, _) = CreateSut();
++        var original = NewSample();
++        await repository.AddAsync(original);
++        var stored = store.Documents(Collection)[original.Id.ToString()];
++        var duplicate = new Sample { Id = original.Id, Label = _fixture.Create<string>() };
++
++        // Act
++        var act = () => repository.AddAsync(duplicate);
++
++        // Assert
++        await act.Should().ThrowAsync<InvalidOperationException>();
++        store.Documents(Collection)[original.Id.ToString()].Should().Be(stored);
++    }
++
++    [Fact]
++    public async Task GetAsync_returns_a_copy_with_the_stored_values()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++
++        // Act
++        var loaded = await repository.GetAsync(sample.Id);
++
++        // Assert
++        loaded.Should().NotBeNull();
++        loaded.Should().NotBeSameAs(sample);
++        loaded.Should().BeEquivalentTo(sample);
++    }
++
++    [Fact]
++    public async Task GetAsync_returns_null_for_an_unknown_id()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++
++        // Act
++        var loaded = await repository.GetAsync(Guid.CreateVersion7());
++
++        // Assert
++        loaded.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task Data_written_by_one_repository_is_read_by_a_new_one_on_the_same_store()
++    {
++        // Arrange
++        var (first, store, clock) = CreateSut();
++        var sample = NewSample();
++        await first.AddAsync(sample);
++        var second = new DocumentRepository<Sample>(store, Collection, clock);
++
++        // Act
++        var loaded = await second.GetAsync(sample.Id);
++
++        // Assert
++        loaded.Should().BeEquivalentTo(sample);
++    }
++
++    [Fact]
++    public async Task ListAsync_returns_active_entities_only()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++        var kept = NewSample();
++        var removed = NewSample();
++        await repository.AddAsync(kept);
++        await repository.AddAsync(removed);
++        await repository.DeleteAsync(removed.Id);
++
++        // Act
++        var list = await repository.ListAsync();
++
++        // Assert
++        list.Select(item => item.Id).Should().BeEquivalentTo(new[] { kept.Id });
++    }
++
++    [Fact]
++    public async Task UpdateAsync_keeps_the_creation_date_and_refreshes_the_modification_date()
++    {
++        // Arrange
++        var (repository, _, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        clock.Advance(TimeSpan.FromHours(2));
++        var edited = new Sample { Id = sample.Id, Label = _fixture.Create<string>() };
++
++        // Act
++        await repository.UpdateAsync(edited);
++
++        // Assert
++        var loaded = await repository.GetAsync(sample.Id);
++        loaded!.Label.Should().Be(edited.Label);
++        loaded.CreatedAt.Should().Be(_start);
++        loaded.UpdatedAt.Should().Be(_start.AddHours(2));
++    }
++
++    [Fact]
++    public async Task UpdateAsync_throws_for_an_unknown_entity()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++
++        // Act
++        var act = () => repository.UpdateAsync(NewSample());
++
++        // Assert
++        await act.Should().ThrowAsync<KeyNotFoundException>();
++    }
++
++    [Fact]
++    public async Task UpdateAsync_throws_for_a_deleted_entity()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        await repository.DeleteAsync(sample.Id);
++
++        // Act
++        var act = () => repository.UpdateAsync(sample);
++
++        // Assert
++        await act.Should().ThrowAsync<KeyNotFoundException>();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_hides_the_entity_from_reads()
++    {
++        // Arrange
++        var (repository, _, _) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++
++        // Act
++        await repository.DeleteAsync(sample.Id);
++
++        // Assert
++        (await repository.GetAsync(sample.Id)).Should().BeNull();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_keeps_the_document_with_a_deletion_date_for_later_synchronisation()
++    {
++        // Arrange
++        var (repository, store, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        clock.Advance(TimeSpan.FromMinutes(5));
++
++        // Act
++        await repository.DeleteAsync(sample.Id);
++
++        // Assert
++        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
++        stored!.DeletedAt.Should().Be(_start.AddMinutes(5));
++        stored.UpdatedAt.Should().Be(_start.AddMinutes(5));
++    }
++
++    [Fact]
++    public async Task DeleteAsync_ignores_an_unknown_id()
++    {
++        // Arrange
++        var (repository, store, _) = CreateSut();
++
++        // Act
++        await repository.DeleteAsync(Guid.CreateVersion7());
++
++        // Assert
++        store.Documents(Collection).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_twice_keeps_the_first_deletion_date()
++    {
++        // Arrange
++        var (repository, store, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        await repository.DeleteAsync(sample.Id);
++        clock.Advance(TimeSpan.FromDays(1));
++
++        // Act
++        await repository.DeleteAsync(sample.Id);
++
++        // Assert
++        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
++        stored!.DeletedAt.Should().Be(_start);
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+new file mode 100644
+index 0000000..81cd6ee
+--- /dev/null
++++ b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+@@ -0,0 +1,148 @@
++using System.Text.Json;
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Core.Tests;
++
++public class SchemaMigrationsTests
++{
++    private static SchemaMigration Migration(int version, params MigrationOperation[] operations) =>
++        new(version, $"Migration {version}", operations);
++
++    private static MigrationOperation Create(string collection) => new(MigrationKinds.CreateCollection, collection);
++
++    [Fact]
++    public void The_shipped_history_is_valid()
++    {
++        // Arrange
++        var migrations = SchemaMigrations.All;
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().NotThrow();
++    }
++
++    [Fact]
++    public void CurrentVersion_is_the_version_of_the_last_migration()
++    {
++        // Arrange
++        var last = SchemaMigrations.All[^1];
++
++        // Act
++        var current = SchemaMigrations.CurrentVersion;
++
++        // Assert
++        current.Should().Be(last.Version);
++    }
++
++    [Fact]
++    public void Migration_1_is_frozen()
++    {
++        // Arrange
++        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 2.
++        var expected = """{"version":1,"description":"Collection des tickets de caisse","operations":[{"kind":"createCollection","collection":"receipts","property":null,"unique":false}]}""";
++
++        // Act
++        var actual = JsonSerializer.Serialize(SchemaMigrations.All[0], StorageJson.Options);
++
++        // Assert
++        actual.Should().Be(expected);
++    }
++
++    [Fact]
++    public void Validate_rejects_an_empty_history()
++    {
++        // Arrange
++        var migrations = Array.Empty<SchemaMigration>();
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>();
++    }
++
++    [Fact]
++    public void Validate_rejects_a_history_that_does_not_start_at_1()
++    {
++        // Arrange
++        var migrations = new[] { Migration(2, Create("a")) };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>().WithMessage("*version 2*");
++    }
++
++    [Fact]
++    public void Validate_rejects_a_gap_between_versions()
++    {
++        // Arrange
++        var migrations = new[] { Migration(1, Create("a")), Migration(3, Create("b")) };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>().WithMessage("*version 3*");
++    }
++
++    [Fact]
++    public void Validate_rejects_a_migration_without_operations()
++    {
++        // Arrange
++        var migrations = new[] { Migration(1) };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>().WithMessage("*aucune opération*");
++    }
++
++    [Fact]
++    public void Validate_rejects_an_index_without_property()
++    {
++        // Arrange
++        var migrations = new[] { Migration(1, new MigrationOperation(MigrationKinds.AddIndex, "a")) };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>().WithMessage("*propriété*");
++    }
++
++    [Fact]
++    public void Validate_rejects_an_unknown_operation_kind()
++    {
++        // Arrange
++        var migrations = new[] { Migration(1, new MigrationOperation("dropEverything", "a")) };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().Throw<InvalidOperationException>().WithMessage("*dropEverything*");
++    }
++
++    [Fact]
++    public void Validate_accepts_an_index_added_by_a_later_migration()
++    {
++        // Arrange
++        var migrations = new[]
++        {
++            Migration(1, Create("a")),
++            Migration(2, new MigrationOperation(MigrationKinds.AddIndex, "a", "name")),
++        };
++
++        // Act
++        var act = () => SchemaMigrations.Validate(migrations);
++
++        // Assert
++        act.Should().NotThrow();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+new file mode 100644
+index 0000000..3b2e34b
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+@@ -0,0 +1,63 @@
++using AwesomeAssertions;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.JSInterop;
++using Wasl.Application;
++using Wasl.Client.Core;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Client.Web.Tests;
++
++public class DependencyInjectionTests
++{
++    public sealed class Sample : Entity;
++
++    private static ServiceProvider BuildProvider()
++    {
++        var services = new ServiceCollection();
++        services.AddSingleton<IJSRuntime>(new FakeJsRuntime(new FakeJsModule()));
++        services.AddWaslClientCore().AddWaslBrowserStorage().AddDocumentRepository<Sample>("samples");
++        return services.BuildServiceProvider();
++    }
++
++    [Fact]
++    public async Task AddWaslBrowserStorage_provides_the_initializer_and_the_document_store()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var initializer = provider.GetService<IStorageInitializer>();
++        var store = provider.GetService<IDocumentStore>();
++
++        // Assert
++        initializer.Should().NotBeNull();
++        store.Should().NotBeNull();
++    }
++
++    [Fact]
++    public async Task The_initializer_is_the_connection_used_by_the_document_store()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var initializer = provider.GetRequiredService<IStorageInitializer>();
++
++        // Assert
++        initializer.Should().BeSameAs(provider.GetRequiredService<IndexedDbConnection>());
++    }
++
++    [Fact]
++    public async Task AddDocumentRepository_provides_a_persistent_repository()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var repository = provider.GetRequiredService<IRepository<Sample>>();
++
++        // Assert
++        repository.Should().BeOfType<DocumentRepository<Sample>>();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/FakeJs.cs b/tests/Wasl.Client.Web.Tests/FakeJs.cs
+new file mode 100644
+index 0000000..df3aaec
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/FakeJs.cs
+@@ -0,0 +1,60 @@
++using Microsoft.JSInterop;
++
++namespace Wasl.Client.Web.Tests;
++
++/// <summary>Appel reçu par le faux module JavaScript.</summary>
++internal sealed record JsCall(string Function, object?[] Args);
++
++/// <summary>Faux module JavaScript : répond selon la fonction appelée et garde la liste des appels.</summary>
++internal sealed class FakeJsModule : IJSObjectReference
++{
++    public List<JsCall> Calls { get; } = [];
++
++    public Dictionary<string, Func<object?[], object?>> Handlers { get; } = [];
++
++    public int Disposed { get; private set; }
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
++    {
++        var arguments = args ?? [];
++        Calls.Add(new JsCall(identifier, arguments));
++        var result = Handlers.TryGetValue(identifier, out var handler) ? handler(arguments) : null;
++        return ValueTask.FromResult(result is null ? default! : (TValue)result);
++    }
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
++        InvokeAsync<TValue>(identifier, args);
++
++    public ValueTask DisposeAsync()
++    {
++        Disposed++;
++        return ValueTask.CompletedTask;
++    }
++}
++
++/// <summary>Faux navigateur : "import" renvoie le faux module, ou échoue si <see cref="ImportError"/> est renseignée.</summary>
++internal sealed class FakeJsRuntime(FakeJsModule module) : IJSRuntime
++{
++    public List<string> Imports { get; } = [];
++
++    public Exception? ImportError { get; set; }
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
++    {
++        if (identifier != "import")
++        {
++            throw new InvalidOperationException($"Appel inattendu : {identifier}");
++        }
++
++        Imports.Add((string)args![0]!);
++        if (ImportError is not null)
++        {
++            throw ImportError;
++        }
++
++        return ValueTask.FromResult((TValue)(object)module);
++    }
++
++    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
++        InvokeAsync<TValue>(identifier, args);
++}
+diff --git a/tests/Wasl.Client.Web.Tests/IndexedDbConnectionTests.cs b/tests/Wasl.Client.Web.Tests/IndexedDbConnectionTests.cs
+new file mode 100644
+index 0000000..a085018
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/IndexedDbConnectionTests.cs
+@@ -0,0 +1,168 @@
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Web.Tests;
++
++public class IndexedDbConnectionTests
++{
++    private static (IndexedDbConnection Connection, FakeJsRuntime Runtime, FakeJsModule Module) CreateSut(
++        OpenResult? opened = null, string persistence = "granted")
++    {
++        var module = new FakeJsModule();
++        module.Handlers["open"] = _ => opened ?? new OpenResult(null, null);
++        module.Handlers["requestPersistence"] = _ => persistence;
++        var runtime = new FakeJsRuntime(module);
++        return (new IndexedDbConnection(runtime), runtime, module);
++    }
++
++    [Fact]
++    public async Task InitializeAsync_opens_the_database_with_the_shipped_migrations()
++    {
++        // Arrange
++        var (connection, _, module) = CreateSut();
++
++        // Act
++        await connection.InitializeAsync();
++
++        // Assert
++        var call = module.Calls.Single(c => c.Function == "open");
++        call.Args[0].Should().Be(SchemaMigrations.DatabaseName);
++        call.Args[1].Should().BeSameAs(SchemaMigrations.All);
++    }
++
++    [Fact]
++    public async Task InitializeAsync_loads_the_module_from_the_razor_library_static_assets()
++    {
++        // Arrange
++        var (connection, runtime, _) = CreateSut();
++
++        // Act
++        await connection.InitializeAsync();
++
++        // Assert
++        runtime.Imports.Should().Equal("./_content/Wasl.Client.Web/js/wasl-storage.js");
++    }
++
++    [Theory]
++    [InlineData("granted", PersistenceState.Granted)]
++    [InlineData("denied", PersistenceState.Denied)]
++    [InlineData("unsupported", PersistenceState.NotSupported)]
++    public async Task InitializeAsync_reports_the_persistence_answer_and_stays_available(string answer, PersistenceState expected)
++    {
++        // Arrange
++        var (connection, _, _) = CreateSut(persistence: answer);
++
++        // Act
++        var status = await connection.InitializeAsync();
++
++        // Assert
++        status.IsAvailable.Should().BeTrue();
++        status.Persistence.Should().Be(expected);
++    }
++
++    [Theory]
++    [InlineData("unsupported", StorageFailure.Unsupported)]
++    [InlineData("schemaTooNew", StorageFailure.SchemaTooNew)]
++    [InlineData("blocked", StorageFailure.BlockedByOtherTab)]
++    [InlineData("unknown", StorageFailure.Unknown)]
++    [InlineData("something-else", StorageFailure.Unknown)]
++    public async Task InitializeAsync_maps_a_failure_from_the_browser(string failure, StorageFailure expected)
++    {
++        // Arrange
++        var (connection, _, _) = CreateSut(new OpenResult(failure, "détail"));
++
++        // Act
++        var status = await connection.InitializeAsync();
++
++        // Assert
++        status.IsAvailable.Should().BeFalse();
++        status.Failure.Should().Be(expected);
++        status.Detail.Should().Be("détail");
++    }
++
++    [Fact]
++    public async Task InitializeAsync_does_not_ask_for_persistence_when_the_database_did_not_open()
++    {
++        // Arrange
++        var (connection, _, module) = CreateSut(new OpenResult("unsupported", null));
++
++        // Act
++        await connection.InitializeAsync();
++
++        // Assert
++        module.Calls.Should().NotContain(c => c.Function == "requestPersistence");
++    }
++
++    [Fact]
++    public async Task InitializeAsync_turns_a_module_loading_error_into_an_unavailable_status()
++    {
++        // Arrange
++        var (connection, runtime, _) = CreateSut();
++        runtime.ImportError = new JSException("Failed to fetch dynamically imported module");
++
++        // Act
++        var status = await connection.InitializeAsync();
++
++        // Assert
++        status.Failure.Should().Be(StorageFailure.Unknown);
++        status.Detail.Should().Contain("Failed to fetch");
++    }
++
++    [Fact]
++    public async Task InitializeAsync_opens_only_once_after_a_success()
++    {
++        // Arrange
++        var (connection, _, module) = CreateSut();
++        await connection.InitializeAsync();
++
++        // Act
++        await connection.InitializeAsync();
++
++        // Assert
++        module.Calls.Count(c => c.Function == "open").Should().Be(1);
++    }
++
++    [Fact]
++    public async Task InitializeAsync_tries_again_after_a_failure()
++    {
++        // Arrange
++        var (connection, _, module) = CreateSut(new OpenResult("blocked", null));
++        await connection.InitializeAsync();
++        module.Handlers["open"] = _ => new OpenResult(null, null);
++
++        // Act
++        var status = await connection.InitializeAsync();
++
++        // Assert
++        status.IsAvailable.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task GetOpenModuleAsync_throws_when_storage_is_unavailable()
++    {
++        // Arrange
++        var (connection, _, _) = CreateSut(new OpenResult("unsupported", null));
++
++        // Act
++        var act = () => connection.GetOpenModuleAsync(CancellationToken.None);
++
++        // Assert
++        await act.Should().ThrowAsync<StorageUnavailableException>();
++    }
++
++    [Fact]
++    public async Task DisposeAsync_releases_the_module()
++    {
++        // Arrange
++        var (connection, _, module) = CreateSut();
++        await connection.InitializeAsync();
++
++        // Act
++        await connection.DisposeAsync();
++
++        // Assert
++        module.Disposed.Should().Be(1);
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/IndexedDbDocumentStoreTests.cs b/tests/Wasl.Client.Web.Tests/IndexedDbDocumentStoreTests.cs
+new file mode 100644
+index 0000000..9751d24
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/IndexedDbDocumentStoreTests.cs
+@@ -0,0 +1,126 @@
++using AutoFixture;
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web.Tests;
++
++public class IndexedDbDocumentStoreTests
++{
++    private readonly Fixture _fixture = new();
++
++    private static (IndexedDbDocumentStore Store, FakeJsModule Module, FakeJsRuntime Runtime) CreateSut(OpenResult? opened = null)
++    {
++        var module = new FakeJsModule();
++        module.Handlers["open"] = _ => opened ?? new OpenResult(null, null);
++        module.Handlers["requestPersistence"] = _ => "granted";
++        var runtime = new FakeJsRuntime(module);
++        return (new IndexedDbDocumentStore(new IndexedDbConnection(runtime)), module, runtime);
++    }
++
++    [Fact]
++    public async Task GetAsync_passes_collection_and_key_to_the_module()
++    {
++        // Arrange
++        var (store, module, _) = CreateSut();
++        var collection = _fixture.Create<string>();
++        var key = _fixture.Create<string>();
++        var json = _fixture.Create<string>();
++        module.Handlers["get"] = _ => json;
++
++        // Act
++        var result = await store.GetAsync(collection, key);
++
++        // Assert
++        result.Should().Be(json);
++        module.Calls.Last().Args.Should().Equal(collection, key);
++    }
++
++    [Fact]
++    public async Task GetAsync_returns_null_when_the_module_finds_nothing()
++    {
++        // Arrange
++        var (store, _, _) = CreateSut();
++
++        // Act
++        var result = await store.GetAsync("receipts", "absent");
++
++        // Assert
++        result.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task ListAsync_returns_every_document()
++    {
++        // Arrange
++        var (store, module, _) = CreateSut();
++        var documents = _fixture.CreateMany<string>(3).ToArray();
++        module.Handlers["getAll"] = _ => documents;
++
++        // Act
++        var result = await store.ListAsync("receipts");
++
++        // Assert
++        result.Should().Equal(documents);
++    }
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public async Task AddAsync_returns_what_the_module_reports(bool added)
++    {
++        // Arrange
++        var (store, module, _) = CreateSut();
++        module.Handlers["add"] = _ => added;
++
++        // Act
++        var result = await store.AddAsync("receipts", "{}");
++
++        // Assert
++        result.Should().Be(added);
++    }
++
++    [Fact]
++    public async Task PutAsync_sends_the_document_to_the_module()
++    {
++        // Arrange
++        var (store, module, _) = CreateSut();
++        module.Handlers["put"] = _ => true;
++        var json = _fixture.Create<string>();
++
++        // Act
++        await store.PutAsync("receipts", json);
++
++        // Assert
++        var call = module.Calls.Last();
++        call.Function.Should().Be("put");
++        call.Args.Should().Equal("receipts", json);
++    }
++
++    [Fact]
++    public async Task Any_call_throws_when_storage_is_unavailable()
++    {
++        // Arrange
++        var (store, _, _) = CreateSut(new OpenResult("unsupported", null));
++
++        // Act
++        var act = () => store.GetAsync("receipts", "key");
++
++        // Assert
++        await act.Should().ThrowAsync<StorageUnavailableException>();
++    }
++
++    [Fact]
++    public async Task A_browser_error_becomes_a_storage_unavailable_exception()
++    {
++        // Arrange
++        var (store, module, _) = CreateSut();
++        module.Handlers["put"] = _ => throw new JSException("QuotaExceededError");
++
++        // Act
++        var act = () => store.PutAsync("receipts", "{}");
++
++        // Assert
++        (await act.Should().ThrowAsync<StorageUnavailableException>()).WithInnerException<JSException>();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj b/tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj
+new file mode 100644
+index 0000000..fc95848
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj
+@@ -0,0 +1,29 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <IsPackable>false</IsPackable>
++    <IsTestProject>true</IsTestProject>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="AutoFixture" />
++    <PackageReference Include="AutoFixture.Xunit2" />
++    <PackageReference Include="AwesomeAssertions" />
++    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
++    <PackageReference Include="Microsoft.NET.Test.Sdk" />
++    <PackageReference Include="xunit" />
++    <PackageReference Include="xunit.runner.visualstudio">
++      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
++      <PrivateAssets>all</PrivateAssets>
++    </PackageReference>
++  </ItemGroup>
++
++  <ItemGroup>
++    <Using Include="Xunit" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\..\src\Wasl.Client.Web\Wasl.Client.Web.csproj" />
++  </ItemGroup>
++
++</Project>
+diff --git a/tests/Wasl.Web.Tests/StorageModuleTests.cs b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+new file mode 100644
+index 0000000..92238bd
+--- /dev/null
++++ b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+@@ -0,0 +1,45 @@
++using AwesomeAssertions;
++
++namespace Wasl.Web.Tests;
++
++/// <summary>
++/// Contrôle statique du module JavaScript de stockage. Son comportement réel est vérifié dans un navigateur (voir
++/// docs/specifications-techniques.md, « Tests du stockage ») ; ici on s'assure que le contrat appelé par C# existe.
++/// </summary>
++public class StorageModuleTests
++{
++    private static readonly string ModulePath = Path.Combine(
++        RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-storage.js");
++
++    [Theory]
++    [InlineData("open")]
++    [InlineData("get")]
++    [InlineData("getAll")]
++    [InlineData("add")]
++    [InlineData("put")]
++    [InlineData("requestPersistence")]
++    public void The_module_exports_the_function_called_from_csharp(string function)
++    {
++        // Arrange
++        var source = File.ReadAllText(ModulePath);
++
++        // Act
++        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
++
++        // Assert
++        exported.Should().BeTrue($"IndexedDbDocumentStore et IndexedDbConnection appellent « {function} »");
++    }
++
++    [Fact]
++    public void The_module_has_no_external_dependency()
++    {
++        // Arrange
++        var source = File.ReadAllText(ModulePath);
++
++        // Act
++        var imports = source.Contains("import ") || source.Contains("require(");
++
++        // Assert
++        imports.Should().BeFalse("un module sans dépendance garde le contrôle des licences simple");
++    }
++}
+diff --git a/tools/storage-browser-test/run.mjs b/tools/storage-browser-test/run.mjs
+new file mode 100644
+index 0000000..42a5476
+--- /dev/null
++++ b/tools/storage-browser-test/run.mjs
+@@ -0,0 +1,85 @@
++// Vérifie le module wasl-storage.js dans un vrai navigateur (IndexedDB). Hors CI : demande Playwright (Apache-2.0, outil de dev).
++// Usage : npm i -g playwright && npx playwright install chromium && node tools/storage-browser-test/run.mjs
++import { createRequire } from 'module';
++const require = createRequire('/usr/lib/node_modules/');
++let chromium;
++try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('playwright')); }
++import http from 'http'; import fs from 'fs'; import path from 'path';
++const dir = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src/Wasl.Client.Web/wwwroot/js');
++const server = http.createServer((q, r) => { const f = path.join(dir, q.url === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, d) => { if (q.url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>h</title>'); } else if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : 'text/html' }); r.end(d); } }); }).listen(0);
++const port = server.address().port;
++const browser = await chromium.launch();
++const page = await browser.newPage();
++page.on('console', m => console.log('  [console]', m.text()));
++await page.goto(`http://localhost:${port}/`);
++const results = await page.evaluate(async () => {
++  const out = []; const check = (n, ok, extra) => out.push({ n, ok: !!ok, extra });
++  const m1 = [{ version: 1, description: 'v1', operations: [{ kind: 'createCollection', collection: 'receipts' }] }];
++  const m2 = [...m1, { version: 2, description: 'v2', operations: [{ kind: 'addIndex', collection: 'receipts', property: 'label', unique: false }] }];
++  await new Promise(r => { const q = indexedDB.deleteDatabase('t'); q.onsuccess = q.onerror = r; });
++  let mod = await import('/wasl-storage.js');
++  const doc = (id, label) => JSON.stringify({ id, label, createdAt: '2026-12-07T09:00:00+00:00' });
++
++  check('get before open throws', await mod.get('receipts', 'x').then(() => false, () => true));
++  let r = await mod.open('t', m1);
++  check('open v1 ok', r.failure === null, JSON.stringify(r));
++  check('get missing -> null', (await mod.get('receipts', 'a')) === null);
++  check('add new -> true', (await mod.add('receipts', doc('a', 'lait'))) === true);
++  check('add duplicate -> false', (await mod.add('receipts', doc('a', 'autre'))) === false);
++  check('duplicate left stored value intact', JSON.parse(await mod.get('receipts', 'a')).label === 'lait');
++  await mod.add('receipts', doc('b', 'pain'));
++  check('getAll returns 2', (await mod.getAll('receipts')).length === 2);
++  check('put replaces', (await mod.put('receipts', doc('a', 'lait 1L'))) === true && JSON.parse(await mod.get('receipts', 'a')).label === 'lait 1L');
++  check('put creates', (await mod.put('receipts', doc('c', 'riz'))) === true && (await mod.getAll('receipts')).length === 3);
++  check('unknown collection rejects', await mod.get('nope', 'a').then(() => false, () => true));
++  check('date roundtrip', JSON.parse(await mod.get('receipts', 'b')).createdAt === '2026-12-07T09:00:00+00:00');
++
++  // Réouverture avec une migration 2 (nouvelle instance du module = nouvelle connexion) : les données survivent, l'index apparaît.
++  const mod2 = await import('/wasl-storage.js?second');
++  r = await mod2.open('t', m2);
++  // la première connexion reçoit versionchange et se ferme : l'ouverture ne doit pas être bloquée
++  check('upgrade to v2 not blocked', r.failure === null, JSON.stringify(r));
++  check('data survives upgrade', (await mod2.getAll('receipts')).length === 3);
++  const idx = await new Promise(res => { const q = indexedDB.open('t'); q.onsuccess = () => { const names = [...q.result.transaction('receipts').objectStore('receipts').indexNames]; const v = q.result.version; q.result.close(); res({ names, v }); }; });
++  check('index created, version 2', idx.names.includes('label') && idx.v === 2, JSON.stringify(idx));
++  check('old connection closed itself', await mod.get('receipts', 'a').then(() => false, () => true));
++
++  // Ouverture avec une version plus ancienne que la base : schemaTooNew
++  const mod3 = await import('/wasl-storage.js?third');
++  r = await mod3.open('t', m1);
++  check('older app on newer db -> schemaTooNew', r.failure === 'schemaTooNew', JSON.stringify(r));
++
++  // Ouverture bloquée par une connexion qui ne se ferme pas
++  await new Promise(res => { const q = indexedDB.deleteDatabase('b'); q.onsuccess = q.onerror = res; });
++  const hold = await new Promise(res => { const q = indexedDB.open('b', 1); q.onupgradeneeded = () => q.result.createObjectStore('receipts', { keyPath: 'id' }); q.onsuccess = () => res(q.result); });
++  const mod4 = await import('/wasl-storage.js?fourth');
++  r = await mod4.open('b', m2);
++  check('held connection -> blocked', r.failure === 'blocked', JSON.stringify(r));
++  hold.close();
++  await new Promise(res => setTimeout(res, 100));
++  r = await mod4.open('b', m2);
++  check('retry after release succeeds', r.failure === null, JSON.stringify(r));
++
++  // Persistance
++  const p = await mod.requestPersistence();
++  check('persistence answer is a known value', ['granted', 'denied', 'unsupported'].includes(p), p);
++
++  // Pas d'IndexedDB
++  const saved = Object.getOwnPropertyDescriptor(window, 'indexedDB');
++  Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
++  const mod5 = await import('/wasl-storage.js?fifth');
++  r = await mod5.open('z', m1);
++  check('no indexedDB -> unsupported', r.failure === 'unsupported', JSON.stringify(r));
++  Object.defineProperty(window, 'indexedDB', saved ?? { value: indexedDB, configurable: true });
++
++  // Migration inconnue
++  await new Promise(res => { const q = indexedDB.deleteDatabase('u'); q.onsuccess = q.onerror = res; });
++  const mod6 = await import('/wasl-storage.js?sixth');
++  r = await mod6.open('u', [{ version: 1, description: 'x', operations: [{ kind: 'boom', collection: 'a' }] }]);
++  check('bad migration -> unknown, nothing left', r.failure === 'unknown', JSON.stringify(r));
++  return out;
++});
++let bad = 0;
++for (const r of results) { console.log((r.ok ? 'PASS ' : 'FAIL ') + r.n + (r.ok ? '' : '  -> ' + r.extra)); if (!r.ok) bad++; }
++await browser.close(); server.close();
++console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);
+-- 
+2.43.0
+

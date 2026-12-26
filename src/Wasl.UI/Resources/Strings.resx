@@ -77,4 +77,17 @@
   <data name="NotFound_Title" xml:space="preserve"><value>Page introuvable</value></data>
   <data name="NotFound_Message" xml:space="preserve"><value>Cette page n'existe pas ou a été déplacée.</value></data>
   <data name="NotFound_Back" xml:space="preserve"><value>Retour à l'accueil</value></data>
+
+  <data name="Storage_Loading" xml:space="preserve"><value>Ouverture de tes données…</value></data>
+  <data name="Storage_Unavailable_Title" xml:space="preserve"><value>Tes données sont inaccessibles</value></data>
+  <data name="Storage_Unavailable_Unsupported" xml:space="preserve"><value>Ce navigateur n'autorise pas le stockage sur l'appareil. C'est fréquent en navigation privée. Ouvre Wasl dans une fenêtre normale ou dans un autre navigateur.</value></data>
+  <data name="Storage_Unavailable_SchemaTooNew" xml:space="preserve"><value>Tes données ont été enregistrées par une version plus récente de Wasl. Recharge la page pour obtenir la dernière version.</value></data>
+  <data name="Storage_Unavailable_Blocked" xml:space="preserve"><value>Wasl est ouvert dans un autre onglet avec une ancienne version. Ferme les autres onglets de Wasl, puis réessaie.</value></data>
+  <data name="Storage_Unavailable_Unknown" xml:space="preserve"><value>Une erreur est survenue à l'ouverture du stockage. Recharge la page ; si le problème continue, vérifie l'espace disponible sur l'appareil.</value></data>
+  <data name="Storage_Retry" xml:space="preserve"><value>Réessayer</value></data>
+  <data name="Storage_Title" xml:space="preserve"><value>Stockage</value></data>
+  <data name="Storage_Persistence" xml:space="preserve"><value>Protection contre l’effacement</value></data>
+  <data name="Storage_Persistence_Granted" xml:space="preserve"><value>Active : le navigateur ne supprimera pas tes données automatiquement.</value></data>
+  <data name="Storage_Persistence_Denied" xml:space="preserve"><value>Refusée : tes données restent utilisables, mais le navigateur pourrait les effacer si l'appareil manque de place. Installer l'application aide à l'obtenir.</value></data>
+  <data name="Storage_Persistence_NotSupported" xml:space="preserve"><value>Non disponible sur ce navigateur : tes données restent utilisables.</value></data>
 </root>

@@ -1,0 +1,63 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using Wasl.Application;
+using Wasl.Client.Core;
+using Wasl.Client.Core.Storage;
+using Wasl.Domain;
+
+namespace Wasl.Client.Web.Tests;
+
+public class DependencyInjectionTests
+{
+    public sealed class Sample : Entity;
+
+    private static ServiceProvider BuildProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IJSRuntime>(new FakeJsRuntime(new FakeJsModule()));
+        services.AddWaslClientCore().AddWaslBrowserStorage().AddDocumentRepository<Sample>("samples");
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_the_initializer_and_the_document_store()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var initializer = provider.GetService<IStorageInitializer>();
+        var store = provider.GetService<IDocumentStore>();
+
+        // Assert
+        initializer.Should().NotBeNull();
+        store.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_initializer_is_the_connection_used_by_the_document_store()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var initializer = provider.GetRequiredService<IStorageInitializer>();
+
+        // Assert
+        initializer.Should().BeSameAs(provider.GetRequiredService<IndexedDbConnection>());
+    }
+
+    [Fact]
+    public async Task AddDocumentRepository_provides_a_persistent_repository()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var repository = provider.GetRequiredService<IRepository<Sample>>();
+
+        // Assert
+        repository.Should().BeOfType<DocumentRepository<Sample>>();
+    }
+}

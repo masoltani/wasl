@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Wasl.UI\Wasl.UI.csproj" />
     <ProjectReference Include="..\Wasl.Client.Core\Wasl.Client.Core.csproj" />
+    <ProjectReference Include="..\Wasl.Client.Web\Wasl.Client.Web.csproj" />
     <ProjectReference Include="..\Wasl.Application\Wasl.Application.csproj" />
     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
   </ItemGroup>

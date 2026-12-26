@@ -46,11 +46,14 @@ flowchart TB
         Maui["Wasl.Maui (plus tard)<br/>MAUI Blazor Hybrid : Windows, macOS, Android, iOS"]
     end
     UI["Wasl.UI<br/>Bibliothèque Razor : toute l'interface"]
-    Client["Wasl.Client.Core<br/>Stockage local, synchronisation, appels à l'IA"]
+    Client["Wasl.Client.Core<br/>Dépôts, migrations, synchronisation, appels à l'IA"]
+    ClientWeb["Wasl.Client.Web<br/>IndexedDB, caméra, fichiers du navigateur"]
     App["Wasl.Application<br/>Cas d'usage et interfaces"]
     Dom["Wasl.Domain<br/>Entités, règles, algorithmes"]
     Web --> UI
     Web --> Client
+    Web --> ClientWeb
+    ClientWeb --> Client
     Maui --> UI
     Maui --> Client
     UI --> App
@@ -62,7 +65,8 @@ Règles de dépendance :
 
 - Le **domaine** n'a aucune dépendance (ni paquet, ni plateforme).
 - L'**application** dépend du domaine. Elle définit les interfaces dont elle a besoin (`IRepository<T>`, extraction, synchronisation).
-- Le **client** implémente ces interfaces. Il n'a pas d'interface graphique.
+- Le **client** (`Wasl.Client.Core`) implémente ces interfaces sans rien supposer de la plateforme : dépôts, migrations, synchronisation. Il n'a pas d'interface graphique.
+- Ce qui touche **le navigateur** (IndexedDB, plus tard caméra et fichiers) vit dans `Wasl.Client.Web`. Un hôte MAUI ne le référence pas et fournit ses propres implémentations.
 - L'**interface** (`Wasl.UI`) dépend de l'application et du domaine, jamais d'un hôte.
 - Un **hôte** compose les services et fournit ce qui dépend de la plateforme.
 
@@ -71,8 +75,9 @@ Règles de dépendance :
 | Projet | Contenu | Réutilisable par |
 |---|---|---|
 | `Wasl.Domain` | `Entity`, `AppInfo`, puis achats, lignes, produits, alias, familles, règles (cohérence, normalisation), algorithmes (rapprochement flou, optimiseur de courses) | Tous |
-| `Wasl.Application` | `IRepository<T>`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
-| `Wasl.Client.Core` | `InMemoryRepository<T>`, puis dépôt IndexedDB, file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
+| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
+| `Wasl.Client.Core` | `InMemoryRepository<T>`, `DocumentRepository<T>` et `IDocumentStore`, migrations du schéma (`SchemaMigrations`), puis file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
+| `Wasl.Client.Web` | `IndexedDbDocumentStore`, `IndexedDbConnection`, module `wasl-storage.js` | Web seulement |
 | `Wasl.UI` | Pages, composants, mise en page, ressources de traduction, CSS | Web, MAUI Blazor Hybrid |
 | `Wasl.Web` | `Program.cs`, `index.html`, manifeste, icônes, service worker | — |
 | `Wasl.Maui` (à créer) | Hôte natif et implémentations propres à la plateforme | — |
@@ -83,7 +88,7 @@ Certains services dépendent de la plateforme. Ils sont définis comme interface
 
 | Interface | Web (PWA) | MAUI |
 |---|---|---|
-| `IRepository<T>` (stockage) | IndexedDB par interopérabilité JavaScript | SQLite |
+| `IDocumentStore` (stockage, sous `IRepository<T>`) | IndexedDB par interopérabilité JavaScript (`Wasl.Client.Web`) | SQLite |
 | `ISecretStore` (clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
 | `IFilePicker` | `<InputFile>` | `FilePicker` de MAUI |
 | `ICameraService` | `<InputFile capture="environment">` | `MediaPicker` de MAUI |
@@ -121,7 +126,7 @@ Tant qu'un seul hôte existe, seules les interfaces réellement utilisées sont 
 | AutoFixture | Données de test | Pour les valeurs dont le contenu n'importe pas |
 | **AwesomeAssertions** | Assertions `.Should()` | Voir ci-dessous |
 | bUnit (plus tard) | Tests de composants Razor | À ajouter avec les premières pages riches |
-| Playwright (plus tard) | Parcours dans un vrai navigateur (hors ligne, installation, IndexedDB) | À ajouter avec US-004 |
+| Playwright | Module IndexedDB dans un vrai navigateur (`tools/storage-browser-test`), plus tard hors ligne et installation | Hors CI pour l'instant ; outil de développement (Apache-2.0) |
 
 **FluentAssertions ou AwesomeAssertions.** Tu as demandé FluentAssertions. Depuis la version 8, FluentAssertions est sous licence commerciale pour un usage professionnel. AwesomeAssertions en est un fork maintenu sous licence Apache 2.0, avec la même API (seul l'espace de noms change : `using AwesomeAssertions;`). Comme Wasl peut s'ouvrir à d'autres et que AlFariq l'utilise déjà, **la solution utilise AwesomeAssertions**. Passer à FluentAssertions demande de changer le paquet dans `Directory.Packages.props` et les `using` des tests ; les assertions restent identiques. À vérifier : les conditions de licence en vigueur de FluentAssertions pour ton cas.
 
@@ -333,10 +338,11 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
 
 | Niveau | Ce qui est testé | Où |
 |---|---|---|
-| Unitaire | Règles du domaine, dépôts, normalisation, optimiseur | `tests/Wasl.Domain.Tests`, `tests/Wasl.Client.Core.Tests` |
+| Unitaire | Règles du domaine, dépôts, migrations, normalisation, optimiseur | `tests/Wasl.Domain.Tests`, `tests/Wasl.Client.Core.Tests` |
+| Adaptateur | Appels vers le module JavaScript, conversion des erreurs (faux navigateur) | `tests/Wasl.Client.Web.Tests` |
 | Statique | Manifeste, icônes, service worker, clés de traduction | `tests/Wasl.Web.Tests` |
 | Composants | Pages et formulaires | bUnit, à ajouter |
-| Navigateur | Hors ligne, installation, IndexedDB réel | Playwright, à ajouter avec US-004 |
+| Navigateur | IndexedDB réel : ouverture, doublon, migration 1 → 2, base trop récente, ouverture bloquée, persistance | `node tools/storage-browser-test/run.mjs` (21 contrôles, Chromium). Hors ligne et installation : à ajouter |
 | Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI (US-013) |
 | Licences | Toutes les dépendances NuGet sont sous licence permissive | `tools/check-licenses.sh`, dans la CI |
 
@@ -379,3 +385,51 @@ CI (`.github/workflows/ci.yml`) : restauration, contrôle des licences, build en
 
 - [InfoQ — .NET 11 : sortie, support standard de deux ans, changements pour MAUI, ASP.NET Core et EF Core](https://infoq.com/news/2026/11/dotnet-11-release)
 - Dépôt de référence : `github.com/masoltani/alfariq` (structure de la solution, fichiers PWA, CI).
+
+---
+
+## 15. Stockage local (US-004)
+
+**Couches.**
+
+```text
+IRepository<T>                      Wasl.Application   contrat vu par les cas d'usage
+  DocumentRepository<T>             Client.Core        règles : dates, suppression logique, doublons
+    IDocumentStore                  Client.Core        get / list / add / put de documents JSON, par collection
+      IndexedDbDocumentStore        Client.Web         traduit en appels JavaScript
+        wasl-storage.js             Client.Web         IndexedDB (un magasin d'objets par collection, clé « id »)
+```
+
+`InMemoryRepository<T>` reste disponible : même contrat, aucun stockage. `AddDocumentRepository<T>("collection")` enregistre le dépôt persistant, `AddRepository<T>()` le dépôt en mémoire.
+
+**Documents.** Un document est l'entité sérialisée en JSON (`StorageJson.Options`, noms en camelCase : `Id` devient `id`, la clé du magasin). Les dates sont en ISO 8601 UTC. Changer ce format demande une migration des données.
+
+**Migrations.** Le schéma est décrit en données (`SchemaMigrations.All`) : une liste de migrations numérotées 1, 2, 3, chacune avec des opérations (`createCollection`, `addIndex`). La version d'IndexedDB est celle de la dernière migration. À l'ouverture, le module applique seulement les migrations dont la version dépasse celle de la base. Règles :
+
+- Une migration livrée ne se modifie jamais. Pour changer le schéma, on ajoute une migration à la fin.
+- `SchemaMigrations.Validate` refuse un historique avec un trou, une opération vide ou un type inconnu.
+- Le test `Migration_1_is_frozen` fige le contenu de la migration 1 ; chaque migration suivante devra avoir son propre test de ce genre.
+- Une migration qui transforme des données (renommer un champ, par exemple) demandera un type d'opération de plus, ajouté au module et à `MigrationKinds`, avec ses tests dans le navigateur.
+
+**Démarrage.** `StorageGate` (dans `MainLayout`) appelle `IStorageInitializer.InitializeAsync` avant d'afficher une page :
+
+1. charge le module, ouvre la base, applique les migrations ;
+2. si l'ouverture réussit, demande le stockage persistant (`navigator.storage.persist()`). Un refus ou l'absence de l'API ne bloque rien : l'écran « Plus » indique la réponse ;
+3. si l'ouverture échoue, l'écran affiche un message adapté à la cause avec un bouton « Réessayer », jamais un écran vide.
+
+| Cause | Origine | Message |
+|---|---|---|
+| `Unsupported` | IndexedDB absent ou interdit (navigation privée de certains navigateurs) | Utiliser une fenêtre normale ou un autre navigateur |
+| `SchemaTooNew` | Base créée par une version plus récente | Recharger pour obtenir la dernière version |
+| `BlockedByOtherTab` | Un autre onglet garde une ancienne version ouverte | Fermer les autres onglets puis réessayer |
+| `Unknown` | Toute autre erreur (module introuvable, quota, migration en échec) | Recharger ; vérifier l'espace disponible |
+
+**Mise à jour de l'application.** Quand une nouvelle version livre une migration, le premier onglet qui s'ouvre met la base à jour ; les anciens onglets reçoivent `versionchange` et ferment leur connexion (leurs écritures échouent alors avec `StorageUnavailableException` jusqu'au rechargement).
+
+**Hors ligne.** Le module est un fichier statique de la bibliothèque `Wasl.Client.Web` (`_content/Wasl.Client.Web/js/wasl-storage.js`). Le manifeste des ressources du service worker l'inclut, et son filtre accepte les `.js`.
+
+**Limites connues.**
+
+- Les écritures de plusieurs entités à la fois ne sont pas atomiques entre elles (une transaction par appel). Les cas d'usage qui en auront besoin (ticket et lignes) enregistreront le ticket comme un seul document.
+- `ListAsync` charge toute la collection. Suffisant pour des milliers de tickets ; les index (migration `addIndex`) serviront quand les statistiques en auront besoin.
+- Le navigateur peut refuser l'écriture (quota atteint) : l'erreur remonte en `StorageUnavailableException`, que l'interface affichera avec l'US qui écrit.
