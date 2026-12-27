@@ -315,4 +315,50 @@ public class DocumentRepositoryTests
         var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
         stored!.DeletedAt.Should().Be(_start);
     }
+
+    [Fact]
+    public async Task A_receipt_survives_a_round_trip_with_its_payments()
+    {
+        // Arrange
+        var store = new FakeDocumentStore();
+        var clock = new ControlledTimeProvider(_start);
+        var repository = new DocumentRepository<Receipt>(store, "receipts", clock);
+        var receipt = new Receipt
+        {
+            StoreName = "Carrefour",
+            PurchasedAt = _start.AddHours(-2),
+            TotalCents = 2500,
+            Payments = [new Payment(PaymentMethod.Card, 1500), new Payment(PaymentMethod.MealVoucher, 1000)],
+        };
+        await repository.AddAsync(receipt);
+
+        // Act
+        var loaded = await repository.GetAsync(receipt.Id);
+
+        // Assert
+        loaded.Should().BeEquivalentTo(receipt);
+    }
+
+    [Fact]
+    public async Task Enumerations_are_stored_as_text_so_that_reordering_them_never_corrupts_data()
+    {
+        // Arrange
+        var store = new FakeDocumentStore();
+        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
+        var receipt = new Receipt
+        {
+            StoreName = "Lidl",
+            PurchasedAt = _start,
+            TotalCents = 100,
+            Payments = [new Payment(PaymentMethod.MealVoucher, 100)],
+        };
+
+        // Act
+        await repository.AddAsync(receipt);
+
+        // Assert
+        var json = JsonDocument.Parse(store.Documents("receipts")[receipt.Id.ToString()]).RootElement;
+        json.GetProperty("source").GetString().Should().Be("manual");
+        json.GetProperty("payments")[0].GetProperty("method").GetString().Should().Be("mealVoucher");
+    }
 }

@@ -1,0 +1,1360 @@
+From dfc2fc9b3d1954373eb68632f9ccb2d479839257 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 09:17:25 +0000
+Subject: [PATCH] US-005 - Saisir un achat
+
+- Entite Receipt, Payment, PaymentMethod ; regles ReceiptRules ; Money (centimes)
+- PurchaseService : enregistrement valide, suggestions d'enseignes
+- Page /achats/nouveau et entree Ajouter dans la navigation
+- Enumerations stockees en texte dans IndexedDB
+- Tests Domain, Application (nouveau projet) et Client.Core
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   2 +
+ README.md                                     |   3 +-
+ Wasl.slnx                                     |   1 +
+ docs/specifications-techniques.md             |  10 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/DependencyInjection.cs   |   6 +-
+ src/Wasl.Application/PurchaseService.cs       |  92 +++++++
+ src/Wasl.Client.Core/Storage/StorageJson.cs   |  11 +-
+ src/Wasl.Domain/Money.cs                      |  22 ++
+ src/Wasl.Domain/Payment.cs                    |   6 +
+ src/Wasl.Domain/PaymentMethod.cs              |  10 +
+ src/Wasl.Domain/Receipt.cs                    |  21 ++
+ src/Wasl.Domain/ReceiptError.cs               |  14 +
+ src/Wasl.Domain/ReceiptRules.cs               |  41 +++
+ src/Wasl.Domain/ReceiptSource.cs              |  11 +
+ src/Wasl.UI/Layout/BottomNav.razor            |   4 +
+ src/Wasl.UI/Pages/Home.razor                  |   1 +
+ src/Wasl.UI/Pages/NewPurchase.razor           | 146 +++++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  26 ++
+ src/Wasl.UI/wwwroot/css/app.css               |  78 ++++++
+ src/Wasl.Web/Program.cs                       |   2 +
+ .../PurchaseServiceTests.cs                   | 245 ++++++++++++++++++
+ .../Wasl.Application.Tests.csproj             |  29 +++
+ .../DocumentRepositoryTests.cs                |  46 ++++
+ tests/Wasl.Domain.Tests/MoneyTests.cs         |  79 ++++++
+ tests/Wasl.Domain.Tests/ReceiptRulesTests.cs  | 163 ++++++++++++
+ 26 files changed, 1068 insertions(+), 3 deletions(-)
+ create mode 100644 src/Wasl.Application/PurchaseService.cs
+ create mode 100644 src/Wasl.Domain/Money.cs
+ create mode 100644 src/Wasl.Domain/Payment.cs
+ create mode 100644 src/Wasl.Domain/PaymentMethod.cs
+ create mode 100644 src/Wasl.Domain/Receipt.cs
+ create mode 100644 src/Wasl.Domain/ReceiptError.cs
+ create mode 100644 src/Wasl.Domain/ReceiptRules.cs
+ create mode 100644 src/Wasl.Domain/ReceiptSource.cs
+ create mode 100644 src/Wasl.UI/Pages/NewPurchase.razor
+ create mode 100644 tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/Wasl.Application.Tests.csproj
+ create mode 100644 tests/Wasl.Domain.Tests/MoneyTests.cs
+ create mode 100644 tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5a1d98a..e37a34d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,8 @@ La version courante est définie dans `Directory.Build.props`.
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
++- Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
++- Énumérations stockées en texte dans IndexedDB.
+ - Stockage local IndexedDB (US-004) : `DocumentRepository<T>` derrière `IRepository<T>`, projet `Wasl.Client.Web` (module `wasl-storage.js`), migrations versionnées (`SchemaMigrations`), demande de stockage persistant, écran d'erreur si le stockage est indisponible, état de la persistance dans « Plus ».
+ - Contrôle du module IndexedDB dans un vrai navigateur : `tools/storage-browser-test/run.mjs` (hors CI).
+ - Dépôt en mémoire `InMemoryRepository<T>` et contrat `IRepository<T>` (suppression logique, dates gérées).
+diff --git a/README.md b/README.md
+index d7e6829..b4b6b3a 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-004). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-005). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+@@ -58,6 +58,7 @@ Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application »
+ | `Wasl.UI` | Bibliothèque Razor : toute l'interface. | Web (Blazor WebAssembly), MAUI Blazor Hybrid |
+ | `Wasl.Web` | Hôte de la PWA : composition, manifeste, icônes, service worker. | — |
+ | `tests/Wasl.Domain.Tests` | Tests unitaires du domaine. | — |
++| `tests/Wasl.Application.Tests` | Tests des cas d'usage (saisie d'un achat). | — |
+ | `tests/Wasl.Client.Core.Tests` | Tests des dépôts et de l'enregistrement des services. | — |
+ | `tests/Wasl.Client.Web.Tests` | Tests de l'adaptateur IndexedDB avec un faux navigateur. | — |
+ | `tests/Wasl.Web.Tests` | Contrôles du manifeste, du service worker et des traductions. | — |
+diff --git a/Wasl.slnx b/Wasl.slnx
+index e9f65fa..a6930d4 100644
+--- a/Wasl.slnx
++++ b/Wasl.slnx
+@@ -9,6 +9,7 @@
+   </Folder>
+   <Folder Name="/tests/">
+     <Project Path="tests/Wasl.Domain.Tests/Wasl.Domain.Tests.csproj" />
++    <Project Path="tests/Wasl.Application.Tests/Wasl.Application.Tests.csproj" />
+     <Project Path="tests/Wasl.Client.Core.Tests/Wasl.Client.Core.Tests.csproj" />
+     <Project Path="tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj" />
+     <Project Path="tests/Wasl.Web.Tests/Wasl.Web.Tests.csproj" />
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 8336f04..e9885a1 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -433,3 +433,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - Les écritures de plusieurs entités à la fois ne sont pas atomiques entre elles (une transaction par appel). Les cas d'usage qui en auront besoin (ticket et lignes) enregistreront le ticket comme un seul document.
+ - `ListAsync` charge toute la collection. Suffisant pour des milliers de tickets ; les index (migration `addIndex`) serviront quand les statistiques en auront besoin.
+ - Le navigateur peut refuser l'écriture (quota atteint) : l'erreur remonte en `StorageUnavailableException`, que l'interface affichera avec l'US qui écrit.
++
++---
++
++## 16. Saisie d'un achat (US-005)
++
++- **Entité `Receipt`** (`Wasl.Domain`) : `StoreName` (texte libre pour l'instant), `PurchasedAt` (UTC), `TotalCents` (TTC, en centimes), `Source` (`Manual` ou `Scanned`), `Payments` (liste de `Payment(Method, AmountCents)`). Stockée dans la collection `receipts` créée par la migration 1, donc **sans nouvelle migration**. Les champs de l'achat issus de l'IA (HT, TVA, remise, fidélité) s'ajouteront avec l'US-012 ; ajouter une propriété à un document n'exige pas de migration, les anciens documents prennent la valeur par défaut.
++- **Règles** (`ReceiptRules.Validate`, dans le domaine) : enseigne non vide ; date non future ; total entre 0,01 € et 1 000 000 € ; chaque paiement positif ; somme des paiements égale au total quand il y en a. Le domaine renvoie des codes (`ReceiptError`), l'interface les traduit.
++- **Cas d'usage** (`PurchaseService`, `Wasl.Application`) : `RecordAsync` convertit l'heure locale saisie en UTC avec `TimeProvider.LocalTimeZone`, normalise l'enseigne (espaces), complète une ligne de paiement unique sans montant avec le total, ignore les lignes sans montant quand il y en a plusieurs, valide puis enregistre. En cas de refus, rien n'est écrit. `KnownStoresAsync` fournit les suggestions d'enseignes (les plus fréquentes d'abord, casse ignorée).
++- **Format des documents** : les énumérations sont écrites en texte (`"manual"`, `"mealVoucher"`). Renommer une valeur d'énumération demande une migration de données.
++- **Interface** : page `/achats/nouveau` (entrée « Ajouter » de la barre de navigation). Les montants se saisissent en euros (`<input type="number" step="0.01">`) et s'affichent avec `Money.Format`, qui ne dépend pas de la culture du navigateur.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index fb14766..4d882e6 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -241,6 +241,8 @@ Critères d'acceptation :
+ - L'achat enregistré apparaît immédiatement dans l'historique (US-006) dès qu'elle est livrée ; sinon un message confirme l'enregistrement.
+ - Fonctionne en mode avion.
+ 
++Statut : **fait dans la solution fournie.** Choix : l'enseigne est un nom libre (le catalogue des enseignes vient avec l'US-022) ; les montants sont en centimes ; une ligne de paiement unique sans montant prend le total ; la somme des paiements doit égaler le total ; l'écran confirme l'enregistrement par un message (l'historique arrive avec l'US-006).
++
+ ### US-006 — Consulter l'historique de mes achats
+ 
+ En tant qu'utilisateur, je veux parcourir mes achats afin de retrouver ce que j'ai acheté, où et quand.
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index 270c1ab..fa4b7ea 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -4,9 +4,13 @@ namespace Wasl.Application;
+ 
+ public static class DependencyInjection
+ {
+-    /// <summary>Enregistre les services de la couche application (aucun pour l'instant : les cas d'usage arrivent avec les US).</summary>
++    /// <summary>
++    /// Enregistre les services de la couche application. Elle attend de l'hôte un <see cref="TimeProvider"/>
++    /// (fourni par <c>AddWaslClientCore</c>) et un <c>IRepository&lt;Receipt&gt;</c>.
++    /// </summary>
+     public static IServiceCollection AddWaslApplication(this IServiceCollection services)
+     {
++        services.AddSingleton<PurchaseService>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+new file mode 100644
+index 0000000..027bf91
+--- /dev/null
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -0,0 +1,92 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Part du paiement saisie dans le formulaire. Un montant vide est complété ou ignoré (voir <see cref="PurchaseService"/>).</summary>
++public sealed record PaymentInput(PaymentMethod Method, decimal? Amount);
++
++/// <summary>Saisie d'un achat, telle que le formulaire la fournit.</summary>
++/// <param name="StoreName">Enseigne, texte libre.</param>
++/// <param name="LocalDateTime">Date et heure choisies, à l'heure locale de l'appareil.</param>
++/// <param name="Amount">Total TTC en euros ; null si le champ est vide.</param>
++/// <param name="Payments">Moyens de paiement, éventuellement aucun.</param>
++public sealed record RecordPurchaseCommand(string? StoreName, DateTime LocalDateTime, decimal? Amount, IReadOnlyList<PaymentInput> Payments);
++
++/// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
++public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
++{
++    public bool Succeeded => Receipt is not null;
++}
++
++/// <summary>Saisie manuelle des achats (US-005).</summary>
++public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
++{
++    /// <summary>
++    /// Valide puis enregistre un achat saisi à la main (donc sans ticket).
++    /// Si une seule ligne de paiement est donnée sans montant, elle reçoit le total ; avec plusieurs lignes, celles sans montant sont ignorées.
++    /// </summary>
++    public async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command, CancellationToken cancellationToken = default)
++    {
++        var totalCents = command.Amount is { } amount ? Money.ToCents(amount) : 0;
++
++        var receipt = new Receipt
++        {
++            StoreName = NormalizeName(command.StoreName),
++            PurchasedAt = ToUtc(command.LocalDateTime),
++            TotalCents = totalCents,
++            Source = ReceiptSource.Manual,
++            Payments = BuildPayments(command.Payments, totalCents),
++        };
++
++        var errors = ReceiptRules.Validate(receipt, timeProvider.GetUtcNow());
++        if (errors.Count > 0)
++        {
++            return new RecordPurchaseResult(null, errors);
++        }
++
++        await receipts.AddAsync(receipt, cancellationToken);
++        return new RecordPurchaseResult(receipt, errors);
++    }
++
++    /// <summary>Enseignes déjà utilisées, les plus fréquentes d'abord, pour les suggestions du formulaire.</summary>
++    public async Task<IReadOnlyList<string>> KnownStoresAsync(CancellationToken cancellationToken = default)
++    {
++        var all = await receipts.ListAsync(cancellationToken);
++        return all
++            .GroupBy(receipt => receipt.StoreName, StringComparer.OrdinalIgnoreCase)
++            .Select(group => new
++            {
++                Name = group.OrderByDescending(receipt => receipt.PurchasedAt).First().StoreName,
++                Count = group.Count(),
++                Last = group.Max(receipt => receipt.PurchasedAt),
++            })
++            .OrderByDescending(store => store.Count)
++            .ThenByDescending(store => store.Last)
++            .ThenBy(store => store.Name, StringComparer.Ordinal)
++            .Select(store => store.Name)
++            .ToList();
++    }
++
++    private static string NormalizeName(string? name) =>
++        string.Join(' ', (name ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
++
++    private DateTimeOffset ToUtc(DateTime localDateTime)
++    {
++        var unspecified = DateTime.SpecifyKind(localDateTime, DateTimeKind.Unspecified);
++        var offset = timeProvider.LocalTimeZone.GetUtcOffset(unspecified);
++        return new DateTimeOffset(unspecified, offset).ToUniversalTime();
++    }
++
++    private static List<Payment> BuildPayments(IReadOnlyList<PaymentInput> inputs, long totalCents)
++    {
++        if (inputs.Count == 1 && inputs[0].Amount is null)
++        {
++            return totalCents > 0 ? [new Payment(inputs[0].Method, totalCents)] : [];
++        }
++
++        return inputs
++            .Where(input => input.Amount is not null)
++            .Select(input => new Payment(input.Method, Money.ToCents(input.Amount!.Value)))
++            .ToList();
++    }
++}
+diff --git a/src/Wasl.Client.Core/Storage/StorageJson.cs b/src/Wasl.Client.Core/Storage/StorageJson.cs
+index 34f65a2..3b94752 100644
+--- a/src/Wasl.Client.Core/Storage/StorageJson.cs
++++ b/src/Wasl.Client.Core/Storage/StorageJson.cs
+@@ -1,12 +1,21 @@
+ using System.Text.Json;
++using System.Text.Json.Serialization;
+ 
+ namespace Wasl.Client.Core.Storage;
+ 
+ /// <summary>
+ /// Format JSON des documents stockés. Les noms sont en camelCase : <c>Entity.Id</c> devient la clé <c>id</c> du document.
++/// Les énumérations sont écrites en texte (« card », « mealVoucher »), pas en numéro : réordonner une énumération ne casse pas les données.
+ /// Changer ce format demande une migration des données.
+ /// </summary>
+ public static class StorageJson
+ {
+-    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web);
++    public static JsonSerializerOptions Options { get; } = Create();
++
++    private static JsonSerializerOptions Create()
++    {
++        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
++        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
++        return options;
++    }
+ }
+diff --git a/src/Wasl.Domain/Money.cs b/src/Wasl.Domain/Money.cs
+new file mode 100644
+index 0000000..b6bd916
+--- /dev/null
++++ b/src/Wasl.Domain/Money.cs
+@@ -0,0 +1,22 @@
++namespace Wasl.Domain;
++
++/// <summary>Conversions entre euros saisis et centimes stockés.</summary>
++public static class Money
++{
++    /// <summary>Plus grand total accepté : 1 000 000,00 €. Au-delà, c'est presque sûrement une faute de frappe.</summary>
++    public const long MaxTotalCents = 100_000_000;
++
++    private const decimal Saturation = 1_000_000_000_000m;
++
++    /// <summary>Euros vers centimes, arrondi au centime le plus proche (0,005 devient 0,01). Les valeurs énormes sont plafonnées.</summary>
++    public static long ToCents(decimal euros) =>
++        (long)Math.Round(Math.Clamp(euros, -Saturation, Saturation) * 100m, MidpointRounding.AwayFromZero);
++
++    /// <summary>Texte à la française, sans dépendre de la culture du navigateur : « 1234,50 € ».</summary>
++    public static string Format(long cents)
++    {
++        var sign = cents < 0 ? "-" : string.Empty;
++        var absolute = Math.Abs(cents);
++        return $"{sign}{absolute / 100},{absolute % 100:00} €";
++    }
++}
+diff --git a/src/Wasl.Domain/Payment.cs b/src/Wasl.Domain/Payment.cs
+new file mode 100644
+index 0000000..ec96364
+--- /dev/null
++++ b/src/Wasl.Domain/Payment.cs
+@@ -0,0 +1,6 @@
++namespace Wasl.Domain;
++
++/// <summary>Part d'un achat réglée avec un moyen de paiement. Un achat peut en avoir plusieurs (carte + titre-restaurant).</summary>
++/// <param name="Method">Moyen utilisé.</param>
++/// <param name="AmountCents">Montant en centimes d'euro.</param>
++public sealed record Payment(PaymentMethod Method, long AmountCents);
+diff --git a/src/Wasl.Domain/PaymentMethod.cs b/src/Wasl.Domain/PaymentMethod.cs
+new file mode 100644
+index 0000000..6fa1957
+--- /dev/null
++++ b/src/Wasl.Domain/PaymentMethod.cs
+@@ -0,0 +1,10 @@
++namespace Wasl.Domain;
++
++/// <summary>Moyen de paiement d'un achat. Stocké sous forme de texte : on peut ajouter des valeurs, jamais en renommer.</summary>
++public enum PaymentMethod
++{
++    Card,
++    Cash,
++    MealVoucher,
++    Other,
++}
+diff --git a/src/Wasl.Domain/Receipt.cs b/src/Wasl.Domain/Receipt.cs
+new file mode 100644
+index 0000000..e0eb8b9
+--- /dev/null
++++ b/src/Wasl.Domain/Receipt.cs
+@@ -0,0 +1,21 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Un achat : un passage en magasin. Les montants sont en centimes d'euro (entiers : pas d'erreur d'arrondi).
++/// L'enseigne est un nom libre pour l'instant ; le catalogue des enseignes arrivera avec l'US-022.
++/// </summary>
++public sealed class Receipt : Entity
++{
++    public string StoreName { get; set; } = string.Empty;
++
++    /// <summary>Date et heure de l'achat, en UTC.</summary>
++    public DateTimeOffset PurchasedAt { get; set; }
++
++    /// <summary>Total TTC en centimes.</summary>
++    public long TotalCents { get; set; }
++
++    public ReceiptSource Source { get; set; } = ReceiptSource.Manual;
++
++    /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
++    public List<Payment> Payments { get; set; } = [];
++}
+diff --git a/src/Wasl.Domain/ReceiptError.cs b/src/Wasl.Domain/ReceiptError.cs
+new file mode 100644
+index 0000000..3481664
+--- /dev/null
++++ b/src/Wasl.Domain/ReceiptError.cs
+@@ -0,0 +1,14 @@
++namespace Wasl.Domain;
++
++/// <summary>Raison pour laquelle un achat est refusé. L'interface les traduit en messages.</summary>
++public enum ReceiptError
++{
++    StoreNameMissing,
++    DateInFuture,
++
++    /// <summary>Montant vide, nul ou négatif.</summary>
++    TotalNotPositive,
++    TotalTooLarge,
++    PaymentNotPositive,
++    PaymentsDifferFromTotal,
++}
+diff --git a/src/Wasl.Domain/ReceiptRules.cs b/src/Wasl.Domain/ReceiptRules.cs
+new file mode 100644
+index 0000000..6fea88a
+--- /dev/null
++++ b/src/Wasl.Domain/ReceiptRules.cs
+@@ -0,0 +1,41 @@
++namespace Wasl.Domain;
++
++/// <summary>Règles de validité d'un achat.</summary>
++public static class ReceiptRules
++{
++    /// <summary>Liste, dans un ordre stable et sans doublon, les raisons de refuser l'achat. Vide si l'achat est valide.</summary>
++    public static IReadOnlyList<ReceiptError> Validate(Receipt receipt, DateTimeOffset now)
++    {
++        var errors = new List<ReceiptError>();
++
++        if (string.IsNullOrWhiteSpace(receipt.StoreName))
++        {
++            errors.Add(ReceiptError.StoreNameMissing);
++        }
++
++        if (receipt.PurchasedAt > now)
++        {
++            errors.Add(ReceiptError.DateInFuture);
++        }
++
++        if (receipt.TotalCents <= 0)
++        {
++            errors.Add(ReceiptError.TotalNotPositive);
++        }
++        else if (receipt.TotalCents > Money.MaxTotalCents)
++        {
++            errors.Add(ReceiptError.TotalTooLarge);
++        }
++
++        if (receipt.Payments.Any(payment => payment.AmountCents <= 0))
++        {
++            errors.Add(ReceiptError.PaymentNotPositive);
++        }
++        else if (receipt.TotalCents > 0 && receipt.Payments.Count > 0 && receipt.Payments.Sum(p => p.AmountCents) != receipt.TotalCents)
++        {
++            errors.Add(ReceiptError.PaymentsDifferFromTotal);
++        }
++
++        return errors;
++    }
++}
+diff --git a/src/Wasl.Domain/ReceiptSource.cs b/src/Wasl.Domain/ReceiptSource.cs
+new file mode 100644
+index 0000000..e3752d7
+--- /dev/null
++++ b/src/Wasl.Domain/ReceiptSource.cs
+@@ -0,0 +1,11 @@
++namespace Wasl.Domain;
++
++/// <summary>Origine des données d'un achat.</summary>
++public enum ReceiptSource
++{
++    /// <summary>Saisi à la main, sans ticket.</summary>
++    Manual,
++
++    /// <summary>Extrait d'un ticket photographié ou importé (à partir de l'US-012).</summary>
++    Scanned,
++}
+diff --git a/src/Wasl.UI/Layout/BottomNav.razor b/src/Wasl.UI/Layout/BottomNav.razor
+index 2de0659..4a6571d 100644
+--- a/src/Wasl.UI/Layout/BottomNav.razor
++++ b/src/Wasl.UI/Layout/BottomNav.razor
+@@ -5,6 +5,10 @@
+         <span class="bottom-nav__icon" aria-hidden="true">&#8962;</span>
+         <span>@L["Nav_Home"]</span>
+     </NavLink>
++    <NavLink class="bottom-nav__item" href="achats/nouveau">
++        <span class="bottom-nav__icon" aria-hidden="true">+</span>
++        <span>@L["Nav_Add"]</span>
++    </NavLink>
+     <NavLink class="bottom-nav__item" href="plus">
+         <span class="bottom-nav__icon" aria-hidden="true">&#8943;</span>
+         <span>@L["Nav_More"]</span>
+diff --git a/src/Wasl.UI/Pages/Home.razor b/src/Wasl.UI/Pages/Home.razor
+index 0ae7611..86559ee 100644
+--- a/src/Wasl.UI/Pages/Home.razor
++++ b/src/Wasl.UI/Pages/Home.razor
+@@ -6,5 +6,6 @@
+ <section class="page">
+     <h1>@L["Home_Title"]</h1>
+     <p>@L["Home_Welcome"]</p>
++    <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
+     <p class="muted">@L["Home_Next"]</p>
+ </section>
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+new file mode 100644
+index 0000000..4dc12e1
+--- /dev/null
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -0,0 +1,146 @@
++@page "/achats/nouveau"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++
++<PageTitle>@L["Purchase_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Purchase_Title"]</h1>
++    <p class="muted">@L["Purchase_NoReceipt"]</p>
++
++    @if (_savedMessage is not null)
++    {
++        <p class="notice notice--ok" role="status">@_savedMessage</p>
++    }
++
++    @if (_errors.Count > 0)
++    {
++        <ul class="notice notice--error" role="alert">
++            @foreach (var error in _errors)
++            {
++                <li>@ErrorText(error)</li>
++            }
++        </ul>
++    }
++
++    <form class="form" @onsubmit="SaveAsync">
++        <div class="field">
++            <label for="store">@L["Purchase_Store"]</label>
++            <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
++            <datalist id="known-stores">
++                @foreach (var name in _knownStores)
++                {
++                    <option value="@name"></option>
++                }
++            </datalist>
++        </div>
++
++        <div class="field">
++            <label for="when">@L["Purchase_When"]</label>
++            <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
++        </div>
++
++        <div class="field">
++            <label for="amount">@L["Purchase_Amount"]</label>
++            <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
++        </div>
++
++        <fieldset class="field">
++            <legend>@L["Purchase_Payments"]</legend>
++            <p class="muted">@L["Purchase_Payments_Hint"]</p>
++            @for (var index = 0; index < _payments.Count; index++)
++            {
++                var row = _payments[index];
++                var methodId = $"method-{index}";
++                var amountId = $"payment-amount-{index}";
++                <div class="payment-row">
++                    <div class="field">
++                        <label for="@methodId">@L["Purchase_Payment_Method"]</label>
++                        <select id="@methodId" @bind="row.Method">
++                            <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
++                            <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
++                            <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
++                            <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
++                        </select>
++                    </div>
++                    <div class="field">
++                        <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
++                        <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
++                    </div>
++                    <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
++                </div>
++            }
++            <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
++        </fieldset>
++
++        <button type="submit" class="button">@L["Purchase_Save"]</button>
++    </form>
++</section>
++
++@code {
++    private sealed class PaymentRow
++    {
++        public PaymentMethod Method { get; set; } = PaymentMethod.Card;
++
++        public decimal? Amount { get; set; }
++    }
++
++    private string? _store;
++    private DateTime _when;
++    private decimal? _amount;
++    private readonly List<PaymentRow> _payments = [];
++    private IReadOnlyList<string> _knownStores = [];
++    private IReadOnlyList<ReceiptError> _errors = [];
++    private string? _savedMessage;
++
++    protected override async Task OnInitializedAsync()
++    {
++        _when = NowLocalToMinute();
++        _knownStores = await Purchases.KnownStoresAsync();
++    }
++
++    private DateTime NowLocalToMinute()
++    {
++        var now = Clock.GetLocalNow().DateTime;
++        return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
++    }
++
++    private void AddPayment() => _payments.Add(new PaymentRow());
++
++    private void RemovePayment(PaymentRow row) => _payments.Remove(row);
++
++    private async Task SaveAsync()
++    {
++        _savedMessage = null;
++
++        var command = new RecordPurchaseCommand(
++            _store,
++            _when,
++            _amount,
++            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
++
++        var result = await Purchases.RecordAsync(command);
++        _errors = result.Errors;
++
++        if (result.Receipt is { } receipt)
++        {
++            _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
++            _store = null;
++            _amount = null;
++            _payments.Clear();
++            _when = NowLocalToMinute();
++            _knownStores = await Purchases.KnownStoresAsync();
++        }
++    }
++
++    private string ErrorText(ReceiptError error) => error switch
++    {
++        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
++        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
++        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
++        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
++        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
++        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 163585e..5c2ee84 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -90,4 +90,30 @@
+   <data name="Storage_Persistence_Granted" xml:space="preserve"><value>Active : le navigateur ne supprimera pas tes données automatiquement.</value></data>
+   <data name="Storage_Persistence_Denied" xml:space="preserve"><value>Refusée : tes données restent utilisables, mais le navigateur pourrait les effacer si l'appareil manque de place. Installer l'application aide à l'obtenir.</value></data>
+   <data name="Storage_Persistence_NotSupported" xml:space="preserve"><value>Non disponible sur ce navigateur : tes données restent utilisables.</value></data>
++
++  <data name="Nav_Add" xml:space="preserve"><value>Ajouter</value></data>
++  <data name="Home_AddPurchase" xml:space="preserve"><value>Saisir un achat</value></data>
++  <data name="Purchase_Title" xml:space="preserve"><value>Saisir un achat</value></data>
++  <data name="Purchase_NoReceipt" xml:space="preserve"><value>Achat saisi à la main, sans ticket : aucune photo n'est demandée.</value></data>
++  <data name="Purchase_Store" xml:space="preserve"><value>Enseigne</value></data>
++  <data name="Purchase_When" xml:space="preserve"><value>Date et heure</value></data>
++  <data name="Purchase_Amount" xml:space="preserve"><value>Montant TTC (€)</value></data>
++  <data name="Purchase_Payments" xml:space="preserve"><value>Moyens de paiement</value></data>
++  <data name="Purchase_Payments_Hint" xml:space="preserve"><value>Facultatif. Sans montant, la ligne prend le total.</value></data>
++  <data name="Purchase_Payment_Method" xml:space="preserve"><value>Moyen</value></data>
++  <data name="Purchase_Payment_Amount" xml:space="preserve"><value>Montant (€)</value></data>
++  <data name="Purchase_Payment_Add" xml:space="preserve"><value>Ajouter un moyen de paiement</value></data>
++  <data name="Purchase_Payment_Remove" xml:space="preserve"><value>Retirer ce moyen de paiement</value></data>
++  <data name="Purchase_Method_Card" xml:space="preserve"><value>Carte</value></data>
++  <data name="Purchase_Method_Cash" xml:space="preserve"><value>Espèces</value></data>
++  <data name="Purchase_Method_MealVoucher" xml:space="preserve"><value>Titre-restaurant</value></data>
++  <data name="Purchase_Method_Other" xml:space="preserve"><value>Autre</value></data>
++  <data name="Purchase_Save" xml:space="preserve"><value>Enregistrer</value></data>
++  <data name="Purchase_Saved" xml:space="preserve"><value>Achat enregistré : {0}, {1}.</value></data>
++  <data name="Purchase_Error_StoreNameMissing" xml:space="preserve"><value>Indique l'enseigne.</value></data>
++  <data name="Purchase_Error_DateInFuture" xml:space="preserve"><value>La date ne peut pas être dans le futur.</value></data>
++  <data name="Purchase_Error_TotalNotPositive" xml:space="preserve"><value>Saisis un montant supérieur à 0.</value></data>
++  <data name="Purchase_Error_TotalTooLarge" xml:space="preserve"><value>Ce montant est trop élevé (maximum 1 000 000 €).</value></data>
++  <data name="Purchase_Error_PaymentNotPositive" xml:space="preserve"><value>Chaque moyen de paiement doit avoir un montant supérieur à 0.</value></data>
++  <data name="Purchase_Error_PaymentsDifferFromTotal" xml:space="preserve"><value>Le total des moyens de paiement doit être égal au montant TTC.</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 438f74e..cf3f1cb 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -183,3 +183,81 @@ h2 {
+   right: 16px;
+   top: 12px;
+ }
++
++.form {
++  display: grid;
++  gap: 16px;
++  margin-top: 16px;
++}
++
++.field {
++  display: grid;
++  gap: 4px;
++  border: 0;
++  padding: 0;
++  margin: 0;
++  min-width: 0;
++}
++
++.field label,
++.field legend {
++  font-weight: 600;
++  padding: 0;
++}
++
++.field input,
++.field select {
++  min-height: 44px;
++  padding: 0 12px;
++  border: 1px solid var(--border);
++  border-radius: 8px;
++  background: var(--surface);
++  color: var(--text);
++  font: inherit;
++  width: 100%;
++}
++
++.field input:focus-visible,
++.field select:focus-visible,
++.button:focus-visible {
++  outline: 3px solid var(--brand);
++  outline-offset: 2px;
++}
++
++.payment-row {
++  display: grid;
++  gap: 12px;
++  padding: 12px 0;
++  border-bottom: 1px solid var(--border);
++}
++
++button.button {
++  border: 0;
++  cursor: pointer;
++  font: inherit;
++  font-weight: 600;
++  justify-content: center;
++}
++
++.button--secondary {
++  background: transparent;
++  color: var(--brand);
++  border: 1px solid var(--brand) !important;
++}
++
++.notice {
++  margin: 12px 0;
++  padding: 12px 16px;
++  border-radius: 8px;
++  border: 1px solid var(--border);
++  background: var(--surface);
++}
++
++.notice--ok {
++  border-color: var(--brand);
++}
++
++.notice--error {
++  border-color: #b3261e;
++  list-style: none;
++}
+diff --git a/src/Wasl.Web/Program.cs b/src/Wasl.Web/Program.cs
+index da3c289..43563fe 100644
+--- a/src/Wasl.Web/Program.cs
++++ b/src/Wasl.Web/Program.cs
+@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+ using Wasl.Application;
+ using Wasl.Client.Core;
+ using Wasl.Client.Web;
++using Wasl.Domain;
+ using Wasl.UI;
+ 
+ var builder = WebAssemblyHostBuilder.CreateDefault(args);
+@@ -14,6 +15,7 @@ builder.Services
+     .AddWaslApplication()
+     .AddWaslClientCore()
+     .AddWaslBrowserStorage()
++    .AddDocumentRepository<Receipt>("receipts")
+     .AddWaslUi();
+ 
+ await builder.Build().RunAsync();
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+new file mode 100644
+index 0000000..d125d40
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+@@ -0,0 +1,245 @@
++using AutoFixture;
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class PurchaseServiceTests
++{
++    /// <summary>Horloge fixée par le test, avec un fuseau horaire local choisi (ici UTC+1, sans heure d'été).</summary>
++    private sealed class ControlledTimeProvider(DateTimeOffset start, TimeZoneInfo zone) : TimeProvider
++    {
++        public override DateTimeOffset GetUtcNow() => start;
++
++        public override TimeZoneInfo LocalTimeZone => zone;
++    }
++
++    private static readonly TimeZoneInfo Paris = TimeZoneInfo.CreateCustomTimeZone("test-utc+1", TimeSpan.FromHours(1), "UTC+1", "UTC+1");
++    private static readonly DateTimeOffset Now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
++
++    private readonly Fixture _fixture = new();
++
++    private (PurchaseService Service, InMemoryRepository<Receipt> Repository) CreateSut()
++    {
++        var clock = new ControlledTimeProvider(Now, Paris);
++        var repository = new InMemoryRepository<Receipt>(clock);
++        return (new PurchaseService(repository, clock), repository);
++    }
++
++    private static RecordPurchaseCommand Command(
++        string? store = "Carrefour", decimal? amount = 25.00m, DateTime? local = null, PaymentInput[]? payments = null) =>
++        new(store, local ?? new DateTime(2026, 12, 26, 11, 30, 0), amount, payments ?? []);
++
++    [Fact]
++    public async Task RecordAsync_saves_a_manual_receipt_with_the_total_in_cents()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: 12.34m));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        var saved = (await repository.ListAsync()).Single();
++        saved.TotalCents.Should().Be(1234);
++        saved.Source.Should().Be(ReceiptSource.Manual);
++        saved.StoreName.Should().Be("Carrefour");
++    }
++
++    [Fact]
++    public async Task RecordAsync_converts_the_local_time_to_utc()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var local = new DateTime(2026, 12, 26, 11, 30, 0);
++
++        // Act
++        var result = await service.RecordAsync(Command(local: local));
++
++        // Assert
++        result.Receipt!.PurchasedAt.Should().Be(new DateTimeOffset(2026, 12, 26, 10, 30, 0, TimeSpan.Zero));
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_a_local_time_that_is_still_in_the_future_in_utc()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var local = new DateTime(2026, 12, 26, 13, 30, 0); // 12:30 UTC, alors qu'il est 12:00 UTC
++
++        // Act
++        var result = await service.RecordAsync(Command(local: local));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.DateInFuture);
++        (await repository.ListAsync()).Should().BeEmpty();
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("0")]
++    [InlineData("-5")]
++    public async Task RecordAsync_refuses_an_empty_zero_or_negative_amount_and_saves_nothing(string? amount)
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: amount is null ? null : decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture)));
++
++        // Assert
++        result.Succeeded.Should().BeFalse();
++        result.Errors.Should().Equal(ReceiptError.TotalNotPositive);
++        (await repository.ListAsync()).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_a_missing_store()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(store: null));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.StoreNameMissing);
++    }
++
++    [Fact]
++    public async Task RecordAsync_trims_and_collapses_spaces_in_the_store_name()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(store: "  Super   U \t Nantes "));
++
++        // Assert
++        result.Receipt!.StoreName.Should().Be("Super U Nantes");
++    }
++
++    [Fact]
++    public async Task RecordAsync_keeps_several_amounts_for_the_same_method()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var payments = new[]
++        {
++            new PaymentInput(PaymentMethod.MealVoucher, 10m),
++            new PaymentInput(PaymentMethod.MealVoucher, 5m),
++            new PaymentInput(PaymentMethod.Card, 10m),
++        };
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: 25m, payments: payments));
++
++        // Assert
++        result.Receipt!.Payments.Should().Equal(
++            new Payment(PaymentMethod.MealVoucher, 1000),
++            new Payment(PaymentMethod.MealVoucher, 500),
++            new Payment(PaymentMethod.Card, 1000));
++    }
++
++    [Fact]
++    public async Task RecordAsync_gives_the_total_to_a_single_payment_without_amount()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: 8.90m, payments: [new PaymentInput(PaymentMethod.Cash, null)]));
++
++        // Assert
++        result.Receipt!.Payments.Should().Equal(new Payment(PaymentMethod.Cash, 890));
++    }
++
++    [Fact]
++    public async Task RecordAsync_ignores_payment_rows_without_amount_when_there_are_several()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var payments = new[] { new PaymentInput(PaymentMethod.Card, 25m), new PaymentInput(PaymentMethod.Cash, null) };
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: 25m, payments: payments));
++
++        // Assert
++        result.Receipt!.Payments.Should().Equal(new Payment(PaymentMethod.Card, 2500));
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_payments_that_do_not_match_the_total()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(amount: 25m, payments: [new PaymentInput(PaymentMethod.Card, 20m)]));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.PaymentsDifferFromTotal);
++        (await repository.ListAsync()).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task KnownStoresAsync_is_empty_without_purchases()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var stores = await service.KnownStoresAsync();
++
++        // Assert
++        stores.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task KnownStoresAsync_lists_each_store_once_most_used_first()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(Command(store: "Lidl", local: new DateTime(2026, 12, 20, 10, 0, 0)));
++        await service.RecordAsync(Command(store: "Carrefour", local: new DateTime(2026, 12, 21, 10, 0, 0)));
++        await service.RecordAsync(Command(store: "carrefour", local: new DateTime(2026, 12, 22, 10, 0, 0)));
++
++        // Act
++        var stores = await service.KnownStoresAsync();
++
++        // Assert
++        stores.Should().Equal("carrefour", "Lidl");
++    }
++
++    [Fact]
++    public async Task KnownStoresAsync_breaks_ties_with_the_most_recent_purchase()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(Command(store: "Aldi", local: new DateTime(2026, 12, 1, 10, 0, 0)));
++        await service.RecordAsync(Command(store: "Biocoop", local: new DateTime(2026, 12, 15, 10, 0, 0)));
++
++        // Act
++        var stores = await service.KnownStoresAsync();
++
++        // Assert
++        stores.Should().Equal("Biocoop", "Aldi");
++    }
++
++    [Fact]
++    public async Task KnownStoresAsync_ignores_deleted_purchases()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var result = await service.RecordAsync(Command(store: _fixture.Create<string>()));
++        await repository.DeleteAsync(result.Receipt!.Id);
++
++        // Act
++        var stores = await service.KnownStoresAsync();
++
++        // Assert
++        stores.Should().BeEmpty();
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/Wasl.Application.Tests.csproj b/tests/Wasl.Application.Tests/Wasl.Application.Tests.csproj
+new file mode 100644
+index 0000000..defbf55
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/Wasl.Application.Tests.csproj
+@@ -0,0 +1,29 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <IsPackable>false</IsPackable>
++    <IsTestProject>true</IsTestProject>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="AutoFixture" />
++    <PackageReference Include="AutoFixture.Xunit2" />
++    <PackageReference Include="AwesomeAssertions" />
++    <PackageReference Include="Microsoft.NET.Test.Sdk" />
++    <PackageReference Include="xunit" />
++    <PackageReference Include="xunit.runner.visualstudio">
++      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
++      <PrivateAssets>all</PrivateAssets>
++    </PackageReference>
++  </ItemGroup>
++
++  <ItemGroup>
++    <Using Include="Xunit" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\..\src\Wasl.Client.Core\Wasl.Client.Core.csproj" />
++    <ProjectReference Include="..\..\src\Wasl.Application\Wasl.Application.csproj" />
++  </ItemGroup>
++
++</Project>
+diff --git a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+index 81b7c0d..c25c788 100644
+--- a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
++++ b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+@@ -315,4 +315,50 @@ public class DocumentRepositoryTests
+         var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
+         stored!.DeletedAt.Should().Be(_start);
+     }
++
++    [Fact]
++    public async Task A_receipt_survives_a_round_trip_with_its_payments()
++    {
++        // Arrange
++        var store = new FakeDocumentStore();
++        var clock = new ControlledTimeProvider(_start);
++        var repository = new DocumentRepository<Receipt>(store, "receipts", clock);
++        var receipt = new Receipt
++        {
++            StoreName = "Carrefour",
++            PurchasedAt = _start.AddHours(-2),
++            TotalCents = 2500,
++            Payments = [new Payment(PaymentMethod.Card, 1500), new Payment(PaymentMethod.MealVoucher, 1000)],
++        };
++        await repository.AddAsync(receipt);
++
++        // Act
++        var loaded = await repository.GetAsync(receipt.Id);
++
++        // Assert
++        loaded.Should().BeEquivalentTo(receipt);
++    }
++
++    [Fact]
++    public async Task Enumerations_are_stored_as_text_so_that_reordering_them_never_corrupts_data()
++    {
++        // Arrange
++        var store = new FakeDocumentStore();
++        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
++        var receipt = new Receipt
++        {
++            StoreName = "Lidl",
++            PurchasedAt = _start,
++            TotalCents = 100,
++            Payments = [new Payment(PaymentMethod.MealVoucher, 100)],
++        };
++
++        // Act
++        await repository.AddAsync(receipt);
++
++        // Assert
++        var json = JsonDocument.Parse(store.Documents("receipts")[receipt.Id.ToString()]).RootElement;
++        json.GetProperty("source").GetString().Should().Be("manual");
++        json.GetProperty("payments")[0].GetProperty("method").GetString().Should().Be("mealVoucher");
++    }
+ }
+diff --git a/tests/Wasl.Domain.Tests/MoneyTests.cs b/tests/Wasl.Domain.Tests/MoneyTests.cs
+new file mode 100644
+index 0000000..1e18984
+--- /dev/null
++++ b/tests/Wasl.Domain.Tests/MoneyTests.cs
+@@ -0,0 +1,79 @@
++using System.Globalization;
++using AwesomeAssertions;
++
++namespace Wasl.Domain.Tests;
++
++public class MoneyTests
++{
++    [Theory]
++    [InlineData(12.34, 1234)]
++    [InlineData(0.01, 1)]
++    [InlineData(5, 500)]
++    [InlineData(-3.5, -350)]
++    public void ToCents_converts_euros(double euros, long expected)
++    {
++        // Arrange
++        var amount = (decimal)euros;
++
++        // Act
++        var cents = Money.ToCents(amount);
++
++        // Assert
++        cents.Should().Be(expected);
++    }
++
++    [Theory]
++    [InlineData("0.005", 1)]
++    [InlineData("0.004", 0)]
++    [InlineData("19.999", 2000)]
++    public void ToCents_rounds_to_the_nearest_cent_with_halves_going_up(string euros, long expected)
++    {
++        // Arrange
++        var amount = decimal.Parse(euros, System.Globalization.CultureInfo.InvariantCulture);
++
++        // Act
++        var cents = Money.ToCents(amount);
++
++        // Assert
++        cents.Should().Be(expected);
++    }
++
++    [Fact]
++    public void ToCents_caps_absurd_values_instead_of_overflowing()
++    {
++        // Arrange
++        var amount = decimal.MaxValue;
++
++        // Act
++        var cents = Money.ToCents(amount);
++
++        // Assert
++        cents.Should().BeGreaterThan(Money.MaxTotalCents);
++    }
++
++    [Theory]
++    [InlineData(0, "0,00 €")]
++    [InlineData(5, "0,05 €")]
++    [InlineData(1250, "12,50 €")]
++    [InlineData(123456, "1234,56 €")]
++    [InlineData(-250, "-2,50 €")]
++    public void Format_writes_euros_with_a_comma_whatever_the_culture(long cents, string expected)
++    {
++        // Arrange
++        var previous = CultureInfo.CurrentCulture;
++        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
++
++        try
++        {
++            // Act
++            var text = Money.Format(cents);
++
++            // Assert
++            text.Should().Be(expected);
++        }
++        finally
++        {
++            CultureInfo.CurrentCulture = previous;
++        }
++    }
++}
+diff --git a/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+new file mode 100644
+index 0000000..6420d82
+--- /dev/null
++++ b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+@@ -0,0 +1,163 @@
++using AwesomeAssertions;
++
++namespace Wasl.Domain.Tests;
++
++public class ReceiptRulesTests
++{
++    private static readonly DateTimeOffset Now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
++
++    private static Receipt ValidReceipt() => new()
++    {
++        StoreName = "Carrefour",
++        PurchasedAt = Now.AddHours(-1),
++        TotalCents = 2500,
++    };
++
++    [Fact]
++    public void Validate_accepts_a_complete_receipt_without_payments()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Validate_accepts_a_purchase_made_exactly_now()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.PurchasedAt = Now;
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty();
++    }
++
++    [Theory]
++    [InlineData("")]
++    [InlineData("   ")]
++    public void Validate_rejects_a_blank_store_name(string name)
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.StoreName = name;
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.StoreNameMissing);
++    }
++
++    [Fact]
++    public void Validate_rejects_a_date_in_the_future()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.PurchasedAt = Now.AddMinutes(1);
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.DateInFuture);
++    }
++
++    [Theory]
++    [InlineData(0)]
++    [InlineData(-1)]
++    [InlineData(-5000)]
++    public void Validate_rejects_a_total_that_is_not_positive(long cents)
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.TotalCents = cents;
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.TotalNotPositive);
++    }
++
++    [Fact]
++    public void Validate_rejects_a_total_above_the_maximum()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.TotalCents = Money.MaxTotalCents + 1;
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.TotalTooLarge);
++    }
++
++    [Fact]
++    public void Validate_accepts_payments_that_add_up_to_the_total_with_several_amounts_for_one_method()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Payments =
++        [
++            new Payment(PaymentMethod.MealVoucher, 1000),
++            new Payment(PaymentMethod.MealVoucher, 500),
++            new Payment(PaymentMethod.Card, 1000),
++        ];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Validate_rejects_payments_that_do_not_add_up_to_the_total()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Payments = [new Payment(PaymentMethod.Card, 2000)];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.PaymentsDifferFromTotal);
++    }
++
++    [Fact]
++    public void Validate_rejects_a_payment_that_is_not_positive()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Payments = [new Payment(PaymentMethod.Card, 2500), new Payment(PaymentMethod.Cash, 0)];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.PaymentNotPositive);
++    }
++
++    [Fact]
++    public void Validate_reports_every_problem_once_in_a_stable_order()
++    {
++        // Arrange
++        var receipt = new Receipt { StoreName = " ", PurchasedAt = Now.AddDays(1), TotalCents = 0 };
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.StoreNameMissing, ReceiptError.DateInFuture, ReceiptError.TotalNotPositive);
++    }
++}
+-- 
+2.43.0
+

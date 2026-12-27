@@ -433,3 +433,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - Les écritures de plusieurs entités à la fois ne sont pas atomiques entre elles (une transaction par appel). Les cas d'usage qui en auront besoin (ticket et lignes) enregistreront le ticket comme un seul document.
 - `ListAsync` charge toute la collection. Suffisant pour des milliers de tickets ; les index (migration `addIndex`) serviront quand les statistiques en auront besoin.
 - Le navigateur peut refuser l'écriture (quota atteint) : l'erreur remonte en `StorageUnavailableException`, que l'interface affichera avec l'US qui écrit.
+
+---
+
+## 16. Saisie d'un achat (US-005)
+
+- **Entité `Receipt`** (`Wasl.Domain`) : `StoreName` (texte libre pour l'instant), `PurchasedAt` (UTC), `TotalCents` (TTC, en centimes), `Source` (`Manual` ou `Scanned`), `Payments` (liste de `Payment(Method, AmountCents)`). Stockée dans la collection `receipts` créée par la migration 1, donc **sans nouvelle migration**. Les champs de l'achat issus de l'IA (HT, TVA, remise, fidélité) s'ajouteront avec l'US-012 ; ajouter une propriété à un document n'exige pas de migration, les anciens documents prennent la valeur par défaut.
+- **Règles** (`ReceiptRules.Validate`, dans le domaine) : enseigne non vide ; date non future ; total entre 0,01 € et 1 000 000 € ; chaque paiement positif ; somme des paiements égale au total quand il y en a. Le domaine renvoie des codes (`ReceiptError`), l'interface les traduit.
+- **Cas d'usage** (`PurchaseService`, `Wasl.Application`) : `RecordAsync` convertit l'heure locale saisie en UTC avec `TimeProvider.LocalTimeZone`, normalise l'enseigne (espaces), complète une ligne de paiement unique sans montant avec le total, ignore les lignes sans montant quand il y en a plusieurs, valide puis enregistre. En cas de refus, rien n'est écrit. `KnownStoresAsync` fournit les suggestions d'enseignes (les plus fréquentes d'abord, casse ignorée).
+- **Format des documents** : les énumérations sont écrites en texte (`"manual"`, `"mealVoucher"`). Renommer une valeur d'énumération demande une migration de données.
+- **Interface** : page `/achats/nouveau` (entrée « Ajouter » de la barre de navigation). Les montants se saisissent en euros (`<input type="number" step="0.01">`) et s'affichent avec `Money.Format`, qui ne dépend pas de la culture du navigateur.

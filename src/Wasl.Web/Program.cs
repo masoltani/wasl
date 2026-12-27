@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Wasl.Application;
 using Wasl.Client.Core;
 using Wasl.Client.Web;
+using Wasl.Domain;
 using Wasl.UI;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -14,6 +15,7 @@ builder.Services
     .AddWaslApplication()
     .AddWaslClientCore()
     .AddWaslBrowserStorage()
+    .AddDocumentRepository<Receipt>("receipts")
     .AddWaslUi();
 
 await builder.Build().RunAsync();

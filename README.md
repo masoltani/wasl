@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
 
 On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
 
-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-004). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-005). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
 
 ## Documents de référence
 
@@ -58,6 +58,7 @@ Sur le navigateur, ouvrir l'adresse puis utiliser « Installer l'application » 
 | `Wasl.UI` | Bibliothèque Razor : toute l'interface. | Web (Blazor WebAssembly), MAUI Blazor Hybrid |
 | `Wasl.Web` | Hôte de la PWA : composition, manifeste, icônes, service worker. | — |
 | `tests/Wasl.Domain.Tests` | Tests unitaires du domaine. | — |
+| `tests/Wasl.Application.Tests` | Tests des cas d'usage (saisie d'un achat). | — |
 | `tests/Wasl.Client.Core.Tests` | Tests des dépôts et de l'enregistrement des services. | — |
 | `tests/Wasl.Client.Web.Tests` | Tests de l'adaptateur IndexedDB avec un faux navigateur. | — |
 | `tests/Wasl.Web.Tests` | Contrôles du manifeste, du service worker et des traductions. | — |
