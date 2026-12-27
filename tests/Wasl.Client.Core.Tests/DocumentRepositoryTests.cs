@@ -399,4 +399,60 @@ public class DocumentRepositoryTests
         store.Documents(Collection).Should().HaveCount(1);
         store.Documents(Collection)[sample.Id.ToString()].Should().Be(before);
     }
+
+    [Fact]
+    public async Task A_receipt_with_items_survives_a_round_trip()
+    {
+        // Arrange
+        var store = new FakeDocumentStore();
+        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
+        var receipt = new Receipt
+        {
+            StoreName = "Boulanger",
+            PurchasedAt = _start,
+            TotalCents = 8990,
+            Items = [new ReceiptItem("Aspirateur", 1, 9990, 1000, false, 90, true), new ReceiptItem("Pain", 0.5m, 260, MealVoucherEligible: true)],
+        };
+        await repository.AddAsync(receipt);
+
+        // Act
+        var loaded = await repository.GetAsync(receipt.Id);
+
+        // Assert
+        loaded!.Items.Should().Equal(receipt.Items);
+    }
+
+    [Fact]
+    public async Task A_receipt_stored_before_items_existed_loads_with_no_items()
+    {
+        // Arrange
+        var store = new FakeDocumentStore();
+        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
+        var id = Guid.CreateVersion7();
+        const string legacy = "{\"id\":\"{ID}\",\"createdAt\":\"2026-12-01T10:00:00+00:00\",\"updatedAt\":\"2026-12-01T10:00:00+00:00\",\"deletedAt\":null,"
+            + "\"storeName\":\"Lidl\",\"purchasedAt\":\"2026-12-01T09:00:00+00:00\",\"totalCents\":1500,\"source\":\"manual\",\"payments\":[]}";
+        await store.PutAsync("receipts", legacy.Replace("{ID}", id.ToString()));
+
+        // Act
+        var loaded = await repository.GetAsync(id);
+
+        // Assert
+        loaded!.Items.Should().BeEmpty();
+        loaded.StoreName.Should().Be("Lidl");
+    }
+
+    [Fact]
+    public async Task The_computed_line_total_is_not_stored()
+    {
+        // Arrange
+        var store = new FakeDocumentStore();
+        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
+        var receipt = new Receipt { StoreName = "Lidl", PurchasedAt = _start, TotalCents = 500, Items = [new ReceiptItem("Pain", 2, 250)] };
+
+        // Act
+        await repository.AddAsync(receipt);
+
+        // Assert
+        store.Documents("receipts")[receipt.Id.ToString()].Should().NotContain("lineTotalCents");
+    }
 }

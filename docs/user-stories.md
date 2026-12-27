@@ -271,6 +271,8 @@ Critères d'acceptation :
 - Un achat sans ligne reste valide : les US précédentes continuent de fonctionner.
 - Les lignes se modifient et se suppriment.
 
+Statut : **fait dans la solution fournie.** Choix : les lignes sont stockées dans le document de l'achat (pas de table séparée) ; quantité décimale (0,734 kg) ; remise de ligne en euros positifs ; « éligible titre-restaurant » et « garantie 2 ans » sont des cases (non cochée = non) ; l'écart entre le total des lignes et le total de l'achat est affiché mais jamais bloquant (la règle « à vérifier » de RG-02 viendra avec le scan) ; le total des lignes se met à jour à la sortie du champ, pas à chaque frappe ; un bouton recopie le total des lignes dans le montant.
+
 ### US-008 — Voir mes dépenses du mois
 
 En tant qu'utilisateur, je veux voir combien j'ai dépensé ce mois-ci afin de suivre mon budget.

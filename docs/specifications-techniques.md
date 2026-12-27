@@ -453,3 +453,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Modification** : `UpdateAsync` valide d'abord un achat candidat, puis recopie ses champs sur l'achat stocké. Rien n'est écrit si la saisie est refusée, et ce que le formulaire ne propose pas (origine, futures données du ticket) ne change pas.
 - **Suppression annulable** : suppression logique (`DeletedAt`), donc `IRepository<T>.RestoreAsync` la défait. Une fois la page quittée, il n'y a plus de bouton d'annulation (les données restent en base jusqu'à la synchronisation et au nettoyage prévu plus tard).
 - **Performance** : le filtrage et le tri se font en mémoire sur la collection chargée (quelques milliers d'achats restent instantanés), l'affichage est limité à 50 lignes puis « Afficher plus ». Si la collection grossit beaucoup, on ajoutera un index IndexedDB sur la date par une nouvelle migration.
+
+---
+
+## 18. Articles d'un achat (US-007)
+
+- **`ReceiptItem`** (`Wasl.Domain`) : nom, quantité décimale, prix unitaire et remise en centimes, `MealVoucherEligible`, `LoyaltyGainCents` (null = pas de gain), `TwoYearWarranty`. Le montant d'une ligne est `arrondi(quantité × prix unitaire) − remise`. Les lignes vivent dans `Receipt.Items`, donc **dans le même document** que l'achat : une écriture, une transaction, rien à recoller. Un achat stocké avant l'US-007 se relit avec une liste vide : **pas de migration**.
+- **Règles** (`ReceiptRules.Validate`) : nom non vide ; quantité > 0 et ≤ 100 000 ; prix ≥ 0 et ≤ 1 000 000 € ; remise ≥ 0 et ≤ montant de la ligne ; gain ≥ 0. Chaque problème est signalé une fois, même s'il touche plusieurs lignes. Le total des lignes **ne doit pas** égaler le total de l'achat : `ReceiptRules.ItemsTotalCents` sert à afficher l'écart.
+- **Formulaire** : `ItemInput` (euros, champs vides = null). Une ligne entièrement vide est ignorée ; une ligne avec seulement une case cochée ou un champ rempli est contrôlée. Le prix vide est refusé par le service (`ItemPriceMissing`) parce que le domaine le lit comme 0 (un article offert est légitime).
+- **Limite connue** : à la modification, les lignes sont reconstruites depuis le formulaire. Les données que le formulaire ne montre pas (liens vers le catalogue, à partir de l'US-022) devront être conservées par la modification à ce moment-là.

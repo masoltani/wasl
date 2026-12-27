@@ -11,4 +11,16 @@ public enum ReceiptError
     TotalTooLarge,
     PaymentNotPositive,
     PaymentsDifferFromTotal,
+
+    ItemNameMissing,
+
+    /// <summary>Quantité vide, nulle ou négative.</summary>
+    ItemQuantityNotPositive,
+    ItemPriceMissing,
+    ItemPriceNegative,
+
+    /// <summary>Remise négative, ou plus grande que le montant de la ligne.</summary>
+    ItemDiscountInvalid,
+    ItemLoyaltyNegative,
+    ItemTooLarge,
 }

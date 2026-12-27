@@ -1,0 +1,1214 @@
+From 30bb04d619ca85cb405e7ecf45ee8de52b4b63dc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 14:43:49 +0000
+Subject: [PATCH] US-007 - Detailler un achat article par article
+
+- ReceiptItem (nom, quantite decimale, prix, remise, titre-restaurant, fidelite, garantie)
+- Regles de validation des lignes, total des lignes et ecart
+- Formulaire : lignes modifiables et supprimables, total en direct, detail affiche les lignes
+- Un achat sans ligne reste valide ; aucun changement de schema
+- Tests Domain, Application, Client.Core, docs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |   9 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/PurchaseService.cs       |  82 ++++++-
+ src/Wasl.Domain/Money.cs                      |   4 +
+ src/Wasl.Domain/Receipt.cs                    |   3 +
+ src/Wasl.Domain/ReceiptError.cs               |  12 ++
+ src/Wasl.Domain/ReceiptItem.cs                |  29 +++
+ src/Wasl.Domain/ReceiptRules.cs               |  54 +++++
+ src/Wasl.UI/Components/PurchaseForm.razor     | 113 +++++++++-
+ src/Wasl.UI/Pages/PurchaseDetail.razor        |  42 ++++
+ src/Wasl.UI/Resources/Strings.resx            |  30 +++
+ src/Wasl.UI/wwwroot/css/app.css               |  16 ++
+ .../PurchaseServiceTests.cs                   | 204 ++++++++++++++++++
+ .../DocumentRepositoryTests.cs                |  56 +++++
+ tests/Wasl.Domain.Tests/MoneyTests.cs         |  18 ++
+ tests/Wasl.Domain.Tests/ReceiptItemTests.cs   |  58 +++++
+ tests/Wasl.Domain.Tests/ReceiptRulesTests.cs  | 157 ++++++++++++++
+ 19 files changed, 884 insertions(+), 8 deletions(-)
+ create mode 100644 src/Wasl.Domain/ReceiptItem.cs
+ create mode 100644 tests/Wasl.Domain.Tests/ReceiptItemTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 631e9c3..b151b06 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,7 @@ La version courante est définie dans `Directory.Build.props`.
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
++- Détail article par article (US-007) : lignes d'un achat (nom, quantité décimale, prix unitaire, remise, titre-restaurant, gain de fidélité, garantie 2 ans), total des lignes et écart, modification et suppression des lignes, affichage dans le détail. `ReceiptItem`, `ItemInput`.
+ - Historique des achats (US-006) : liste du plus récent au plus ancien avec filtres (enseigne, période, montant), détail, modification, suppression avec confirmation et annulation. `IRepository<T>.RestoreAsync`.
+ - Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
+ - Énumérations stockées en texte dans IndexedDB.
+diff --git a/README.md b/README.md
+index 744b14f..353845e 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-006). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-007). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 6f49161..a2c501f 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -453,3 +453,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Modification** : `UpdateAsync` valide d'abord un achat candidat, puis recopie ses champs sur l'achat stocké. Rien n'est écrit si la saisie est refusée, et ce que le formulaire ne propose pas (origine, futures données du ticket) ne change pas.
+ - **Suppression annulable** : suppression logique (`DeletedAt`), donc `IRepository<T>.RestoreAsync` la défait. Une fois la page quittée, il n'y a plus de bouton d'annulation (les données restent en base jusqu'à la synchronisation et au nettoyage prévu plus tard).
+ - **Performance** : le filtrage et le tri se font en mémoire sur la collection chargée (quelques milliers d'achats restent instantanés), l'affichage est limité à 50 lignes puis « Afficher plus ». Si la collection grossit beaucoup, on ajoutera un index IndexedDB sur la date par une nouvelle migration.
++
++---
++
++## 18. Articles d'un achat (US-007)
++
++- **`ReceiptItem`** (`Wasl.Domain`) : nom, quantité décimale, prix unitaire et remise en centimes, `MealVoucherEligible`, `LoyaltyGainCents` (null = pas de gain), `TwoYearWarranty`. Le montant d'une ligne est `arrondi(quantité × prix unitaire) − remise`. Les lignes vivent dans `Receipt.Items`, donc **dans le même document** que l'achat : une écriture, une transaction, rien à recoller. Un achat stocké avant l'US-007 se relit avec une liste vide : **pas de migration**.
++- **Règles** (`ReceiptRules.Validate`) : nom non vide ; quantité > 0 et ≤ 100 000 ; prix ≥ 0 et ≤ 1 000 000 € ; remise ≥ 0 et ≤ montant de la ligne ; gain ≥ 0. Chaque problème est signalé une fois, même s'il touche plusieurs lignes. Le total des lignes **ne doit pas** égaler le total de l'achat : `ReceiptRules.ItemsTotalCents` sert à afficher l'écart.
++- **Formulaire** : `ItemInput` (euros, champs vides = null). Une ligne entièrement vide est ignorée ; une ligne avec seulement une case cochée ou un champ rempli est contrôlée. Le prix vide est refusé par le service (`ItemPriceMissing`) parce que le domaine le lit comme 0 (un article offert est légitime).
++- **Limite connue** : à la modification, les lignes sont reconstruites depuis le formulaire. Les données que le formulaire ne montre pas (liens vers le catalogue, à partir de l'US-022) devront être conservées par la modification à ce moment-là.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 836b995..764f377 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -271,6 +271,8 @@ Critères d'acceptation :
+ - Un achat sans ligne reste valide : les US précédentes continuent de fonctionner.
+ - Les lignes se modifient et se suppriment.
+ 
++Statut : **fait dans la solution fournie.** Choix : les lignes sont stockées dans le document de l'achat (pas de table séparée) ; quantité décimale (0,734 kg) ; remise de ligne en euros positifs ; « éligible titre-restaurant » et « garantie 2 ans » sont des cases (non cochée = non) ; l'écart entre le total des lignes et le total de l'achat est affiché mais jamais bloquant (la règle « à vérifier » de RG-02 viendra avec le scan) ; le total des lignes se met à jour à la sortie du champ, pas à chaque frappe ; un bouton recopie le total des lignes dans le montant.
++
+ ### US-008 — Voir mes dépenses du mois
+ 
+ En tant qu'utilisateur, je veux voir combien j'ai dépensé ce mois-ci afin de suivre mon budget.
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index 81f372a..c94587b 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -5,12 +5,56 @@ namespace Wasl.Application;
+ /// <summary>Part du paiement saisie dans le formulaire. Un montant vide est complété ou ignoré (voir <see cref="PurchaseService"/>).</summary>
+ public sealed record PaymentInput(PaymentMethod Method, decimal? Amount);
+ 
++/// <summary>Ligne d'achat saisie dans le formulaire. Les montants sont en euros ; un champ vide vaut null.</summary>
++public sealed record ItemInput(
++    string? Name,
++    decimal? Quantity,
++    decimal? UnitPrice,
++    decimal? Discount = null,
++    bool MealVoucherEligible = false,
++    decimal? LoyaltyGain = null,
++    bool TwoYearWarranty = false)
++{
++    /// <summary>Ligne laissée vide : ni nom, ni prix, ni remise, ni gain, ni case cochée. Elle est ignorée à l'enregistrement.</summary>
++    public bool IsBlank =>
++        string.IsNullOrWhiteSpace(Name) && UnitPrice is null && Discount is null && LoyaltyGain is null
++        && !MealVoucherEligible && !TwoYearWarranty;
++
++    /// <summary>
++    /// Montant de la ligne en centimes pour l'affichage en direct ; null tant que la quantité ou le prix manque,
++    /// ou si une valeur est démesurée (le formulaire la refusera à l'enregistrement).
++    /// </summary>
++    public long? LineTotalCents
++    {
++        get
++        {
++            if (Quantity is not { } quantity || UnitPrice is not { } price)
++            {
++                return null;
++            }
++
++            if (Math.Abs(quantity) > ReceiptRules.MaxQuantity || Math.Abs(price) > Money.MaxTotalCents / 100m)
++            {
++                return null;
++            }
++
++            return new ReceiptItem(string.Empty, quantity, Money.ToCents(price), Money.ToCents(Discount ?? 0)).LineTotalCents;
++        }
++    }
++}
++
+ /// <summary>Saisie d'un achat, telle que le formulaire la fournit.</summary>
+ /// <param name="StoreName">Enseigne, texte libre.</param>
+ /// <param name="LocalDateTime">Date et heure choisies, à l'heure locale de l'appareil.</param>
+ /// <param name="Amount">Total TTC en euros ; null si le champ est vide.</param>
+ /// <param name="Payments">Moyens de paiement, éventuellement aucun.</param>
+-public sealed record RecordPurchaseCommand(string? StoreName, DateTime LocalDateTime, decimal? Amount, IReadOnlyList<PaymentInput> Payments);
++/// <param name="Items">Lignes de l'achat, éventuellement aucune (null vaut aucune).</param>
++public sealed record RecordPurchaseCommand(
++    string? StoreName,
++    DateTime LocalDateTime,
++    decimal? Amount,
++    IReadOnlyList<PaymentInput> Payments,
++    IReadOnlyList<ItemInput>? Items = null);
+ 
+ /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
+ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
+@@ -27,8 +71,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+     /// </summary>
+     public async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command, CancellationToken cancellationToken = default)
+     {
+-        var candidate = Build(command);
+-        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
++        var (candidate, errors) = BuildAndValidate(command);
+         if (errors.Count > 0)
+         {
+             return new RecordPurchaseResult(null, errors);
+@@ -48,8 +91,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+         var existing = await receipts.GetAsync(id, cancellationToken)
+             ?? throw new KeyNotFoundException($"Aucun achat actif ne porte l'identifiant {id}.");
+ 
+-        var candidate = Build(command);
+-        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
++        var (candidate, errors) = BuildAndValidate(command);
+         if (errors.Count > 0)
+         {
+             return new RecordPurchaseResult(null, errors);
+@@ -59,6 +101,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+         existing.PurchasedAt = candidate.PurchasedAt;
+         existing.TotalCents = candidate.TotalCents;
+         existing.Payments = candidate.Payments;
++        existing.Items = candidate.Items;
+         await receipts.UpdateAsync(existing, cancellationToken);
+         return new RecordPurchaseResult(existing, errors);
+     }
+@@ -95,6 +138,21 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             .ToList();
+     }
+ 
++    private (Receipt Receipt, IReadOnlyList<ReceiptError> Errors) BuildAndValidate(RecordPurchaseCommand command)
++    {
++        var candidate = Build(command);
++        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow()).ToList();
++
++        // Un prix laissé vide sur une ligne non vide : le domaine ne peut pas le voir (il vaut 0 dans la ligne).
++        if (command.Items is { } inputs && inputs.Any(input => !input.IsBlank && input.UnitPrice is null)
++            && !errors.Contains(ReceiptError.ItemPriceMissing))
++        {
++            errors.Add(ReceiptError.ItemPriceMissing);
++        }
++
++        return (candidate, errors);
++    }
++
+     private Receipt Build(RecordPurchaseCommand command)
+     {
+         var totalCents = command.Amount is { } amount ? Money.ToCents(amount) : 0;
+@@ -106,6 +164,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             TotalCents = totalCents,
+             Source = ReceiptSource.Manual,
+             Payments = BuildPayments(command.Payments, totalCents),
++            Items = BuildItems(command.Items),
+         };
+     }
+ 
+@@ -138,6 +197,19 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+         return new DateTimeOffset(unspecified, offset).ToUniversalTime();
+     }
+ 
++    private static List<ReceiptItem> BuildItems(IReadOnlyList<ItemInput>? inputs) =>
++        (inputs ?? [])
++            .Where(input => !input.IsBlank)
++            .Select(input => new ReceiptItem(
++                NormalizeName(input.Name),
++                input.Quantity ?? 0,
++                input.UnitPrice is { } price ? Money.ToCents(price) : 0,
++                Money.ToCents(input.Discount ?? 0),
++                input.MealVoucherEligible,
++                input.LoyaltyGain is { } gain ? (long?)Money.ToCents(gain) : null,
++                input.TwoYearWarranty))
++            .ToList();
++
+     private static List<Payment> BuildPayments(IReadOnlyList<PaymentInput> inputs, long totalCents)
+     {
+         if (inputs.Count == 1 && inputs[0].Amount is null)
+diff --git a/src/Wasl.Domain/Money.cs b/src/Wasl.Domain/Money.cs
+index b6bd916..a085c3b 100644
+--- a/src/Wasl.Domain/Money.cs
++++ b/src/Wasl.Domain/Money.cs
+@@ -12,6 +12,10 @@ public static class Money
+     public static long ToCents(decimal euros) =>
+         (long)Math.Round(Math.Clamp(euros, -Saturation, Saturation) * 100m, MidpointRounding.AwayFromZero);
+ 
++    /// <summary>Quantité à la française, sans zéros inutiles : « 2 », « 0,734 ».</summary>
++    public static string FormatQuantity(decimal quantity) =>
++        quantity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
++
+     /// <summary>Texte à la française, sans dépendre de la culture du navigateur : « 1234,50 € ».</summary>
+     public static string Format(long cents)
+     {
+diff --git a/src/Wasl.Domain/Receipt.cs b/src/Wasl.Domain/Receipt.cs
+index e0eb8b9..b122791 100644
+--- a/src/Wasl.Domain/Receipt.cs
++++ b/src/Wasl.Domain/Receipt.cs
+@@ -18,4 +18,7 @@ public sealed class Receipt : Entity
+ 
+     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
+     public List<Payment> Payments { get; set; } = [];
++
++    /// <summary>Lignes de l'achat. Vide pour un achat saisi sans détail : il reste valide.</summary>
++    public List<ReceiptItem> Items { get; set; } = [];
+ }
+diff --git a/src/Wasl.Domain/ReceiptError.cs b/src/Wasl.Domain/ReceiptError.cs
+index 3481664..2fce532 100644
+--- a/src/Wasl.Domain/ReceiptError.cs
++++ b/src/Wasl.Domain/ReceiptError.cs
+@@ -11,4 +11,16 @@ public enum ReceiptError
+     TotalTooLarge,
+     PaymentNotPositive,
+     PaymentsDifferFromTotal,
++
++    ItemNameMissing,
++
++    /// <summary>Quantité vide, nulle ou négative.</summary>
++    ItemQuantityNotPositive,
++    ItemPriceMissing,
++    ItemPriceNegative,
++
++    /// <summary>Remise négative, ou plus grande que le montant de la ligne.</summary>
++    ItemDiscountInvalid,
++    ItemLoyaltyNegative,
++    ItemTooLarge,
+ }
+diff --git a/src/Wasl.Domain/ReceiptItem.cs b/src/Wasl.Domain/ReceiptItem.cs
+new file mode 100644
+index 0000000..458eea4
+--- /dev/null
++++ b/src/Wasl.Domain/ReceiptItem.cs
+@@ -0,0 +1,29 @@
++using System.Text.Json.Serialization;
++
++namespace Wasl.Domain;
++
++/// <summary>
++/// Ligne d'un achat. Les montants sont en centimes. La quantité est décimale (0,734 kg de fromage).
++/// Les liens vers le catalogue (produit, alias) s'ajouteront avec l'US-022.
++/// </summary>
++/// <param name="Name">Nom de l'article, tel que saisi ou lu sur le ticket.</param>
++/// <param name="Quantity">Quantité (nombre d'unités, ou poids, ou volume).</param>
++/// <param name="UnitPriceCents">Prix unitaire TTC, avant remise.</param>
++/// <param name="DiscountCents">Remise sur la ligne, positive ; 0 s'il n'y en a pas.</param>
++/// <param name="MealVoucherEligible">L'article peut être payé en titre-restaurant (alimentation).</param>
++/// <param name="LoyaltyGainCents">Gain de fidélité ou de cagnotte sur la ligne ; null s'il n'y en a pas.</param>
++/// <param name="TwoYearWarranty">Appareil couvert par la garantie légale de 2 ans.</param>
++public sealed record ReceiptItem(
++    string Name,
++    decimal Quantity,
++    long UnitPriceCents,
++    long DiscountCents = 0,
++    bool MealVoucherEligible = false,
++    long? LoyaltyGainCents = null,
++    bool TwoYearWarranty = false)
++{
++    /// <summary>Montant de la ligne : quantité × prix unitaire, arrondi au centime, moins la remise. Calculé, donc jamais stocké.</summary>
++    [JsonIgnore]
++    public long LineTotalCents =>
++        (long)Math.Round(Quantity * UnitPriceCents, MidpointRounding.AwayFromZero) - DiscountCents;
++}
+diff --git a/src/Wasl.Domain/ReceiptRules.cs b/src/Wasl.Domain/ReceiptRules.cs
+index 6fea88a..1328289 100644
+--- a/src/Wasl.Domain/ReceiptRules.cs
++++ b/src/Wasl.Domain/ReceiptRules.cs
+@@ -36,6 +36,60 @@ public static class ReceiptRules
+             errors.Add(ReceiptError.PaymentsDifferFromTotal);
+         }
+ 
++        ValidateItems(receipt.Items, errors);
++
+         return errors;
+     }
++
++    /// <summary>Somme des lignes (remises déduites). Sert à l'écart avec le total de l'achat : un écart n'est pas une erreur.</summary>
++    public static long ItemsTotalCents(IEnumerable<ReceiptItem> items) => items.Sum(item => item.LineTotalCents);
++
++    /// <summary>Quantité maximale par ligne ; au-delà, c'est une faute de frappe.</summary>
++    public const decimal MaxQuantity = 100_000m;
++
++    private static void ValidateItems(IReadOnlyList<ReceiptItem> items, List<ReceiptError> errors)
++    {
++        foreach (var item in items)
++        {
++            if (string.IsNullOrWhiteSpace(item.Name))
++            {
++                AddOnce(errors, ReceiptError.ItemNameMissing);
++            }
++
++            if (item.Quantity > MaxQuantity || item.UnitPriceCents > Money.MaxTotalCents
++                || item.DiscountCents > Money.MaxTotalCents || item.LoyaltyGainCents > Money.MaxTotalCents)
++            {
++                AddOnce(errors, ReceiptError.ItemTooLarge);
++                continue;
++            }
++
++            if (item.Quantity <= 0)
++            {
++                AddOnce(errors, ReceiptError.ItemQuantityNotPositive);
++            }
++
++            if (item.UnitPriceCents < 0)
++            {
++                AddOnce(errors, ReceiptError.ItemPriceNegative);
++            }
++
++            if (item.LoyaltyGainCents < 0)
++            {
++                AddOnce(errors, ReceiptError.ItemLoyaltyNegative);
++            }
++
++            if (item.Quantity > 0 && item.UnitPriceCents >= 0 && (item.DiscountCents < 0 || item.LineTotalCents < 0))
++            {
++                AddOnce(errors, ReceiptError.ItemDiscountInvalid);
++            }
++        }
++    }
++
++    private static void AddOnce(List<ReceiptError> errors, ReceiptError error)
++    {
++        if (!errors.Contains(error))
++        {
++            errors.Add(error);
++        }
++    }
+ }
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index 6551892..d906a93 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -47,7 +47,7 @@
+             var row = _payments[index];
+             var methodId = $"method-{index}";
+             var amountId = $"payment-amount-{index}";
+-            <div class="payment-row">
++            <div class="payment-row" @key="row">
+                 <div class="field">
+                     <label for="@methodId">@L["Purchase_Payment_Method"]</label>
+                     <select id="@methodId" @bind="row.Method">
+@@ -67,6 +67,67 @@
+         <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
+     </fieldset>
+ 
++    <fieldset class="field">
++        <legend>@L["Items_Title"]</legend>
++        <p class="muted">@L["Items_Hint"]</p>
++        @for (var index = 0; index < _items.Count; index++)
++        {
++            var item = _items[index];
++            var nameId = $"item-name-{index}";
++            var quantityId = $"item-quantity-{index}";
++            var priceId = $"item-price-{index}";
++            var discountId = $"item-discount-{index}";
++            var loyaltyId = $"item-loyalty-{index}";
++            var lineTotal = item.ToInput().LineTotalCents;
++            <div class="payment-row" @key="item">
++                <div class="field">
++                    <label for="@nameId">@L["Item_Name"]</label>
++                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" />
++                </div>
++                <div class="field">
++                    <label for="@quantityId">@L["Item_Quantity"]</label>
++                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="item.Quantity" />
++                </div>
++                <div class="field">
++                    <label for="@priceId">@L["Item_UnitPrice"]</label>
++                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.UnitPrice" />
++                </div>
++                <div class="field">
++                    <label for="@discountId">@L["Item_Discount"]</label>
++                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Discount" />
++                </div>
++                <div class="field">
++                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
++                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Loyalty" />
++                </div>
++                <label class="check"><input type="checkbox" @bind="item.MealVoucher" /> @L["Item_MealVoucher"]</label>
++                <label class="check"><input type="checkbox" @bind="item.Warranty" /> @L["Item_Warranty"]</label>
++                @if (lineTotal is { } cents)
++                {
++                    <p class="muted">@string.Format(L["Item_LineTotal"].Value, Money.Format(cents))</p>
++                }
++                <button type="button" class="button button--secondary" @onclick="() => RemoveItem(item)">@L["Item_Remove"]</button>
++            </div>
++        }
++        <button type="button" class="button button--secondary" @onclick="AddItem">@L["Item_Add"]</button>
++
++        @if (_items.Count > 0)
++        {
++            var itemsTotal = ItemsTotalCents();
++            var purchaseTotal = _amount is { } amount ? Money.ToCents(amount) : 0;
++            var gap = purchaseTotal - itemsTotal;
++            <p role="status">
++                @string.Format(L["Items_Summary"].Value, Money.Format(itemsTotal), Money.Format(purchaseTotal))
++                <br />
++                @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
++            </p>
++            @if (itemsTotal > 0 && itemsTotal != purchaseTotal)
++            {
++                <button type="button" class="button button--secondary" @onclick="UseItemsTotal">@L["Items_UseTotal"]</button>
++            }
++        }
++    </fieldset>
++
+     <button type="submit" class="button">@L["Purchase_Save"]</button>
+ </form>
+ 
+@@ -78,6 +139,25 @@
+         public decimal? Amount { get; set; }
+     }
+ 
++    private sealed class ItemRow
++    {
++        public string? Name { get; set; }
++
++        public decimal? Quantity { get; set; } = 1;
++
++        public decimal? UnitPrice { get; set; }
++
++        public decimal? Discount { get; set; }
++
++        public decimal? Loyalty { get; set; }
++
++        public bool MealVoucher { get; set; }
++
++        public bool Warranty { get; set; }
++
++        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
++    }
++
+     /// <summary>Achat à modifier ; null pour une nouvelle saisie.</summary>
+     [Parameter]
+     public Receipt? Initial { get; set; }
+@@ -94,6 +174,7 @@
+     private DateTime _when;
+     private decimal? _amount;
+     private readonly List<PaymentRow> _payments = [];
++    private readonly List<ItemRow> _items = [];
+     private IReadOnlyList<string> _knownStores = [];
+     private IReadOnlyList<ReceiptError> _errors = [];
+     private string? _savedMessage;
+@@ -106,6 +187,16 @@
+             _when = LocalTime.ToLocal(receipt.PurchasedAt, Clock.LocalTimeZone);
+             _amount = receipt.TotalCents / 100m;
+             _payments.AddRange(receipt.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.AmountCents / 100m }));
++            _items.AddRange(receipt.Items.Select(item => new ItemRow
++            {
++                Name = item.Name,
++                Quantity = item.Quantity,
++                UnitPrice = item.UnitPriceCents / 100m,
++                Discount = item.DiscountCents == 0 ? null : item.DiscountCents / 100m,
++                Loyalty = item.LoyaltyGainCents is { } gain ? gain / 100m : null,
++                MealVoucher = item.MealVoucherEligible,
++                Warranty = item.TwoYearWarranty,
++            }));
+         }
+         else
+         {
+@@ -125,6 +216,15 @@
+ 
+     private void RemovePayment(PaymentRow row) => _payments.Remove(row);
+ 
++    private void AddItem() => _items.Add(new ItemRow());
++
++    private void RemoveItem(ItemRow row) => _items.Remove(row);
++
++    private long ItemsTotalCents() =>
++        _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
++
++    private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
++
+     private async Task SaveAsync()
+     {
+         _savedMessage = null;
+@@ -133,7 +233,8 @@
+             _store,
+             _when,
+             _amount,
+-            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
++            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList(),
++            _items.Select(row => row.ToInput()).ToList());
+ 
+         var result = await Submit(command);
+         _errors = result.Errors;
+@@ -146,6 +247,7 @@
+                 _store = null;
+                 _amount = null;
+                 _payments.Clear();
++                _items.Clear();
+                 _when = NowLocalToMinute();
+                 _knownStores = await Purchases.KnownStoresAsync();
+             }
+@@ -161,6 +263,13 @@
+         ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
+         ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
+         ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
++        ReceiptError.ItemNameMissing => L["Purchase_Error_ItemNameMissing"].Value,
++        ReceiptError.ItemQuantityNotPositive => L["Purchase_Error_ItemQuantityNotPositive"].Value,
++        ReceiptError.ItemPriceMissing => L["Purchase_Error_ItemPriceMissing"].Value,
++        ReceiptError.ItemPriceNegative => L["Purchase_Error_ItemPriceNegative"].Value,
++        ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
++        ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
++        ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
+         _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
+     };
+ }
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index be16eaf..0ba8247 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -52,6 +52,48 @@
+                     </ul>
+                 }
+             </dd>
++            <dt>@L["Detail_Items"]</dt>
++            <dd>
++                @if (_receipt.Items.Count == 0)
++                {
++                    <span class="muted">@L["Detail_Items_None"]</span>
++                }
++                else
++                {
++                    <ul class="plain items">
++                        @foreach (var item in _receipt.Items)
++                        {
++                            <li>
++                                <strong>@item.Name</strong> : @Money.FormatQuantity(item.Quantity) × @Money.Format(item.UnitPriceCents) = @Money.Format(item.LineTotalCents)
++                                @if (item.DiscountCents > 0)
++                                {
++                                    <span class="muted"> · @string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents))</span>
++                                }
++                                @if (item.MealVoucherEligible)
++                                {
++                                    <span class="muted"> · @L["Detail_Item_MealVoucher"]</span>
++                                }
++                                @if (item.TwoYearWarranty)
++                                {
++                                    <span class="muted"> · @L["Detail_Item_Warranty"]</span>
++                                }
++                                @if (item.LoyaltyGainCents is { } gain)
++                                {
++                                    <span class="muted"> · @string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain))</span>
++                                }
++                            </li>
++                        }
++                    </ul>
++                    <p class="muted">
++                        @string.Format(L["Items_Summary"].Value, Money.Format(ReceiptRules.ItemsTotalCents(_receipt.Items)), Money.Format(_receipt.TotalCents))
++                        @{
++                            var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
++                        }
++                        <br />
++                        @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
++                    </p>
++                }
++            </dd>
+             <dt>@L["Detail_Created"]</dt>
+             <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
+             <dt>@L["Detail_Updated"]</dt>
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 758594c..3c18797 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -153,4 +153,34 @@
+   <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
+   <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
+   <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
++
++  <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
++  <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
++  <data name="Item_Name" xml:space="preserve"><value>Article</value></data>
++  <data name="Item_Quantity" xml:space="preserve"><value>Quantité</value></data>
++  <data name="Item_UnitPrice" xml:space="preserve"><value>Prix unitaire (€)</value></data>
++  <data name="Item_Discount" xml:space="preserve"><value>Remise (€)</value></data>
++  <data name="Item_Loyalty" xml:space="preserve"><value>Gain de fidélité (€)</value></data>
++  <data name="Item_MealVoucher" xml:space="preserve"><value>Éligible titre-restaurant</value></data>
++  <data name="Item_Warranty" xml:space="preserve"><value>Garantie 2 ans</value></data>
++  <data name="Item_LineTotal" xml:space="preserve"><value>Montant de la ligne : {0}</value></data>
++  <data name="Item_Add" xml:space="preserve"><value>Ajouter un article</value></data>
++  <data name="Item_Remove" xml:space="preserve"><value>Retirer cet article</value></data>
++  <data name="Items_Summary" xml:space="preserve"><value>Total des lignes : {0} · Total de l'achat : {1}</value></data>
++  <data name="Items_Gap" xml:space="preserve"><value>Écart : {0}</value></data>
++  <data name="Items_NoGap" xml:space="preserve"><value>Les totaux concordent.</value></data>
++  <data name="Items_UseTotal" xml:space="preserve"><value>Utiliser le total des lignes comme montant</value></data>
++  <data name="Purchase_Error_ItemNameMissing" xml:space="preserve"><value>Chaque article doit avoir un nom.</value></data>
++  <data name="Purchase_Error_ItemQuantityNotPositive" xml:space="preserve"><value>Chaque article doit avoir une quantité supérieure à 0.</value></data>
++  <data name="Purchase_Error_ItemPriceMissing" xml:space="preserve"><value>Indique le prix unitaire de chaque article.</value></data>
++  <data name="Purchase_Error_ItemPriceNegative" xml:space="preserve"><value>Le prix d'un article ne peut pas être négatif.</value></data>
++  <data name="Purchase_Error_ItemDiscountInvalid" xml:space="preserve"><value>La remise d'un article ne peut pas être négative ni dépasser son montant.</value></data>
++  <data name="Purchase_Error_ItemLoyaltyNegative" xml:space="preserve"><value>Le gain de fidélité ne peut pas être négatif.</value></data>
++  <data name="Purchase_Error_ItemTooLarge" xml:space="preserve"><value>Une quantité ou un montant d'article est démesuré.</value></data>
++  <data name="Detail_Items" xml:space="preserve"><value>Articles</value></data>
++  <data name="Detail_Items_None" xml:space="preserve"><value>Aucun détail</value></data>
++  <data name="Detail_Item_Discount" xml:space="preserve"><value>remise {0}</value></data>
++  <data name="Detail_Item_MealVoucher" xml:space="preserve"><value>titre-restaurant</value></data>
++  <data name="Detail_Item_Warranty" xml:space="preserve"><value>garantie 2 ans</value></data>
++  <data name="Detail_Item_Loyalty" xml:space="preserve"><value>fidélité +{0}</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 671d302..7b346c1 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -316,3 +316,19 @@ button.button {
+   margin: 0;
+   padding: 0;
+ }
++
++.check {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  min-height: 44px;
++}
++
++.check input {
++  width: 24px;
++  height: 24px;
++}
++
++.items li {
++  padding: 4px 0;
++}
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+index 8902c6c..570ff11 100644
+--- a/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
++++ b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+@@ -444,4 +444,208 @@ public class PurchaseServiceTests
+         (await service.GetAsync(created.Id))!.StoreName.Should().Be("Lidl");
+         (await service.ListAsync()).Should().HaveCount(1);
+     }
++
++    // ---- Articles (US-007) ----
++
++    private static RecordPurchaseCommand WithItems(decimal? amount, params ItemInput[] items) =>
++        new("Carrefour", new DateTime(2026, 12, 26, 11, 30, 0), amount, [], items);
++
++    [Fact]
++    public async Task RecordAsync_without_items_still_works()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command());
++
++        // Assert
++        result.Receipt!.Items.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task RecordAsync_saves_the_items_with_amounts_in_cents()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var items = new[]
++        {
++            new ItemInput("Lait", 6, 1.05m, null, MealVoucherEligible: true),
++            new ItemInput("  Aspirateur  ", 1, 89.9m, 10m, false, 0.9m, true),
++        };
++
++        // Act
++        var result = await service.RecordAsync(WithItems(86.2m, items));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        var saved = (await repository.ListAsync()).Single();
++        saved.Items.Should().Equal(
++            new ReceiptItem("Lait", 6, 105, 0, true, null, false),
++            new ReceiptItem("Aspirateur", 1, 8990, 1000, false, 90, true));
++    }
++
++    [Fact]
++    public async Task RecordAsync_ignores_blank_item_rows()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var items = new[] { new ItemInput(null, 1, null), new ItemInput("Pain", 1, 1.3m) };
++
++        // Act
++        var result = await service.RecordAsync(WithItems(1.3m, items));
++
++        // Assert
++        result.Receipt!.Items.Should().ContainSingle().Which.Name.Should().Be("Pain");
++    }
++
++    [Fact]
++    public async Task RecordAsync_accepts_items_that_do_not_add_up_to_the_total()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(WithItems(50m, new ItemInput("Pain", 1, 1.3m)));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_a_non_blank_item_row_without_name_and_saves_nothing()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(WithItems(5m, new ItemInput(null, 1, 2m)));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.ItemNameMissing);
++        (await repository.ListAsync()).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_an_item_row_without_price()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(WithItems(5m, new ItemInput("Pain", 1, null)));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.ItemPriceMissing);
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_an_item_row_with_only_a_box_ticked()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(WithItems(5m, new ItemInput(null, 1, null, TwoYearWarranty: true)));
++
++        // Assert
++        result.Errors.Should().Contain(ReceiptError.ItemNameMissing);
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_an_item_row_without_quantity()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(WithItems(5m, new ItemInput("Pain", null, 1m)));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
++    }
++
++    [Fact]
++    public async Task UpdateAsync_replaces_edits_and_removes_item_rows()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var created = (await service.RecordAsync(WithItems(10m, new ItemInput("A", 1, 4m), new ItemInput("B", 1, 6m)))).Receipt!;
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, WithItems(10m, new ItemInput("A", 2, 5m)));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        (await repository.GetAsync(created.Id))!.Items.Should().Equal(new ReceiptItem("A", 2, 500));
++    }
++
++    [Fact]
++    public async Task UpdateAsync_refuses_an_invalid_item_and_keeps_the_stored_items()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var created = (await service.RecordAsync(WithItems(10m, new ItemInput("A", 1, 10m)))).Receipt!;
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, WithItems(10m, new ItemInput("A", 0, 10m)));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
++        (await repository.GetAsync(created.Id))!.Items.Should().Equal(new ReceiptItem("A", 1, 1000));
++    }
++
++    [Fact]
++    public void ItemInput_LineTotalCents_is_null_while_quantity_or_price_is_missing()
++    {
++        // Arrange
++        var noPrice = new ItemInput("A", 2, null);
++        var noQuantity = new ItemInput("A", null, 3m);
++
++        // Act
++        var totals = (noPrice.LineTotalCents, noQuantity.LineTotalCents);
++
++        // Assert
++        totals.Should().Be(((long?)null, (long?)null));
++    }
++
++    [Fact]
++    public void ItemInput_LineTotalCents_applies_quantity_price_and_discount()
++    {
++        // Arrange
++        var input = new ItemInput("A", 3, 2.50m, 1m);
++
++        // Act
++        var total = input.LineTotalCents;
++
++        // Assert
++        total.Should().Be(650);
++    }
++
++    [Fact]
++    public void ItemInput_LineTotalCents_does_not_overflow_on_absurd_input()
++    {
++        // Arrange
++        var input = new ItemInput("A", decimal.MaxValue, decimal.MaxValue);
++
++        // Act
++        var total = input.LineTotalCents;
++
++        // Assert
++        total.Should().BeNull();
++    }
++
++    [Fact]
++    public void ItemInput_IsBlank_only_when_nothing_was_typed_or_ticked()
++    {
++        // Arrange
++        var blank = new ItemInput("  ", 1, null);
++        var typed = new ItemInput(null, 1, 0m);
++
++        // Act
++        var flags = (blank.IsBlank, typed.IsBlank);
++
++        // Assert
++        flags.Should().Be((true, false));
++    }
+ }
+diff --git a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+index 93b9d85..686587e 100644
+--- a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
++++ b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+@@ -399,4 +399,60 @@ public class DocumentRepositoryTests
+         store.Documents(Collection).Should().HaveCount(1);
+         store.Documents(Collection)[sample.Id.ToString()].Should().Be(before);
+     }
++
++    [Fact]
++    public async Task A_receipt_with_items_survives_a_round_trip()
++    {
++        // Arrange
++        var store = new FakeDocumentStore();
++        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
++        var receipt = new Receipt
++        {
++            StoreName = "Boulanger",
++            PurchasedAt = _start,
++            TotalCents = 8990,
++            Items = [new ReceiptItem("Aspirateur", 1, 9990, 1000, false, 90, true), new ReceiptItem("Pain", 0.5m, 260, MealVoucherEligible: true)],
++        };
++        await repository.AddAsync(receipt);
++
++        // Act
++        var loaded = await repository.GetAsync(receipt.Id);
++
++        // Assert
++        loaded!.Items.Should().Equal(receipt.Items);
++    }
++
++    [Fact]
++    public async Task A_receipt_stored_before_items_existed_loads_with_no_items()
++    {
++        // Arrange
++        var store = new FakeDocumentStore();
++        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
++        var id = Guid.CreateVersion7();
++        const string legacy = "{\"id\":\"{ID}\",\"createdAt\":\"2026-12-01T10:00:00+00:00\",\"updatedAt\":\"2026-12-01T10:00:00+00:00\",\"deletedAt\":null,"
++            + "\"storeName\":\"Lidl\",\"purchasedAt\":\"2026-12-01T09:00:00+00:00\",\"totalCents\":1500,\"source\":\"manual\",\"payments\":[]}";
++        await store.PutAsync("receipts", legacy.Replace("{ID}", id.ToString()));
++
++        // Act
++        var loaded = await repository.GetAsync(id);
++
++        // Assert
++        loaded!.Items.Should().BeEmpty();
++        loaded.StoreName.Should().Be("Lidl");
++    }
++
++    [Fact]
++    public async Task The_computed_line_total_is_not_stored()
++    {
++        // Arrange
++        var store = new FakeDocumentStore();
++        var repository = new DocumentRepository<Receipt>(store, "receipts", new ControlledTimeProvider(_start));
++        var receipt = new Receipt { StoreName = "Lidl", PurchasedAt = _start, TotalCents = 500, Items = [new ReceiptItem("Pain", 2, 250)] };
++
++        // Act
++        await repository.AddAsync(receipt);
++
++        // Assert
++        store.Documents("receipts")[receipt.Id.ToString()].Should().NotContain("lineTotalCents");
++    }
+ }
+diff --git a/tests/Wasl.Domain.Tests/MoneyTests.cs b/tests/Wasl.Domain.Tests/MoneyTests.cs
+index 1e18984..777b49b 100644
+--- a/tests/Wasl.Domain.Tests/MoneyTests.cs
++++ b/tests/Wasl.Domain.Tests/MoneyTests.cs
+@@ -76,4 +76,22 @@ public class MoneyTests
+             CultureInfo.CurrentCulture = previous;
+         }
+     }
++
++    [Theory]
++    [InlineData("1", "1")]
++    [InlineData("2.50", "2,5")]
++    [InlineData("0.734", "0,734")]
++    [InlineData("0.7344", "0,734")]
++    [InlineData("12", "12")]
++    public void FormatQuantity_drops_useless_zeros_and_uses_a_comma(string quantity, string expected)
++    {
++        // Arrange
++        var value = decimal.Parse(quantity, CultureInfo.InvariantCulture);
++
++        // Act
++        var text = Money.FormatQuantity(value);
++
++        // Assert
++        text.Should().Be(expected);
++    }
+ }
+diff --git a/tests/Wasl.Domain.Tests/ReceiptItemTests.cs b/tests/Wasl.Domain.Tests/ReceiptItemTests.cs
+new file mode 100644
+index 0000000..08d6b34
+--- /dev/null
++++ b/tests/Wasl.Domain.Tests/ReceiptItemTests.cs
+@@ -0,0 +1,58 @@
++using AwesomeAssertions;
++
++namespace Wasl.Domain.Tests;
++
++public class ReceiptItemTests
++{
++    [Fact]
++    public void LineTotalCents_multiplies_quantity_by_unit_price()
++    {
++        // Arrange
++        var item = new ReceiptItem("Lait", 3, 125);
++
++        // Act
++        var total = item.LineTotalCents;
++
++        // Assert
++        total.Should().Be(375);
++    }
++
++    [Fact]
++    public void LineTotalCents_rounds_a_weighed_quantity_to_the_nearest_cent()
++    {
++        // Arrange
++        var item = new ReceiptItem("Comté", 0.734m, 2390); // 17,5426 €
++
++        // Act
++        var total = item.LineTotalCents;
++
++        // Assert
++        total.Should().Be(1754);
++    }
++
++    [Fact]
++    public void LineTotalCents_deducts_the_discount()
++    {
++        // Arrange
++        var item = new ReceiptItem("Café", 2, 500, DiscountCents: 150);
++
++        // Act
++        var total = item.LineTotalCents;
++
++        // Assert
++        total.Should().Be(850);
++    }
++
++    [Fact]
++    public void Optional_fields_default_to_not_specified()
++    {
++        // Arrange
++        var item = new ReceiptItem("Pain", 1, 130);
++
++        // Act
++        var flags = (item.DiscountCents, item.MealVoucherEligible, item.LoyaltyGainCents, item.TwoYearWarranty);
++
++        // Assert
++        flags.Should().Be((0L, false, (long?)null, false));
++    }
++}
+diff --git a/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+index 6420d82..c4f904b 100644
+--- a/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
++++ b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+@@ -160,4 +160,161 @@ public class ReceiptRulesTests
+         // Assert
+         errors.Should().Equal(ReceiptError.StoreNameMissing, ReceiptError.DateInFuture, ReceiptError.TotalNotPositive);
+     }
++
++    private static Receipt WithItem(ReceiptItem item)
++    {
++        var receipt = ValidReceipt();
++        receipt.Items = [item];
++        return receipt;
++    }
++
++    [Fact]
++    public void Validate_accepts_a_receipt_without_items()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Items = [];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Validate_accepts_items_whose_total_differs_from_the_receipt_total()
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", 1, 100));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty("l'écart est affiché, pas refusé");
++    }
++
++    [Fact]
++    public void Validate_accepts_a_free_item_and_a_full_discount()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Items = [new ReceiptItem("Offert", 1, 0), new ReceiptItem("Gratuit", 1, 300, DiscountCents: 300)];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Validate_rejects_an_item_without_name()
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem(" ", 1, 100));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemNameMissing);
++    }
++
++    [Theory]
++    [InlineData("0")]
++    [InlineData("-1")]
++    public void Validate_rejects_a_quantity_that_is_not_positive(string quantity)
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", decimal.Parse(quantity, System.Globalization.CultureInfo.InvariantCulture), 100));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
++    }
++
++    [Fact]
++    public void Validate_rejects_a_negative_unit_price()
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", 1, -100));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemPriceNegative);
++    }
++
++    [Theory]
++    [InlineData(-1)]
++    [InlineData(101)]
++    public void Validate_rejects_a_discount_that_is_negative_or_exceeds_the_line_amount(long discount)
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", 1, 100, DiscountCents: discount));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemDiscountInvalid);
++    }
++
++    [Fact]
++    public void Validate_rejects_a_negative_loyalty_gain()
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", 1, 100, LoyaltyGainCents: -5));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemLoyaltyNegative);
++    }
++
++    [Fact]
++    public void Validate_rejects_an_absurd_quantity_without_overflowing()
++    {
++        // Arrange
++        var receipt = WithItem(new ReceiptItem("Lait", decimal.MaxValue, long.MaxValue));
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemTooLarge);
++    }
++
++    [Fact]
++    public void Validate_reports_each_item_problem_once_even_when_several_items_share_it()
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Items = [new ReceiptItem("", 1, 100), new ReceiptItem(" ", 1, 100)];
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Equal(ReceiptError.ItemNameMissing);
++    }
++
++    [Fact]
++    public void ItemsTotalCents_adds_the_lines_net_of_discounts()
++    {
++        // Arrange
++        ReceiptItem[] items = [new("A", 2, 100), new("B", 1, 500, DiscountCents: 100)];
++
++        // Act
++        var total = ReceiptRules.ItemsTotalCents(items);
++
++        // Assert
++        total.Should().Be(600);
++    }
+ }
+-- 
+2.43.0
+

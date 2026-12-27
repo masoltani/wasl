@@ -5,12 +5,56 @@ namespace Wasl.Application;
 /// <summary>Part du paiement saisie dans le formulaire. Un montant vide est complété ou ignoré (voir <see cref="PurchaseService"/>).</summary>
 public sealed record PaymentInput(PaymentMethod Method, decimal? Amount);
 
+/// <summary>Ligne d'achat saisie dans le formulaire. Les montants sont en euros ; un champ vide vaut null.</summary>
+public sealed record ItemInput(
+    string? Name,
+    decimal? Quantity,
+    decimal? UnitPrice,
+    decimal? Discount = null,
+    bool MealVoucherEligible = false,
+    decimal? LoyaltyGain = null,
+    bool TwoYearWarranty = false)
+{
+    /// <summary>Ligne laissée vide : ni nom, ni prix, ni remise, ni gain, ni case cochée. Elle est ignorée à l'enregistrement.</summary>
+    public bool IsBlank =>
+        string.IsNullOrWhiteSpace(Name) && UnitPrice is null && Discount is null && LoyaltyGain is null
+        && !MealVoucherEligible && !TwoYearWarranty;
+
+    /// <summary>
+    /// Montant de la ligne en centimes pour l'affichage en direct ; null tant que la quantité ou le prix manque,
+    /// ou si une valeur est démesurée (le formulaire la refusera à l'enregistrement).
+    /// </summary>
+    public long? LineTotalCents
+    {
+        get
+        {
+            if (Quantity is not { } quantity || UnitPrice is not { } price)
+            {
+                return null;
+            }
+
+            if (Math.Abs(quantity) > ReceiptRules.MaxQuantity || Math.Abs(price) > Money.MaxTotalCents / 100m)
+            {
+                return null;
+            }
+
+            return new ReceiptItem(string.Empty, quantity, Money.ToCents(price), Money.ToCents(Discount ?? 0)).LineTotalCents;
+        }
+    }
+}
+
 /// <summary>Saisie d'un achat, telle que le formulaire la fournit.</summary>
 /// <param name="StoreName">Enseigne, texte libre.</param>
 /// <param name="LocalDateTime">Date et heure choisies, à l'heure locale de l'appareil.</param>
 /// <param name="Amount">Total TTC en euros ; null si le champ est vide.</param>
 /// <param name="Payments">Moyens de paiement, éventuellement aucun.</param>
-public sealed record RecordPurchaseCommand(string? StoreName, DateTime LocalDateTime, decimal? Amount, IReadOnlyList<PaymentInput> Payments);
+/// <param name="Items">Lignes de l'achat, éventuellement aucune (null vaut aucune).</param>
+public sealed record RecordPurchaseCommand(
+    string? StoreName,
+    DateTime LocalDateTime,
+    decimal? Amount,
+    IReadOnlyList<PaymentInput> Payments,
+    IReadOnlyList<ItemInput>? Items = null);
 
 /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
 public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
@@ -27,8 +71,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
     /// </summary>
     public async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command, CancellationToken cancellationToken = default)
     {
-        var candidate = Build(command);
-        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
+        var (candidate, errors) = BuildAndValidate(command);
         if (errors.Count > 0)
         {
             return new RecordPurchaseResult(null, errors);
@@ -48,8 +91,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
         var existing = await receipts.GetAsync(id, cancellationToken)
             ?? throw new KeyNotFoundException($"Aucun achat actif ne porte l'identifiant {id}.");
 
-        var candidate = Build(command);
-        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
+        var (candidate, errors) = BuildAndValidate(command);
         if (errors.Count > 0)
         {
             return new RecordPurchaseResult(null, errors);
@@ -59,6 +101,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
         existing.PurchasedAt = candidate.PurchasedAt;
         existing.TotalCents = candidate.TotalCents;
         existing.Payments = candidate.Payments;
+        existing.Items = candidate.Items;
         await receipts.UpdateAsync(existing, cancellationToken);
         return new RecordPurchaseResult(existing, errors);
     }
@@ -95,6 +138,21 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             .ToList();
     }
 
+    private (Receipt Receipt, IReadOnlyList<ReceiptError> Errors) BuildAndValidate(RecordPurchaseCommand command)
+    {
+        var candidate = Build(command);
+        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow()).ToList();
+
+        // Un prix laissé vide sur une ligne non vide : le domaine ne peut pas le voir (il vaut 0 dans la ligne).
+        if (command.Items is { } inputs && inputs.Any(input => !input.IsBlank && input.UnitPrice is null)
+            && !errors.Contains(ReceiptError.ItemPriceMissing))
+        {
+            errors.Add(ReceiptError.ItemPriceMissing);
+        }
+
+        return (candidate, errors);
+    }
+
     private Receipt Build(RecordPurchaseCommand command)
     {
         var totalCents = command.Amount is { } amount ? Money.ToCents(amount) : 0;
@@ -106,6 +164,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             TotalCents = totalCents,
             Source = ReceiptSource.Manual,
             Payments = BuildPayments(command.Payments, totalCents),
+            Items = BuildItems(command.Items),
         };
     }
 
@@ -137,6 +196,19 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
         var offset = timeProvider.LocalTimeZone.GetUtcOffset(unspecified);
         return new DateTimeOffset(unspecified, offset).ToUniversalTime();
     }
+
+    private static List<ReceiptItem> BuildItems(IReadOnlyList<ItemInput>? inputs) =>
+        (inputs ?? [])
+            .Where(input => !input.IsBlank)
+            .Select(input => new ReceiptItem(
+                NormalizeName(input.Name),
+                input.Quantity ?? 0,
+                input.UnitPrice is { } price ? Money.ToCents(price) : 0,
+                Money.ToCents(input.Discount ?? 0),
+                input.MealVoucherEligible,
+                input.LoyaltyGain is { } gain ? (long?)Money.ToCents(gain) : null,
+                input.TwoYearWarranty))
+            .ToList();
 
     private static List<Payment> BuildPayments(IReadOnlyList<PaymentInput> inputs, long totalCents)
     {

@@ -153,4 +153,34 @@
   <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
   <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
   <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
+
+  <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
+  <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
+  <data name="Item_Name" xml:space="preserve"><value>Article</value></data>
+  <data name="Item_Quantity" xml:space="preserve"><value>Quantité</value></data>
+  <data name="Item_UnitPrice" xml:space="preserve"><value>Prix unitaire (€)</value></data>
+  <data name="Item_Discount" xml:space="preserve"><value>Remise (€)</value></data>
+  <data name="Item_Loyalty" xml:space="preserve"><value>Gain de fidélité (€)</value></data>
+  <data name="Item_MealVoucher" xml:space="preserve"><value>Éligible titre-restaurant</value></data>
+  <data name="Item_Warranty" xml:space="preserve"><value>Garantie 2 ans</value></data>
+  <data name="Item_LineTotal" xml:space="preserve"><value>Montant de la ligne : {0}</value></data>
+  <data name="Item_Add" xml:space="preserve"><value>Ajouter un article</value></data>
+  <data name="Item_Remove" xml:space="preserve"><value>Retirer cet article</value></data>
+  <data name="Items_Summary" xml:space="preserve"><value>Total des lignes : {0} · Total de l'achat : {1}</value></data>
+  <data name="Items_Gap" xml:space="preserve"><value>Écart : {0}</value></data>
+  <data name="Items_NoGap" xml:space="preserve"><value>Les totaux concordent.</value></data>
+  <data name="Items_UseTotal" xml:space="preserve"><value>Utiliser le total des lignes comme montant</value></data>
+  <data name="Purchase_Error_ItemNameMissing" xml:space="preserve"><value>Chaque article doit avoir un nom.</value></data>
+  <data name="Purchase_Error_ItemQuantityNotPositive" xml:space="preserve"><value>Chaque article doit avoir une quantité supérieure à 0.</value></data>
+  <data name="Purchase_Error_ItemPriceMissing" xml:space="preserve"><value>Indique le prix unitaire de chaque article.</value></data>
+  <data name="Purchase_Error_ItemPriceNegative" xml:space="preserve"><value>Le prix d'un article ne peut pas être négatif.</value></data>
+  <data name="Purchase_Error_ItemDiscountInvalid" xml:space="preserve"><value>La remise d'un article ne peut pas être négative ni dépasser son montant.</value></data>
+  <data name="Purchase_Error_ItemLoyaltyNegative" xml:space="preserve"><value>Le gain de fidélité ne peut pas être négatif.</value></data>
+  <data name="Purchase_Error_ItemTooLarge" xml:space="preserve"><value>Une quantité ou un montant d'article est démesuré.</value></data>
+  <data name="Detail_Items" xml:space="preserve"><value>Articles</value></data>
+  <data name="Detail_Items_None" xml:space="preserve"><value>Aucun détail</value></data>
+  <data name="Detail_Item_Discount" xml:space="preserve"><value>remise {0}</value></data>
+  <data name="Detail_Item_MealVoucher" xml:space="preserve"><value>titre-restaurant</value></data>
+  <data name="Detail_Item_Warranty" xml:space="preserve"><value>garantie 2 ans</value></data>
+  <data name="Detail_Item_Loyalty" xml:space="preserve"><value>fidélité +{0}</value></data>
 </root>
