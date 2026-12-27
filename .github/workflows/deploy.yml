@@ -1,0 +1,88 @@
+name: Deploy
+
+# Publie la PWA sur GitHub Pages à chaque push sur main (ou à la main depuis l'onglet Actions).
+# Réglage requis, une fois : Settings > Pages > Source = « GitHub Actions ». Voir docs/deploiement.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Un seul déploiement à la fois ; on laisse finir celui en cours.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Check dependency licenses
+        run: |
+          dotnet tool restore
+          bash tools/check-licenses.sh
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Test
+        run: dotnet test --no-build -c Release
+
+      # L'adresse de l'application dépend de l'hébergement :
+      #   https://<compte>.github.io/<depot>/  -> base « /<depot>/ »   (cas par défaut)
+      #   domaine personnalisé ou <compte>.github.io -> base « / »    (définir la variable de dépôt PAGES_BASE_PATH à « / »)
+      # Cela doit être fait AVANT la publication : le service worker contrôle l'empreinte de index.html.
+      - name: Set the base path
+        env:
+          BASE_PATH: ${{ vars.PAGES_BASE_PATH }}
+        run: |
+          set -e
+          if [ -z "$BASE_PATH" ]; then BASE_PATH="/${GITHUB_REPOSITORY#*/}/"; fi
+          case "$BASE_PATH" in /*/|/) ;; *) echo "PAGES_BASE_PATH doit commencer et finir par « / » (reçu : $BASE_PATH)"; exit 1;; esac
+          echo "Base de l'application : $BASE_PATH"
+          sed -i "s|<base href=\"/\" />|<base href=\"$BASE_PATH\" />|" src/Wasl.Web/wwwroot/index.html
+          sed -i "s|^const base = \"/\";|const base = \"$BASE_PATH\";|" src/Wasl.Web/wwwroot/service-worker.published.js
+          grep -q "<base href=\"$BASE_PATH\" />" src/Wasl.Web/wwwroot/index.html
+          grep -q "^const base = \"$BASE_PATH\";" src/Wasl.Web/wwwroot/service-worker.published.js
+
+      - name: Publish the PWA
+        run: dotnet publish src/Wasl.Web/Wasl.Web.csproj -c Release -o artifacts/web
+
+      - name: Prepare for GitHub Pages
+        run: |
+          set -e
+          cd artifacts/web/wwwroot
+          test -f index.html
+          test -f service-worker-assets.js
+          # Sans ce fichier, GitHub Pages (Jekyll) ignore les dossiers commençant par « _ », dont _framework et _content.
+          touch .nojekyll
+          # Un lien direct vers /<depot>/achats n'existe pas comme fichier : Pages sert alors 404.html, qui charge l'application.
+          cp index.html 404.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/web/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

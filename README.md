@@ -14,6 +14,7 @@ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en ext
 | [`docs/specifications-fonctionnelles.md`](docs/specifications-fonctionnelles.md) | Ce que fait l'application : modules, règles de gestion, écrans, portées des données |
 | [`docs/specifications-techniques.md`](docs/specifications-techniques.md) | Comment elle est construite : architecture, pile, modèle de données, extraction IA, sécurité |
 | [`docs/adr/`](docs/adr/) | Décisions d'architecture |
+| [`docs/deploiement.md`](docs/deploiement.md) | Déployer la PWA sur GitHub Pages, pas à pas |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Conventions de code et de test |
 | [`CHANGELOG.md`](CHANGELOG.md) | Journal des changements |
 

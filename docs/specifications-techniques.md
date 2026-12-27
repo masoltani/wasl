@@ -329,7 +329,7 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
   - en développement : vide, pour ne jamais servir de fichiers périmés ;
   - publié : met l'application en cache après la première visite, sert `index.html` pour toute navigation interne, ne met en cache que les requêtes de même origine (les appels à l'IA et à Supabase passent toujours par le réseau).
 - **Mise à jour à la demande** : la nouvelle version attend que l'utilisateur accepte (`SKIP_WAITING`), pour ne pas s'activer pendant une saisie (US-010).
-- **Sous-dossier** : adapter `<base href>` dans `index.html` **et** la constante `base` de `service-worker.published.js`.
+- **Sous-dossier** : adapter `<base href>` dans `index.html` **et** la constante `base` de `service-worker.published.js`. Le workflow `deploy.yml` le fait avant la publication (jamais après : le service worker vérifie l'empreinte de `index.html`) ; procédure complète dans `docs/deploiement.md`.
 - **iOS** : le stockage d'un site non installé peut être purgé après une période d'inactivité (à vérifier sur la version ciblée). Installer l'application sur l'écran d'accueil, demander le stockage persistant et proposer l'export régulier (US-009). Les notifications exigent l'application installée.
 
 ---
