@@ -1,0 +1,211 @@
+From 6e8003d160d37fdcb424edb1861ec00f64a63394 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 14:50:42 +0000
+Subject: [PATCH] =?UTF-8?q?DEPLOY001=20:=20d=C3=A9ploiement=20sur=20GitHub?=
+ =?UTF-8?q?=20Pages?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Workflow deploy.yml (tests, base de l'application, .nojekyll, 404.html,
+publication) et guide pas à pas docs/deploiement.md.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ .github/workflows/deploy.yml             | 88 ++++++++++++++++++++++++
+ README.md                                |  1 +
+ docs/deploiement.md                      | 36 ++++++++++
+ docs/specifications-techniques.md        |  2 +-
+ tests/Wasl.Web.Tests/PwaManifestTests.cs | 14 ++++
+ 5 files changed, 140 insertions(+), 1 deletion(-)
+ create mode 100644 .github/workflows/deploy.yml
+ create mode 100644 docs/deploiement.md
+
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+new file mode 100644
+index 0000000..c6991a7
+--- /dev/null
++++ b/.github/workflows/deploy.yml
+@@ -0,0 +1,88 @@
++name: Deploy
++
++# Publie la PWA sur GitHub Pages à chaque push sur main (ou à la main depuis l'onglet Actions).
++# Réglage requis, une fois : Settings > Pages > Source = « GitHub Actions ». Voir docs/deploiement.md.
++
++on:
++  push:
++    branches: [main]
++  workflow_dispatch:
++
++permissions:
++  contents: read
++  pages: write
++  id-token: write
++
++# Un seul déploiement à la fois ; on laisse finir celui en cours.
++concurrency:
++  group: pages
++  cancel-in-progress: false
++
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++
++      - uses: actions/setup-dotnet@v4
++        with:
++          global-json-file: global.json
++
++      - name: Restore
++        run: dotnet restore
++
++      - name: Check dependency licenses
++        run: |
++          dotnet tool restore
++          bash tools/check-licenses.sh
++
++      - name: Build
++        run: dotnet build --no-restore -c Release
++
++      - name: Test
++        run: dotnet test --no-build -c Release
++
++      # L'adresse de l'application dépend de l'hébergement :
++      #   https://<compte>.github.io/<depot>/  -> base « /<depot>/ »   (cas par défaut)
++      #   domaine personnalisé ou <compte>.github.io -> base « / »    (définir la variable de dépôt PAGES_BASE_PATH à « / »)
++      # Cela doit être fait AVANT la publication : le service worker contrôle l'empreinte de index.html.
++      - name: Set the base path
++        env:
++          BASE_PATH: ${{ vars.PAGES_BASE_PATH }}
++        run: |
++          set -e
++          if [ -z "$BASE_PATH" ]; then BASE_PATH="/${GITHUB_REPOSITORY#*/}/"; fi
++          case "$BASE_PATH" in /*/|/) ;; *) echo "PAGES_BASE_PATH doit commencer et finir par « / » (reçu : $BASE_PATH)"; exit 1;; esac
++          echo "Base de l'application : $BASE_PATH"
++          sed -i "s|<base href=\"/\" />|<base href=\"$BASE_PATH\" />|" src/Wasl.Web/wwwroot/index.html
++          sed -i "s|^const base = \"/\";|const base = \"$BASE_PATH\";|" src/Wasl.Web/wwwroot/service-worker.published.js
++          grep -q "<base href=\"$BASE_PATH\" />" src/Wasl.Web/wwwroot/index.html
++          grep -q "^const base = \"$BASE_PATH\";" src/Wasl.Web/wwwroot/service-worker.published.js
++
++      - name: Publish the PWA
++        run: dotnet publish src/Wasl.Web/Wasl.Web.csproj -c Release -o artifacts/web
++
++      - name: Prepare for GitHub Pages
++        run: |
++          set -e
++          cd artifacts/web/wwwroot
++          test -f index.html
++          test -f service-worker-assets.js
++          # Sans ce fichier, GitHub Pages (Jekyll) ignore les dossiers commençant par « _ », dont _framework et _content.
++          touch .nojekyll
++          # Un lien direct vers /<depot>/achats n'existe pas comme fichier : Pages sert alors 404.html, qui charge l'application.
++          cp index.html 404.html
++
++      - uses: actions/upload-pages-artifact@v3
++        with:
++          path: artifacts/web/wwwroot
++
++  deploy:
++    needs: build
++    runs-on: ubuntu-latest
++    environment:
++      name: github-pages
++      url: ${{ steps.deployment.outputs.page_url }}
++    steps:
++      - id: deployment
++        uses: actions/deploy-pages@v4
+diff --git a/README.md b/README.md
+index b0baf24..f4f9ec9 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,7 @@ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en ext
+ | [`docs/specifications-fonctionnelles.md`](docs/specifications-fonctionnelles.md) | Ce que fait l'application : modules, règles de gestion, écrans, portées des données |
+ | [`docs/specifications-techniques.md`](docs/specifications-techniques.md) | Comment elle est construite : architecture, pile, modèle de données, extraction IA, sécurité |
+ | [`docs/adr/`](docs/adr/) | Décisions d'architecture |
++| [`docs/deploiement.md`](docs/deploiement.md) | Déployer la PWA sur GitHub Pages, pas à pas |
+ | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Conventions de code et de test |
+ | [`CHANGELOG.md`](CHANGELOG.md) | Journal des changements |
+ 
+diff --git a/docs/deploiement.md b/docs/deploiement.md
+new file mode 100644
+index 0000000..29bfc49
+--- /dev/null
++++ b/docs/deploiement.md
+@@ -0,0 +1,36 @@
++# Déployer Wasl sur GitHub Pages
++
++Wasl est un site statique (Blazor WebAssembly) : GitHub Pages suffit, sans serveur. Le déploiement est fait par `.github/workflows/deploy.yml` à chaque push sur `main`.
++
++## Ce qu'il faut savoir avant
++
++- **Dépôt public ou offre payante.** GitHub Pages est gratuit pour un dépôt **public**. Un dépôt privé exige une offre payante (Pro, Team...). Un dépôt public rend le code visible : le `LICENSE` actuel (« Tous droits réservés ») reste valable, mais personne n'a le droit de réutiliser le code.
++- **Adresse.** Par défaut : `https://<compte>.github.io/<depot>/`. L'application est alors dans un sous-dossier ; le workflow règle tout seul la base (`<base href>` et la constante `base` du service worker). Avec un domaine personnalisé, voir l'étape 6.
++- **HTTPS** est fourni par GitHub : il est indispensable à l'installation de la PWA et au service worker.
++
++## Étapes
++
++1. **Repartir d'un état propre.** Si une ancienne tentative existe : dans `Settings > Pages`, mettre la source sur « None » ou la changer à l'étape 3 ; supprimer une éventuelle branche `gh-pages` (`Code > branches`), un ancien fichier `.github/workflows` de déploiement autre que `ci.yml` et `deploy.yml`, et un ancien `CNAME` si vous n'utilisez pas de domaine.
++2. **Mettre le code à jour.** Appliquer les patchs dans l'ordre (`git am`), puis `git push origin main`. Les fichiers `ci.yml` et `deploy.yml` doivent être dans `.github/workflows/` sur la branche `main`.
++3. **Activer Pages avec GitHub Actions.** `Settings > Pages > Build and deployment > Source` : choisir **GitHub Actions** (et non « Deploy from a branch »).
++4. **Autoriser les workflows.** `Settings > Actions > General > Workflow permissions` : « Read repository contents » suffit ; le fichier demande lui-même les droits `pages` et `id-token`. Vérifier aussi que les Actions ne sont pas désactivées pour le dépôt.
++5. **Lancer le déploiement.** Onglet `Actions` > workflow **Deploy** > `Run workflow` (ou pousser un commit). Les étapes sont : licences, build, tests, réglage de la base, publication, envoi. Le job `deploy` affiche l'adresse du site ; elle est aussi dans `Settings > Pages`. Au premier déploiement GitHub peut demander d'approuver l'environnement `github-pages` : l'approuver.
++6. **(Optionnel) Domaine personnalisé ou `<compte>.github.io`.** Si l'application est à la racine du domaine : créer la variable de dépôt `PAGES_BASE_PATH` = `/` (`Settings > Secrets and variables > Actions > Variables`). Puis `Settings > Pages > Custom domain`, enregistrement DNS chez le fournisseur du domaine, et cocher « Enforce HTTPS » quand c'est proposé.
++7. **Vérifier.** Ouvrir l'adresse : l'accueil s'affiche, `/achats` rechargé directement fonctionne, l'option « Installer » apparaît dans le navigateur, et après une première visite l'application s'ouvre hors ligne (mode avion). Pour une nouvelle version, publier puis rouvrir l'application : la bannière « nouvelle version prête » doit apparaître.
++
++## En cas de problème
++
++| Symptôme | Cause probable | Correction |
++|---|---|---|
++| Page blanche, erreurs 404 sur `_framework/...` | Base incorrecte, ou fichier `.nojekyll` absent | Vérifier la ligne « Base de l'application » dans le journal du job `build` ; elle doit valoir `/<depot>/` (ou `/` avec un domaine) |
++| `/achats` donne une page 404 de GitHub | `404.html` absente | Elle est créée par le workflow ; vérifier l'étape « Prepare for GitHub Pages » |
++| Le workflow ne se lance pas | Fichier hors de `.github/workflows/` ou branche autre que `main` | Corriger le chemin ; lancer à la main avec `Run workflow` |
++| « Pages is not enabled » ou erreur 404 sur `deploy-pages` | Source non réglée sur « GitHub Actions » | Étape 3 |
++| Dépôt privé : l'option Pages est grisée | Offre gratuite | Passer le dépôt en public ou changer d'offre |
++| L'ancienne version reste affichée | Service worker : la nouvelle version attend votre accord | Cliquer « Recharger » dans la bannière, ou fermer tous les onglets de l'application |
++| Le contrôle des licences échoue | Voir `tools/check-licenses.sh` et l'ADR 0006 | Ne pas contourner : lire le nom du paquet en cause |
++
++## Notes
++
++- Le workflow de déploiement relance les tests et le contrôle des licences : un échec empêche la publication.
++- Les données des utilisateurs restent dans leur navigateur (IndexedDB) : un déploiement ne les touche pas. Une nouvelle adresse (autre domaine ou autre dossier) est une **autre origine**, donc un autre stockage vide : exporter la sauvegarde (US-009) avant de changer d'adresse, puis l'importer.
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index a26bc68..02233d9 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -329,7 +329,7 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
+   - en développement : vide, pour ne jamais servir de fichiers périmés ;
+   - publié : met l'application en cache après la première visite, sert `index.html` pour toute navigation interne, ne met en cache que les requêtes de même origine (les appels à l'IA et à Supabase passent toujours par le réseau).
+ - **Mise à jour à la demande** : la nouvelle version attend que l'utilisateur accepte (`SKIP_WAITING`), pour ne pas s'activer pendant une saisie (US-010).
+-- **Sous-dossier** : adapter `<base href>` dans `index.html` **et** la constante `base` de `service-worker.published.js`.
++- **Sous-dossier** : adapter `<base href>` dans `index.html` **et** la constante `base` de `service-worker.published.js`. Le workflow `deploy.yml` le fait avant la publication (jamais après : le service worker vérifie l'empreinte de `index.html`) ; procédure complète dans `docs/deploiement.md`.
+ - **iOS** : le stockage d'un site non installé peut être purgé après une période d'inactivité (à vérifier sur la version ciblée). Installer l'application sur l'écran d'accueil, demander le stockage persistant et proposer l'export régulier (US-009). Les notifications exigent l'application installée.
+ 
+ ---
+diff --git a/tests/Wasl.Web.Tests/PwaManifestTests.cs b/tests/Wasl.Web.Tests/PwaManifestTests.cs
+index f4ff204..1a8b377 100644
+--- a/tests/Wasl.Web.Tests/PwaManifestTests.cs
++++ b/tests/Wasl.Web.Tests/PwaManifestTests.cs
+@@ -124,4 +124,18 @@ public class PwaManifestTests
+         project.Should().Contain("CHANGELOG.md");
+         changelog.Should().MatchRegex(@"(?m)^## \[.+\]");
+     }
++
++    [Fact]
++    public void The_base_path_lines_edited_by_the_deploy_workflow_exist_unchanged()
++    {
++        // Arrange
++        // Le workflow de déploiement remplace ces deux lignes par la base de GitHub Pages : si elles changent, il doit changer aussi.
++        var index = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "index.html"));
++        var published = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "service-worker.published.js"));
++
++        // Act
++        // Assert
++        index.Should().Contain("<base href=\"/\" />");
++        published.Should().Contain("\nconst base = \"/\";");
++    }
+ }
+-- 
+2.43.0
+

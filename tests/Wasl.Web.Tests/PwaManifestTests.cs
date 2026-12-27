@@ -124,4 +124,18 @@ public class PwaManifestTests
         project.Should().Contain("CHANGELOG.md");
         changelog.Should().MatchRegex(@"(?m)^## \[.+\]");
     }
+
+    [Fact]
+    public void The_base_path_lines_edited_by_the_deploy_workflow_exist_unchanged()
+    {
+        // Arrange
+        // Le workflow de déploiement remplace ces deux lignes par la base de GitHub Pages : si elles changent, il doit changer aussi.
+        var index = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "index.html"));
+        var published = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "service-worker.published.js"));
+
+        // Act
+        // Assert
+        index.Should().Contain("<base href=\"/\" />");
+        published.Should().Contain("\nconst base = \"/\";");
+    }
 }
