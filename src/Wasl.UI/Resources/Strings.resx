@@ -183,4 +183,17 @@
   <data name="Detail_Item_MealVoucher" xml:space="preserve"><value>titre-restaurant</value></data>
   <data name="Detail_Item_Warranty" xml:space="preserve"><value>garantie 2 ans</value></data>
   <data name="Detail_Item_Loyalty" xml:space="preserve"><value>fidélité +{0}</value></data>
+
+  <data name="Nav_Spending" xml:space="preserve"><value>Dépenses</value></data>
+  <data name="Home_Spending" xml:space="preserve"><value>Mes dépenses du mois</value></data>
+  <data name="Spending_Title" xml:space="preserve"><value>Mes dépenses</value></data>
+  <data name="Spending_Nav" xml:space="preserve"><value>Choisir le mois</value></data>
+  <data name="Spending_Prev" xml:space="preserve"><value>Précédent</value></data>
+  <data name="Spending_Next" xml:space="preserve"><value>Suivant</value></data>
+  <data name="Spending_Total" xml:space="preserve"><value>Total du mois</value></data>
+  <data name="Spending_Count" xml:space="preserve"><value>{0} achat(s)</value></data>
+  <data name="Spending_Includes" xml:space="preserve"><value>Les achats saisis sans ticket sont inclus.</value></data>
+  <data name="Spending_ByStore" xml:space="preserve"><value>Par enseigne</value></data>
+  <data name="Spending_Empty" xml:space="preserve"><value>Aucun achat en {0}.</value></data>
+  <data name="Spending_Empty_Hint" xml:space="preserve"><value>Les achats que tu saisis, avec ou sans ticket, apparaissent ici.</value></data>
 </root>

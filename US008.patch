@@ -1,0 +1,687 @@
+From 65a5b6afaca612d6d07046c3139d0de3253ead42 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:21:53 +0000
+Subject: [PATCH] US-008 - Voir mes depenses du mois
+
+- SpendingService : total du mois et repartition par enseigne (mois civil local)
+- Page /depenses avec navigation mois precedent / suivant et etat vide
+- Entree Depenses dans la navigation, lien depuis l'accueil
+- LocalTime.ToUtc et FormatMonth
+- Tests Application, docs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |   9 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/DependencyInjection.cs   |   1 +
+ src/Wasl.Application/LocalTime.cs             |  16 ++
+ src/Wasl.Application/PurchaseService.cs       |   7 +-
+ src/Wasl.Application/SpendingService.cs       |  59 ++++++
+ src/Wasl.UI/Layout/BottomNav.razor            |   4 +
+ src/Wasl.UI/Pages/Home.razor                  |   5 +-
+ src/Wasl.UI/Pages/Spending.razor              |  97 +++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  13 ++
+ src/Wasl.UI/wwwroot/css/app.css               |  47 +++++
+ tests/Wasl.Application.Tests/FixedClock.cs    |  12 ++
+ .../Wasl.Application.Tests/LocalTimeTests.cs  |  30 +++
+ .../SpendingServiceTests.cs                   | 198 ++++++++++++++++++
+ 16 files changed, 495 insertions(+), 8 deletions(-)
+ create mode 100644 src/Wasl.Application/SpendingService.cs
+ create mode 100644 src/Wasl.UI/Pages/Spending.razor
+ create mode 100644 tests/Wasl.Application.Tests/FixedClock.cs
+ create mode 100644 tests/Wasl.Application.Tests/SpendingServiceTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b151b06..58d96e1 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,7 @@ La version courante est définie dans `Directory.Build.props`.
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
++- Dépenses du mois (US-008) : total, nombre d'achats et répartition par enseigne avec part en pourcentage, navigation mois précédent et suivant, état vide explicite, entrée « Dépenses » dans la navigation. `SpendingService`.
+ - Détail article par article (US-007) : lignes d'un achat (nom, quantité décimale, prix unitaire, remise, titre-restaurant, gain de fidélité, garantie 2 ans), total des lignes et écart, modification et suppression des lignes, affichage dans le détail. `ReceiptItem`, `ItemInput`.
+ - Historique des achats (US-006) : liste du plus récent au plus ancien avec filtres (enseigne, période, montant), détail, modification, suppression avec confirmation et annulation. `IRepository<T>.RestoreAsync`.
+ - Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
+diff --git a/README.md b/README.md
+index 353845e..6ef7079 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-007). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-008). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index a2c501f..e280b5f 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -462,3 +462,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Règles** (`ReceiptRules.Validate`) : nom non vide ; quantité > 0 et ≤ 100 000 ; prix ≥ 0 et ≤ 1 000 000 € ; remise ≥ 0 et ≤ montant de la ligne ; gain ≥ 0. Chaque problème est signalé une fois, même s'il touche plusieurs lignes. Le total des lignes **ne doit pas** égaler le total de l'achat : `ReceiptRules.ItemsTotalCents` sert à afficher l'écart.
+ - **Formulaire** : `ItemInput` (euros, champs vides = null). Une ligne entièrement vide est ignorée ; une ligne avec seulement une case cochée ou un champ rempli est contrôlée. Le prix vide est refusé par le service (`ItemPriceMissing`) parce que le domaine le lit comme 0 (un article offert est légitime).
+ - **Limite connue** : à la modification, les lignes sont reconstruites depuis le formulaire. Les données que le formulaire ne montre pas (liens vers le catalogue, à partir de l'US-022) devront être conservées par la modification à ce moment-là.
++
++---
++
++## 19. Dépenses du mois (US-008)
++
++- **Calcul** : `SpendingService.GetMonthAsync(année, mois)` (`Wasl.Application`) charge les achats actifs, garde ceux dont `PurchasedAt` tombe entre le 1er du mois à 00:00 **heure de l'appareil** (converti en UTC) et le 1er du mois suivant, puis totalise et regroupe par enseigne (casse ignorée, orthographe la plus récente affichée). Tri par montant décroissant, puis par nom.
++- **Ce qui compte** : tous les achats actifs, saisis à la main ou scannés. Les notions de budget (foyer, personnel, hors budget) et de visibilité n'existent pas encore ; elles filtreront ce calcul quand le foyer arrivera (RG-17 et RG-18).
++- **Performance** : parcours de toute la collection en mémoire, comme l'historique. Un index sur la date (migration `addIndex`) viendra si le volume le demande.
++- **Interface** : page `/depenses`. Le nom du mois vient de `LocalTime.FormatMonth` (indépendant de la culture du navigateur). Le mois suivant est désactivé sur le mois courant.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 764f377..a226d56 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -285,6 +285,8 @@ Critères d'acceptation :
+ - Les achats sans ticket sont inclus.
+ - Un mois sans achat affiche un état vide explicite, pas un écran blanc.
+ 
++Statut : **fait dans la solution fournie.** Choix : mois civil à l'heure de l'appareil ; tous les achats actifs comptent (pas encore de notion de budget : « hors budget » et « privé » viendront avec le foyer, US-040 et suivantes) ; enseignes regroupées sans tenir compte de la casse ; « Suivant » est désactivé sur le mois courant (une date future est refusée à la saisie) ; les pourcentages sont arrondis individuellement et peuvent donc totaliser 99 ou 101 %.
++
+ ### US-009 — Sauvegarder et restaurer mes données
+ 
+ En tant qu'utilisateur, je veux exporter et importer mes données afin de ne pas les perdre si le navigateur les efface ou si je change d'appareil.
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index fa4b7ea..ef2a2c3 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -11,6 +11,7 @@ public static class DependencyInjection
+     public static IServiceCollection AddWaslApplication(this IServiceCollection services)
+     {
+         services.AddSingleton<PurchaseService>();
++        services.AddSingleton<SpendingService>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Application/LocalTime.cs b/src/Wasl.Application/LocalTime.cs
+index 19d65bf..20186b6 100644
+--- a/src/Wasl.Application/LocalTime.cs
++++ b/src/Wasl.Application/LocalTime.cs
+@@ -7,6 +7,22 @@ public static class LocalTime
+ {
+     public static DateTime ToLocal(DateTimeOffset utc, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(utc, zone).DateTime;
+ 
++    /// <summary>Heure locale choisie par l'utilisateur vers UTC. Une heure inexistante ou ambiguë (changement d'heure) prend le décalage standard.</summary>
++    public static DateTimeOffset ToUtc(DateTime localDateTime, TimeZoneInfo zone)
++    {
++        var unspecified = DateTime.SpecifyKind(localDateTime, DateTimeKind.Unspecified);
++        return new DateTimeOffset(unspecified, zone.GetUtcOffset(unspecified)).ToUniversalTime();
++    }
++
++    private static readonly string[] MonthNames =
++    [
++        "janvier", "février", "mars", "avril", "mai", "juin",
++        "juillet", "août", "septembre", "octobre", "novembre", "décembre",
++    ];
++
++    /// <summary>« décembre 2026 ».</summary>
++    public static string FormatMonth(int year, int month) => $"{MonthNames[month - 1]} {year}";
++
+     /// <summary>« 26/12/2026 11:30 ».</summary>
+     public static string Format(DateTimeOffset utc, TimeZoneInfo zone) =>
+         ToLocal(utc, zone).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index c94587b..f461aa0 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -190,12 +190,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+     private static string NormalizeName(string? name) =>
+         string.Join(' ', (name ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+ 
+-    private DateTimeOffset ToUtc(DateTime localDateTime)
+-    {
+-        var unspecified = DateTime.SpecifyKind(localDateTime, DateTimeKind.Unspecified);
+-        var offset = timeProvider.LocalTimeZone.GetUtcOffset(unspecified);
+-        return new DateTimeOffset(unspecified, offset).ToUniversalTime();
+-    }
++    private DateTimeOffset ToUtc(DateTime localDateTime) => LocalTime.ToUtc(localDateTime, timeProvider.LocalTimeZone);
+ 
+     private static List<ReceiptItem> BuildItems(IReadOnlyList<ItemInput>? inputs) =>
+         (inputs ?? [])
+diff --git a/src/Wasl.Application/SpendingService.cs b/src/Wasl.Application/SpendingService.cs
+new file mode 100644
+index 0000000..ce9211f
+--- /dev/null
++++ b/src/Wasl.Application/SpendingService.cs
+@@ -0,0 +1,59 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Dépenses d'une enseigne sur un mois. <see cref="Percent"/> est la part du total du mois, arrondie à l'entier.</summary>
++public sealed record StoreSpending(string StoreName, long TotalCents, int PurchaseCount, int Percent);
++
++/// <summary>Dépenses d'un mois civil (à l'heure de l'appareil).</summary>
++public sealed record MonthSummary(int Year, int Month, long TotalCents, int PurchaseCount, IReadOnlyList<StoreSpending> Stores)
++{
++    public bool IsEmpty => PurchaseCount == 0;
++}
++
++/// <summary>Totaux de dépenses (US-008).</summary>
++public sealed class SpendingService(IRepository<Receipt> receipts, TimeProvider timeProvider)
++{
++    /// <summary>
++    /// Total et répartition par enseigne des achats d'un mois civil. Tous les achats actifs comptent, avec ou sans ticket.
++    /// Les enseignes sont regroupées sans tenir compte de la casse, de la plus dépensée à la moins dépensée.
++    /// </summary>
++    /// <exception cref="ArgumentOutOfRangeException">Mois ou année hors limites.</exception>
++    public async Task<MonthSummary> GetMonthAsync(int year, int month, CancellationToken cancellationToken = default)
++    {
++        ArgumentOutOfRangeException.ThrowIfLessThan(month, 1);
++        ArgumentOutOfRangeException.ThrowIfGreaterThan(month, 12);
++        ArgumentOutOfRangeException.ThrowIfLessThan(year, 1);
++        ArgumentOutOfRangeException.ThrowIfGreaterThan(year, 9998);
++
++        var zone = timeProvider.LocalTimeZone;
++        var first = new DateTime(year, month, 1);
++        var start = LocalTime.ToUtc(first, zone);
++        var end = LocalTime.ToUtc(first.AddMonths(1), zone);
++
++        var inMonth = (await receipts.ListAsync(cancellationToken))
++            .Where(receipt => receipt.PurchasedAt >= start && receipt.PurchasedAt < end)
++            .ToList();
++
++        var total = inMonth.Sum(receipt => receipt.TotalCents);
++
++        var stores = inMonth
++            .GroupBy(receipt => receipt.StoreName, StringComparer.OrdinalIgnoreCase)
++            .Select(group => new
++            {
++                Name = group.OrderByDescending(receipt => receipt.PurchasedAt).First().StoreName,
++                Total = group.Sum(receipt => receipt.TotalCents),
++                Count = group.Count(),
++            })
++            .OrderByDescending(store => store.Total)
++            .ThenBy(store => store.Name, StringComparer.Ordinal)
++            .Select(store => new StoreSpending(
++                store.Name,
++                store.Total,
++                store.Count,
++                total > 0 ? (int)Math.Round(100m * store.Total / total, MidpointRounding.AwayFromZero) : 0))
++            .ToList();
++
++        return new MonthSummary(year, month, total, inMonth.Count, stores);
++    }
++}
+diff --git a/src/Wasl.UI/Layout/BottomNav.razor b/src/Wasl.UI/Layout/BottomNav.razor
+index f2b72e3..d456064 100644
+--- a/src/Wasl.UI/Layout/BottomNav.razor
++++ b/src/Wasl.UI/Layout/BottomNav.razor
+@@ -9,6 +9,10 @@
+         <span class="bottom-nav__icon" aria-hidden="true">&#9776;</span>
+         <span>@L["Nav_History"]</span>
+     </NavLink>
++    <NavLink class="bottom-nav__item" href="depenses">
++        <span class="bottom-nav__icon" aria-hidden="true">&#8364;</span>
++        <span>@L["Nav_Spending"]</span>
++    </NavLink>
+     <NavLink class="bottom-nav__item" href="achats/nouveau">
+         <span class="bottom-nav__icon" aria-hidden="true">+</span>
+         <span>@L["Nav_Add"]</span>
+diff --git a/src/Wasl.UI/Pages/Home.razor b/src/Wasl.UI/Pages/Home.razor
+index 86559ee..1ee1abc 100644
+--- a/src/Wasl.UI/Pages/Home.razor
++++ b/src/Wasl.UI/Pages/Home.razor
+@@ -6,6 +6,9 @@
+ <section class="page">
+     <h1>@L["Home_Title"]</h1>
+     <p>@L["Home_Welcome"]</p>
+-    <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
++    <p>
++        <a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a>
++        <a class="button button--secondary" href="depenses">@L["Home_Spending"]</a>
++    </p>
+     <p class="muted">@L["Home_Next"]</p>
+ </section>
+diff --git a/src/Wasl.UI/Pages/Spending.razor b/src/Wasl.UI/Pages/Spending.razor
+new file mode 100644
+index 0000000..12934a7
+--- /dev/null
++++ b/src/Wasl.UI/Pages/Spending.razor
+@@ -0,0 +1,97 @@
++@page "/depenses"
++@inject IStringLocalizer<Strings> L
++@inject SpendingService Spending
++@inject TimeProvider Clock
++
++<PageTitle>@L["Spending_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Spending_Title"]</h1>
++
++    <nav class="month-nav" aria-label="@L["Spending_Nav"]">
++        <button type="button" class="button button--secondary" @onclick="PreviousAsync">&lsaquo; @L["Spending_Prev"]</button>
++        <h2 class="month-nav__label" aria-live="polite">@LocalTime.FormatMonth(_year, _month)</h2>
++        <button type="button" class="button button--secondary" @onclick="NextAsync" disabled="@IsCurrentMonth">@L["Spending_Next"] &rsaquo;</button>
++    </nav>
++
++    @if (_summary is null)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_summary.IsEmpty)
++    {
++        <p class="notice" role="status">@string.Format(L["Spending_Empty"].Value, LocalTime.FormatMonth(_year, _month))</p>
++        <p class="muted">@L["Spending_Empty_Hint"]</p>
++        <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
++    }
++    else
++    {
++        <p class="total">
++            <span class="muted">@L["Spending_Total"]</span>
++            <strong>@Money.Format(_summary.TotalCents)</strong>
++            <span class="muted">@string.Format(L["Spending_Count"].Value, _summary.PurchaseCount)</span>
++        </p>
++        <p class="muted">@L["Spending_Includes"]</p>
++
++        <h2>@L["Spending_ByStore"]</h2>
++        <ul class="list">
++            @foreach (var store in _summary.Stores)
++            {
++                <li class="list__item">
++                    <span class="list__main">@store.StoreName</span>
++                    <span class="list__amount">@Money.Format(store.TotalCents)</span>
++                    <span class="list__sub muted">@string.Format(L["Spending_Count"].Value, store.PurchaseCount) · @store.Percent %</span>
++                    <span class="bar" aria-hidden="true"><span class="bar__fill" style="width: @(store.Percent)%"></span></span>
++                </li>
++            }
++        </ul>
++    }
++</section>
++
++@code {
++    private int _year;
++    private int _month;
++    private MonthSummary? _summary;
++
++    private bool IsCurrentMonth
++    {
++        get
++        {
++            var now = Clock.GetLocalNow();
++            return _year == now.Year && _month == now.Month;
++        }
++    }
++
++    protected override Task OnInitializedAsync()
++    {
++        var now = Clock.GetLocalNow();
++        _year = now.Year;
++        _month = now.Month;
++        return LoadAsync();
++    }
++
++    private Task PreviousAsync() => MoveAsync(-1);
++
++    private Task NextAsync() => IsCurrentMonth ? Task.CompletedTask : MoveAsync(1);
++
++    private Task MoveAsync(int months)
++    {
++        var moved = new DateOnly(_year, _month, 1).AddMonths(months);
++        _year = moved.Year;
++        _month = moved.Month;
++        return LoadAsync();
++    }
++
++    private async Task LoadAsync()
++    {
++        _summary = null;
++        var (year, month) = (_year, _month);
++        var summary = await Spending.GetMonthAsync(year, month);
++
++        // Des clics rapides peuvent lancer plusieurs calculs : seul celui du mois affiché est gardé.
++        if (year == _year && month == _month)
++        {
++            _summary = summary;
++        }
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 3c18797..2c85751 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -183,4 +183,17 @@
+   <data name="Detail_Item_MealVoucher" xml:space="preserve"><value>titre-restaurant</value></data>
+   <data name="Detail_Item_Warranty" xml:space="preserve"><value>garantie 2 ans</value></data>
+   <data name="Detail_Item_Loyalty" xml:space="preserve"><value>fidélité +{0}</value></data>
++
++  <data name="Nav_Spending" xml:space="preserve"><value>Dépenses</value></data>
++  <data name="Home_Spending" xml:space="preserve"><value>Mes dépenses du mois</value></data>
++  <data name="Spending_Title" xml:space="preserve"><value>Mes dépenses</value></data>
++  <data name="Spending_Nav" xml:space="preserve"><value>Choisir le mois</value></data>
++  <data name="Spending_Prev" xml:space="preserve"><value>Précédent</value></data>
++  <data name="Spending_Next" xml:space="preserve"><value>Suivant</value></data>
++  <data name="Spending_Total" xml:space="preserve"><value>Total du mois</value></data>
++  <data name="Spending_Count" xml:space="preserve"><value>{0} achat(s)</value></data>
++  <data name="Spending_Includes" xml:space="preserve"><value>Les achats saisis sans ticket sont inclus.</value></data>
++  <data name="Spending_ByStore" xml:space="preserve"><value>Par enseigne</value></data>
++  <data name="Spending_Empty" xml:space="preserve"><value>Aucun achat en {0}.</value></data>
++  <data name="Spending_Empty_Hint" xml:space="preserve"><value>Les achats que tu saisis, avec ou sans ticket, apparaissent ici.</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 7b346c1..0bb7c78 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -332,3 +332,50 @@ button.button {
+ .items li {
+   padding: 4px 0;
+ }
++
++.month-nav {
++  display: grid;
++  grid-template-columns: auto 1fr auto;
++  align-items: center;
++  gap: 8px;
++  margin: 8px 0 16px;
++}
++
++.month-nav__label {
++  margin: 0;
++  text-align: center;
++  font-size: 1.1rem;
++  text-transform: capitalize;
++}
++
++.button:disabled {
++  opacity: 0.45;
++  cursor: not-allowed;
++}
++
++.total {
++  display: grid;
++  gap: 2px;
++  margin: 8px 0;
++}
++
++.total strong {
++  font-size: 2rem;
++  line-height: 1.2;
++}
++
++.bar {
++  grid-column: 1 / -1;
++  display: block;
++  height: 8px;
++  margin-top: 6px;
++  border-radius: 4px;
++  background: var(--border);
++  overflow: hidden;
++}
++
++.bar__fill {
++  display: block;
++  height: 100%;
++  background: var(--brand);
++}
+diff --git a/tests/Wasl.Application.Tests/FixedClock.cs b/tests/Wasl.Application.Tests/FixedClock.cs
+new file mode 100644
+index 0000000..aa6b056
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/FixedClock.cs
+@@ -0,0 +1,12 @@
++namespace Wasl.Application.Tests;
++
++/// <summary>Horloge dont l'heure et le fuseau local (UTC+1, sans heure d'été) sont fixés par le test.</summary>
++internal sealed class FixedClock(DateTimeOffset now) : TimeProvider
++{
++    public static readonly TimeZoneInfo Plus1 =
++        TimeZoneInfo.CreateCustomTimeZone("test-utc+1", TimeSpan.FromHours(1), "UTC+1", "UTC+1");
++
++    public override DateTimeOffset GetUtcNow() => now;
++
++    public override TimeZoneInfo LocalTimeZone => Plus1;
++}
+diff --git a/tests/Wasl.Application.Tests/LocalTimeTests.cs b/tests/Wasl.Application.Tests/LocalTimeTests.cs
+index 1df5f17..e62e086 100644
+--- a/tests/Wasl.Application.Tests/LocalTimeTests.cs
++++ b/tests/Wasl.Application.Tests/LocalTimeTests.cs
+@@ -31,4 +31,34 @@ public class LocalTimeTests
+         // Assert
+         local.Should().Be(new DateTime(2026, 1, 2, 4, 4, 0));
+     }
++
++    [Theory]
++    [InlineData(2026, 1, "janvier 2026")]
++    [InlineData(2026, 2, "février 2026")]
++    [InlineData(2026, 8, "août 2026")]
++    [InlineData(2026, 12, "décembre 2026")]
++    public void FormatMonth_writes_the_french_month_name(int year, int month, string expected)
++    {
++        // Arrange
++        // (aucun préparatif)
++
++        // Act
++        var text = LocalTime.FormatMonth(year, month);
++
++        // Assert
++        text.Should().Be(expected);
++    }
++
++    [Fact]
++    public void ToUtc_subtracts_the_zone_offset()
++    {
++        // Arrange
++        var local = new DateTime(2026, 12, 1, 0, 30, 0);
++
++        // Act
++        var utc = LocalTime.ToUtc(local, Plus1);
++
++        // Assert
++        utc.Should().Be(new DateTimeOffset(2026, 11, 30, 23, 30, 0, TimeSpan.Zero));
++    }
+ }
+diff --git a/tests/Wasl.Application.Tests/SpendingServiceTests.cs b/tests/Wasl.Application.Tests/SpendingServiceTests.cs
+new file mode 100644
+index 0000000..dc00a57
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/SpendingServiceTests.cs
+@@ -0,0 +1,198 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class SpendingServiceTests
++{
++    private static readonly DateTimeOffset Now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
++
++    private static (SpendingService Service, InMemoryRepository<Receipt> Repository) CreateSut()
++    {
++        var clock = new FixedClock(Now);
++        var repository = new InMemoryRepository<Receipt>(clock);
++        return (new SpendingService(repository, clock), repository);
++    }
++
++    private static Task Add(InMemoryRepository<Receipt> repository, string store, long cents, DateTimeOffset at, ReceiptSource source = ReceiptSource.Manual) =>
++        repository.AddAsync(new Receipt { StoreName = store, TotalCents = cents, PurchasedAt = at, Source = source });
++
++    private static DateTimeOffset Utc(int month, int day, int hour = 10) => new(2026, month, day, hour, 0, 0, TimeSpan.Zero);
++
++    [Fact]
++    public async Task GetMonthAsync_adds_up_the_purchases_of_the_month()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Lidl", 1000, Utc(12, 3));
++        await Add(repository, "Aldi", 2550, Utc(12, 20));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.TotalCents.Should().Be(3550);
++        summary.PurchaseCount.Should().Be(2);
++        summary.IsEmpty.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_ignores_other_months()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Lidl", 1000, Utc(11, 20));
++        await Add(repository, "Lidl", 2000, Utc(12, 5));
++        await Add(repository, "Lidl", 4000, new DateTimeOffset(2025, 12, 5, 10, 0, 0, TimeSpan.Zero));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.TotalCents.Should().Be(2000);
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_uses_local_month_boundaries()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "late november", 100, Utc(11, 30, hour: 22)); // 23:00 local le 30 novembre
++        await Add(repository, "early december", 200, Utc(11, 30, hour: 23)); // 00:00 local le 1er décembre
++        await Add(repository, "late december", 400, Utc(12, 31, hour: 22)); // 23:00 local le 31 décembre
++        await Add(repository, "early january", 800, Utc(12, 31, hour: 23)); // 00:00 local le 1er janvier
++
++        // Act
++        var december = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        december.Stores.Select(s => s.StoreName).Should().BeEquivalentTo(new[] { "early december", "late december" });
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_groups_by_store_ignoring_case_and_sorts_by_amount()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Lidl", 1000, Utc(12, 1));
++        await Add(repository, "Carrefour", 3000, Utc(12, 2));
++        await Add(repository, "carrefour", 500, Utc(12, 9));
++        await Add(repository, "Lidl", 600, Utc(12, 3));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.Stores.Select(s => (s.StoreName, s.TotalCents, s.PurchaseCount))
++            .Should().Equal(("carrefour", 3500L, 2), ("Lidl", 1600L, 2));
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_breaks_amount_ties_by_name()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Zara", 1000, Utc(12, 1));
++        await Add(repository, "Aldi", 1000, Utc(12, 2));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.Stores.Select(s => s.StoreName).Should().Equal("Aldi", "Zara");
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_gives_each_store_its_share_of_the_total()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "A", 7500, Utc(12, 1));
++        await Add(repository, "B", 2500, Utc(12, 2));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.Stores.Select(s => s.Percent).Should().Equal(75, 25);
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_includes_purchases_without_a_receipt_like_the_others()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Marché", 1200, Utc(12, 4), ReceiptSource.Manual);
++        await Add(repository, "Lidl", 800, Utc(12, 5), ReceiptSource.Scanned);
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.TotalCents.Should().Be(2000);
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_ignores_deleted_purchases()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var removed = new Receipt { StoreName = "Lidl", TotalCents = 900, PurchasedAt = Utc(12, 1) };
++        await repository.AddAsync(removed);
++        await Add(repository, "Lidl", 100, Utc(12, 2));
++        await repository.DeleteAsync(removed.Id);
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.TotalCents.Should().Be(100);
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_returns_an_explicit_empty_summary_for_a_month_without_purchases()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await Add(repository, "Lidl", 100, Utc(11, 2));
++
++        // Act
++        var summary = await service.GetMonthAsync(2026, 12);
++
++        // Assert
++        summary.IsEmpty.Should().BeTrue();
++        summary.TotalCents.Should().Be(0);
++        summary.Stores.Should().BeEmpty();
++    }
++
++    [Theory]
++    [InlineData(2026, 0)]
++    [InlineData(2026, 13)]
++    [InlineData(0, 5)]
++    [InlineData(10000, 5)]
++    public async Task GetMonthAsync_rejects_a_month_or_year_out_of_range(int year, int month)
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var act = () => service.GetMonthAsync(year, month);
++
++        // Assert
++        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
++    }
++
++    [Fact]
++    public async Task GetMonthAsync_handles_the_last_representable_month_without_overflow()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var summary = await service.GetMonthAsync(9998, 12);
++
++        // Assert
++        summary.IsEmpty.Should().BeTrue();
++    }
++}
+-- 
+2.43.0
+

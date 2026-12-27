@@ -10,6 +10,7 @@ La version courante est définie dans `Directory.Build.props`.
 - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
 - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
 - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
+- Dépenses du mois (US-008) : total, nombre d'achats et répartition par enseigne avec part en pourcentage, navigation mois précédent et suivant, état vide explicite, entrée « Dépenses » dans la navigation. `SpendingService`.
 - Détail article par article (US-007) : lignes d'un achat (nom, quantité décimale, prix unitaire, remise, titre-restaurant, gain de fidélité, garantie 2 ans), total des lignes et écart, modification et suppression des lignes, affichage dans le détail. `ReceiptItem`, `ItemInput`.
 - Historique des achats (US-006) : liste du plus récent au plus ancien avec filtres (enseigne, période, montant), détail, modification, suppression avec confirmation et annulation. `IRepository<T>.RestoreAsync`.
 - Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.

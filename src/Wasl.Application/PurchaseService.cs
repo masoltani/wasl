@@ -190,12 +190,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
     private static string NormalizeName(string? name) =>
         string.Join(' ', (name ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private DateTimeOffset ToUtc(DateTime localDateTime)
-    {
-        var unspecified = DateTime.SpecifyKind(localDateTime, DateTimeKind.Unspecified);
-        var offset = timeProvider.LocalTimeZone.GetUtcOffset(unspecified);
-        return new DateTimeOffset(unspecified, offset).ToUniversalTime();
-    }
+    private DateTimeOffset ToUtc(DateTime localDateTime) => LocalTime.ToUtc(localDateTime, timeProvider.LocalTimeZone);
 
     private static List<ReceiptItem> BuildItems(IReadOnlyList<ItemInput>? inputs) =>
         (inputs ?? [])

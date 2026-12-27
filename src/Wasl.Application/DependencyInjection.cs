@@ -11,6 +11,7 @@ public static class DependencyInjection
     public static IServiceCollection AddWaslApplication(this IServiceCollection services)
     {
         services.AddSingleton<PurchaseService>();
+        services.AddSingleton<SpendingService>();
         return services;
     }
 }

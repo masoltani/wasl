@@ -1,0 +1,97 @@
+@page "/depenses"
+@inject IStringLocalizer<Strings> L
+@inject SpendingService SpendingService
+@inject TimeProvider Clock
+
+<PageTitle>@L["Spending_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Spending_Title"]</h1>
+
+    <nav class="month-nav" aria-label="@L["Spending_Nav"]">
+        <button type="button" class="button button--secondary" @onclick="PreviousAsync">&lsaquo; @L["Spending_Prev"]</button>
+        <h2 class="month-nav__label" aria-live="polite">@LocalTime.FormatMonth(_year, _month)</h2>
+        <button type="button" class="button button--secondary" @onclick="NextAsync" disabled="@IsCurrentMonth">@L["Spending_Next"] &rsaquo;</button>
+    </nav>
+
+    @if (_summary is null)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_summary.IsEmpty)
+    {
+        <p class="notice" role="status">@string.Format(L["Spending_Empty"].Value, LocalTime.FormatMonth(_year, _month))</p>
+        <p class="muted">@L["Spending_Empty_Hint"]</p>
+        <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
+    }
+    else
+    {
+        <p class="total">
+            <span class="muted">@L["Spending_Total"]</span>
+            <strong>@Money.Format(_summary.TotalCents)</strong>
+            <span class="muted">@string.Format(L["Spending_Count"].Value, _summary.PurchaseCount)</span>
+        </p>
+        <p class="muted">@L["Spending_Includes"]</p>
+
+        <h2>@L["Spending_ByStore"]</h2>
+        <ul class="list">
+            @foreach (var store in _summary.Stores)
+            {
+                <li class="list__item">
+                    <span class="list__main">@store.StoreName</span>
+                    <span class="list__amount">@Money.Format(store.TotalCents)</span>
+                    <span class="list__sub muted">@string.Format(L["Spending_Count"].Value, store.PurchaseCount) · @store.Percent %</span>
+                    <span class="bar" aria-hidden="true"><span class="bar__fill" style="width: @(store.Percent)%"></span></span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private int _year;
+    private int _month;
+    private MonthSummary? _summary;
+
+    private bool IsCurrentMonth
+    {
+        get
+        {
+            var now = Clock.GetLocalNow();
+            return _year == now.Year && _month == now.Month;
+        }
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        var now = Clock.GetLocalNow();
+        _year = now.Year;
+        _month = now.Month;
+        return LoadAsync();
+    }
+
+    private Task PreviousAsync() => MoveAsync(-1);
+
+    private Task NextAsync() => IsCurrentMonth ? Task.CompletedTask : MoveAsync(1);
+
+    private Task MoveAsync(int months)
+    {
+        var moved = new DateOnly(_year, _month, 1).AddMonths(months);
+        _year = moved.Year;
+        _month = moved.Month;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _summary = null;
+        var (year, month) = (_year, _month);
+        var summary = await SpendingService.GetMonthAsync(year, month);
+
+        // Des clics rapides peuvent lancer plusieurs calculs : seul celui du mois affiché est gardé.
+        if (year == _year && month == _month)
+        {
+            _summary = summary;
+        }
+    }
+}
