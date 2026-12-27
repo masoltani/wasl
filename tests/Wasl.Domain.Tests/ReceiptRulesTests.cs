@@ -160,4 +160,161 @@ public class ReceiptRulesTests
         // Assert
         errors.Should().Equal(ReceiptError.StoreNameMissing, ReceiptError.DateInFuture, ReceiptError.TotalNotPositive);
     }
+
+    private static Receipt WithItem(ReceiptItem item)
+    {
+        var receipt = ValidReceipt();
+        receipt.Items = [item];
+        return receipt;
+    }
+
+    [Fact]
+    public void Validate_accepts_a_receipt_without_items()
+    {
+        // Arrange
+        var receipt = ValidReceipt();
+        receipt.Items = [];
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_accepts_items_whose_total_differs_from_the_receipt_total()
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", 1, 100));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().BeEmpty("l'écart est affiché, pas refusé");
+    }
+
+    [Fact]
+    public void Validate_accepts_a_free_item_and_a_full_discount()
+    {
+        // Arrange
+        var receipt = ValidReceipt();
+        receipt.Items = [new ReceiptItem("Offert", 1, 0), new ReceiptItem("Gratuit", 1, 300, DiscountCents: 300)];
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_rejects_an_item_without_name()
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem(" ", 1, 100));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemNameMissing);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public void Validate_rejects_a_quantity_that_is_not_positive(string quantity)
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", decimal.Parse(quantity, System.Globalization.CultureInfo.InvariantCulture), 100));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
+    }
+
+    [Fact]
+    public void Validate_rejects_a_negative_unit_price()
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", 1, -100));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemPriceNegative);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Validate_rejects_a_discount_that_is_negative_or_exceeds_the_line_amount(long discount)
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", 1, 100, DiscountCents: discount));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemDiscountInvalid);
+    }
+
+    [Fact]
+    public void Validate_rejects_a_negative_loyalty_gain()
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", 1, 100, LoyaltyGainCents: -5));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemLoyaltyNegative);
+    }
+
+    [Fact]
+    public void Validate_rejects_an_absurd_quantity_without_overflowing()
+    {
+        // Arrange
+        var receipt = WithItem(new ReceiptItem("Lait", decimal.MaxValue, long.MaxValue));
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemTooLarge);
+    }
+
+    [Fact]
+    public void Validate_reports_each_item_problem_once_even_when_several_items_share_it()
+    {
+        // Arrange
+        var receipt = ValidReceipt();
+        receipt.Items = [new ReceiptItem("", 1, 100), new ReceiptItem(" ", 1, 100)];
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Equal(ReceiptError.ItemNameMissing);
+    }
+
+    [Fact]
+    public void ItemsTotalCents_adds_the_lines_net_of_discounts()
+    {
+        // Arrange
+        ReceiptItem[] items = [new("A", 2, 100), new("B", 1, 500, DiscountCents: 100)];
+
+        // Act
+        var total = ReceiptRules.ItemsTotalCents(items);
+
+        // Assert
+        total.Should().Be(600);
+    }
 }

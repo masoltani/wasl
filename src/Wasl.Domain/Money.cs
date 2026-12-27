@@ -12,6 +12,10 @@ public static class Money
     public static long ToCents(decimal euros) =>
         (long)Math.Round(Math.Clamp(euros, -Saturation, Saturation) * 100m, MidpointRounding.AwayFromZero);
 
+    /// <summary>Quantité à la française, sans zéros inutiles : « 2 », « 0,734 ».</summary>
+    public static string FormatQuantity(decimal quantity) =>
+        quantity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+
     /// <summary>Texte à la française, sans dépendre de la culture du navigateur : « 1234,50 € ».</summary>
     public static string Format(long cents)
     {

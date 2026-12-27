@@ -18,4 +18,7 @@ public sealed class Receipt : Entity
 
     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
     public List<Payment> Payments { get; set; } = [];
+
+    /// <summary>Lignes de l'achat. Vide pour un achat saisi sans détail : il reste valide.</summary>
+    public List<ReceiptItem> Items { get; set; } = [];
 }

@@ -76,4 +76,22 @@ public class MoneyTests
             CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Theory]
+    [InlineData("1", "1")]
+    [InlineData("2.50", "2,5")]
+    [InlineData("0.734", "0,734")]
+    [InlineData("0.7344", "0,734")]
+    [InlineData("12", "12")]
+    public void FormatQuantity_drops_useless_zeros_and_uses_a_comma(string quantity, string expected)
+    {
+        // Arrange
+        var value = decimal.Parse(quantity, CultureInfo.InvariantCulture);
+
+        // Act
+        var text = Money.FormatQuantity(value);
+
+        // Assert
+        text.Should().Be(expected);
+    }
 }

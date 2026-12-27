@@ -444,4 +444,208 @@ public class PurchaseServiceTests
         (await service.GetAsync(created.Id))!.StoreName.Should().Be("Lidl");
         (await service.ListAsync()).Should().HaveCount(1);
     }
+
+    // ---- Articles (US-007) ----
+
+    private static RecordPurchaseCommand WithItems(decimal? amount, params ItemInput[] items) =>
+        new("Carrefour", new DateTime(2026, 12, 26, 11, 30, 0), amount, [], items);
+
+    [Fact]
+    public async Task RecordAsync_without_items_still_works()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(Command());
+
+        // Assert
+        result.Receipt!.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RecordAsync_saves_the_items_with_amounts_in_cents()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        var items = new[]
+        {
+            new ItemInput("Lait", 6, 1.05m, null, MealVoucherEligible: true),
+            new ItemInput("  Aspirateur  ", 1, 89.9m, 10m, false, 0.9m, true),
+        };
+
+        // Act
+        var result = await service.RecordAsync(WithItems(86.2m, items));
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        var saved = (await repository.ListAsync()).Single();
+        saved.Items.Should().Equal(
+            new ReceiptItem("Lait", 6, 105, 0, true, null, false),
+            new ReceiptItem("Aspirateur", 1, 8990, 1000, false, 90, true));
+    }
+
+    [Fact]
+    public async Task RecordAsync_ignores_blank_item_rows()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var items = new[] { new ItemInput(null, 1, null), new ItemInput("Pain", 1, 1.3m) };
+
+        // Act
+        var result = await service.RecordAsync(WithItems(1.3m, items));
+
+        // Assert
+        result.Receipt!.Items.Should().ContainSingle().Which.Name.Should().Be("Pain");
+    }
+
+    [Fact]
+    public async Task RecordAsync_accepts_items_that_do_not_add_up_to_the_total()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(WithItems(50m, new ItemInput("Pain", 1, 1.3m)));
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RecordAsync_refuses_a_non_blank_item_row_without_name_and_saves_nothing()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(WithItems(5m, new ItemInput(null, 1, 2m)));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.ItemNameMissing);
+        (await repository.ListAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RecordAsync_refuses_an_item_row_without_price()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(WithItems(5m, new ItemInput("Pain", 1, null)));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.ItemPriceMissing);
+    }
+
+    [Fact]
+    public async Task RecordAsync_refuses_an_item_row_with_only_a_box_ticked()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(WithItems(5m, new ItemInput(null, 1, null, TwoYearWarranty: true)));
+
+        // Assert
+        result.Errors.Should().Contain(ReceiptError.ItemNameMissing);
+    }
+
+    [Fact]
+    public async Task RecordAsync_refuses_an_item_row_without_quantity()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var result = await service.RecordAsync(WithItems(5m, new ItemInput("Pain", null, 1m)));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_replaces_edits_and_removes_item_rows()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        var created = (await service.RecordAsync(WithItems(10m, new ItemInput("A", 1, 4m), new ItemInput("B", 1, 6m)))).Receipt!;
+
+        // Act
+        var result = await service.UpdateAsync(created.Id, WithItems(10m, new ItemInput("A", 2, 5m)));
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        (await repository.GetAsync(created.Id))!.Items.Should().Equal(new ReceiptItem("A", 2, 500));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_refuses_an_invalid_item_and_keeps_the_stored_items()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        var created = (await service.RecordAsync(WithItems(10m, new ItemInput("A", 1, 10m)))).Receipt!;
+
+        // Act
+        var result = await service.UpdateAsync(created.Id, WithItems(10m, new ItemInput("A", 0, 10m)));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.ItemQuantityNotPositive);
+        (await repository.GetAsync(created.Id))!.Items.Should().Equal(new ReceiptItem("A", 1, 1000));
+    }
+
+    [Fact]
+    public void ItemInput_LineTotalCents_is_null_while_quantity_or_price_is_missing()
+    {
+        // Arrange
+        var noPrice = new ItemInput("A", 2, null);
+        var noQuantity = new ItemInput("A", null, 3m);
+
+        // Act
+        var totals = (noPrice.LineTotalCents, noQuantity.LineTotalCents);
+
+        // Assert
+        totals.Should().Be(((long?)null, (long?)null));
+    }
+
+    [Fact]
+    public void ItemInput_LineTotalCents_applies_quantity_price_and_discount()
+    {
+        // Arrange
+        var input = new ItemInput("A", 3, 2.50m, 1m);
+
+        // Act
+        var total = input.LineTotalCents;
+
+        // Assert
+        total.Should().Be(650);
+    }
+
+    [Fact]
+    public void ItemInput_LineTotalCents_does_not_overflow_on_absurd_input()
+    {
+        // Arrange
+        var input = new ItemInput("A", decimal.MaxValue, decimal.MaxValue);
+
+        // Act
+        var total = input.LineTotalCents;
+
+        // Assert
+        total.Should().BeNull();
+    }
+
+    [Fact]
+    public void ItemInput_IsBlank_only_when_nothing_was_typed_or_ticked()
+    {
+        // Arrange
+        var blank = new ItemInput("  ", 1, null);
+        var typed = new ItemInput(null, 1, 0m);
+
+        // Act
+        var flags = (blank.IsBlank, typed.IsBlank);
+
+        // Assert
+        flags.Should().Be((true, false));
+    }
 }

@@ -52,6 +52,48 @@
                     </ul>
                 }
             </dd>
+            <dt>@L["Detail_Items"]</dt>
+            <dd>
+                @if (_receipt.Items.Count == 0)
+                {
+                    <span class="muted">@L["Detail_Items_None"]</span>
+                }
+                else
+                {
+                    <ul class="plain items">
+                        @foreach (var item in _receipt.Items)
+                        {
+                            <li>
+                                <strong>@item.Name</strong> : @Money.FormatQuantity(item.Quantity) × @Money.Format(item.UnitPriceCents) = @Money.Format(item.LineTotalCents)
+                                @if (item.DiscountCents > 0)
+                                {
+                                    <span class="muted"> · @string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents))</span>
+                                }
+                                @if (item.MealVoucherEligible)
+                                {
+                                    <span class="muted"> · @L["Detail_Item_MealVoucher"]</span>
+                                }
+                                @if (item.TwoYearWarranty)
+                                {
+                                    <span class="muted"> · @L["Detail_Item_Warranty"]</span>
+                                }
+                                @if (item.LoyaltyGainCents is { } gain)
+                                {
+                                    <span class="muted"> · @string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain))</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <p class="muted">
+                        @string.Format(L["Items_Summary"].Value, Money.Format(ReceiptRules.ItemsTotalCents(_receipt.Items)), Money.Format(_receipt.TotalCents))
+                        @{
+                            var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
+                        }
+                        <br />
+                        @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
+                    </p>
+                }
+            </dd>
             <dt>@L["Detail_Created"]</dt>
             <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
             <dt>@L["Detail_Updated"]</dt>

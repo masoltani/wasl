@@ -47,7 +47,7 @@
             var row = _payments[index];
             var methodId = $"method-{index}";
             var amountId = $"payment-amount-{index}";
-            <div class="payment-row">
+            <div class="payment-row" @key="row">
                 <div class="field">
                     <label for="@methodId">@L["Purchase_Payment_Method"]</label>
                     <select id="@methodId" @bind="row.Method">
@@ -67,6 +67,67 @@
         <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
     </fieldset>
 
+    <fieldset class="field">
+        <legend>@L["Items_Title"]</legend>
+        <p class="muted">@L["Items_Hint"]</p>
+        @for (var index = 0; index < _items.Count; index++)
+        {
+            var item = _items[index];
+            var nameId = $"item-name-{index}";
+            var quantityId = $"item-quantity-{index}";
+            var priceId = $"item-price-{index}";
+            var discountId = $"item-discount-{index}";
+            var loyaltyId = $"item-loyalty-{index}";
+            var lineTotal = item.ToInput().LineTotalCents;
+            <div class="payment-row" @key="item">
+                <div class="field">
+                    <label for="@nameId">@L["Item_Name"]</label>
+                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" />
+                </div>
+                <div class="field">
+                    <label for="@quantityId">@L["Item_Quantity"]</label>
+                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="item.Quantity" />
+                </div>
+                <div class="field">
+                    <label for="@priceId">@L["Item_UnitPrice"]</label>
+                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.UnitPrice" />
+                </div>
+                <div class="field">
+                    <label for="@discountId">@L["Item_Discount"]</label>
+                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Discount" />
+                </div>
+                <div class="field">
+                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
+                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Loyalty" />
+                </div>
+                <label class="check"><input type="checkbox" @bind="item.MealVoucher" /> @L["Item_MealVoucher"]</label>
+                <label class="check"><input type="checkbox" @bind="item.Warranty" /> @L["Item_Warranty"]</label>
+                @if (lineTotal is { } cents)
+                {
+                    <p class="muted">@string.Format(L["Item_LineTotal"].Value, Money.Format(cents))</p>
+                }
+                <button type="button" class="button button--secondary" @onclick="() => RemoveItem(item)">@L["Item_Remove"]</button>
+            </div>
+        }
+        <button type="button" class="button button--secondary" @onclick="AddItem">@L["Item_Add"]</button>
+
+        @if (_items.Count > 0)
+        {
+            var itemsTotal = ItemsTotalCents();
+            var purchaseTotal = _amount is { } amount ? Money.ToCents(amount) : 0;
+            var gap = purchaseTotal - itemsTotal;
+            <p role="status">
+                @string.Format(L["Items_Summary"].Value, Money.Format(itemsTotal), Money.Format(purchaseTotal))
+                <br />
+                @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
+            </p>
+            @if (itemsTotal > 0 && itemsTotal != purchaseTotal)
+            {
+                <button type="button" class="button button--secondary" @onclick="UseItemsTotal">@L["Items_UseTotal"]</button>
+            }
+        }
+    </fieldset>
+
     <button type="submit" class="button">@L["Purchase_Save"]</button>
 </form>
 
@@ -76,6 +137,25 @@
         public PaymentMethod Method { get; set; } = PaymentMethod.Card;
 
         public decimal? Amount { get; set; }
+    }
+
+    private sealed class ItemRow
+    {
+        public string? Name { get; set; }
+
+        public decimal? Quantity { get; set; } = 1;
+
+        public decimal? UnitPrice { get; set; }
+
+        public decimal? Discount { get; set; }
+
+        public decimal? Loyalty { get; set; }
+
+        public bool MealVoucher { get; set; }
+
+        public bool Warranty { get; set; }
+
+        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
     }
 
     /// <summary>Achat à modifier ; null pour une nouvelle saisie.</summary>
@@ -94,6 +174,7 @@
     private DateTime _when;
     private decimal? _amount;
     private readonly List<PaymentRow> _payments = [];
+    private readonly List<ItemRow> _items = [];
     private IReadOnlyList<string> _knownStores = [];
     private IReadOnlyList<ReceiptError> _errors = [];
     private string? _savedMessage;
@@ -106,6 +187,16 @@
             _when = LocalTime.ToLocal(receipt.PurchasedAt, Clock.LocalTimeZone);
             _amount = receipt.TotalCents / 100m;
             _payments.AddRange(receipt.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.AmountCents / 100m }));
+            _items.AddRange(receipt.Items.Select(item => new ItemRow
+            {
+                Name = item.Name,
+                Quantity = item.Quantity,
+                UnitPrice = item.UnitPriceCents / 100m,
+                Discount = item.DiscountCents == 0 ? null : item.DiscountCents / 100m,
+                Loyalty = item.LoyaltyGainCents is { } gain ? gain / 100m : null,
+                MealVoucher = item.MealVoucherEligible,
+                Warranty = item.TwoYearWarranty,
+            }));
         }
         else
         {
@@ -125,6 +216,15 @@
 
     private void RemovePayment(PaymentRow row) => _payments.Remove(row);
 
+    private void AddItem() => _items.Add(new ItemRow());
+
+    private void RemoveItem(ItemRow row) => _items.Remove(row);
+
+    private long ItemsTotalCents() =>
+        _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+
+    private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
+
     private async Task SaveAsync()
     {
         _savedMessage = null;
@@ -133,7 +233,8 @@
             _store,
             _when,
             _amount,
-            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
+            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList(),
+            _items.Select(row => row.ToInput()).ToList());
 
         var result = await Submit(command);
         _errors = result.Errors;
@@ -146,6 +247,7 @@
                 _store = null;
                 _amount = null;
                 _payments.Clear();
+                _items.Clear();
                 _when = NowLocalToMinute();
                 _knownStores = await Purchases.KnownStoresAsync();
             }
@@ -161,6 +263,13 @@
         ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
         ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
         ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
+        ReceiptError.ItemNameMissing => L["Purchase_Error_ItemNameMissing"].Value,
+        ReceiptError.ItemQuantityNotPositive => L["Purchase_Error_ItemQuantityNotPositive"].Value,
+        ReceiptError.ItemPriceMissing => L["Purchase_Error_ItemPriceMissing"].Value,
+        ReceiptError.ItemPriceNegative => L["Purchase_Error_ItemPriceNegative"].Value,
+        ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
+        ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
+        ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
         _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
     };
 }
