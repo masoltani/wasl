@@ -1,6 +1,6 @@
 @page "/achats"
 @inject IStringLocalizer<Strings> L
-@inject PurchaseService Purchases
+@inject PurchaseService PurchasesService
 @inject TimeProvider Clock
 
 <PageTitle>@L["History_Title"] · @L["App_Name"]</PageTitle>
@@ -112,7 +112,7 @@
     {
         _loading = true;
         _visible = PageSize;
-        _all = await Purchases.ListAsync(_applied);
+        _all = await PurchasesService.ListAsync(_applied);
         _loading = false;
     }
 
