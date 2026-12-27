@@ -285,6 +285,8 @@ Critères d'acceptation :
 - Les achats sans ticket sont inclus.
 - Un mois sans achat affiche un état vide explicite, pas un écran blanc.
 
+Statut : **fait dans la solution fournie.** Choix : mois civil à l'heure de l'appareil ; tous les achats actifs comptent (pas encore de notion de budget : « hors budget » et « privé » viendront avec le foyer, US-040 et suivantes) ; enseignes regroupées sans tenir compte de la casse ; « Suivant » est désactivé sur le mois courant (une date future est refusée à la saisie) ; les pourcentages sont arrondis individuellement et peuvent donc totaliser 99 ou 101 %.
+
 ### US-009 — Sauvegarder et restaurer mes données
 
 En tant qu'utilisateur, je veux exporter et importer mes données afin de ne pas les perdre si le navigateur les efface ou si je change d'appareil.

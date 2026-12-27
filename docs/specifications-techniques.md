@@ -462,3 +462,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Règles** (`ReceiptRules.Validate`) : nom non vide ; quantité > 0 et ≤ 100 000 ; prix ≥ 0 et ≤ 1 000 000 € ; remise ≥ 0 et ≤ montant de la ligne ; gain ≥ 0. Chaque problème est signalé une fois, même s'il touche plusieurs lignes. Le total des lignes **ne doit pas** égaler le total de l'achat : `ReceiptRules.ItemsTotalCents` sert à afficher l'écart.
 - **Formulaire** : `ItemInput` (euros, champs vides = null). Une ligne entièrement vide est ignorée ; une ligne avec seulement une case cochée ou un champ rempli est contrôlée. Le prix vide est refusé par le service (`ItemPriceMissing`) parce que le domaine le lit comme 0 (un article offert est légitime).
 - **Limite connue** : à la modification, les lignes sont reconstruites depuis le formulaire. Les données que le formulaire ne montre pas (liens vers le catalogue, à partir de l'US-022) devront être conservées par la modification à ce moment-là.
+
+---
+
+## 19. Dépenses du mois (US-008)
+
+- **Calcul** : `SpendingService.GetMonthAsync(année, mois)` (`Wasl.Application`) charge les achats actifs, garde ceux dont `PurchasedAt` tombe entre le 1er du mois à 00:00 **heure de l'appareil** (converti en UTC) et le 1er du mois suivant, puis totalise et regroupe par enseigne (casse ignorée, orthographe la plus récente affichée). Tri par montant décroissant, puis par nom.
+- **Ce qui compte** : tous les achats actifs, saisis à la main ou scannés. Les notions de budget (foyer, personnel, hors budget) et de visibilité n'existent pas encore ; elles filtreront ce calcul quand le foyer arrivera (RG-17 et RG-18).
+- **Performance** : parcours de toute la collection en mémoire, comme l'historique. Un index sur la date (migration `addIndex`) viendra si le volume le demande.
+- **Interface** : page `/depenses`. Le nom du mois vient de `LocalTime.FormatMonth` (indépendant de la culture du navigateur). Le mois suivant est désactivé sur le mois courant.

@@ -31,4 +31,34 @@ public class LocalTimeTests
         // Assert
         local.Should().Be(new DateTime(2026, 1, 2, 4, 4, 0));
     }
+
+    [Theory]
+    [InlineData(2026, 1, "janvier 2026")]
+    [InlineData(2026, 2, "février 2026")]
+    [InlineData(2026, 8, "août 2026")]
+    [InlineData(2026, 12, "décembre 2026")]
+    public void FormatMonth_writes_the_french_month_name(int year, int month, string expected)
+    {
+        // Arrange
+        // (aucun préparatif)
+
+        // Act
+        var text = LocalTime.FormatMonth(year, month);
+
+        // Assert
+        text.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ToUtc_subtracts_the_zone_offset()
+    {
+        // Arrange
+        var local = new DateTime(2026, 12, 1, 0, 30, 0);
+
+        // Act
+        var utc = LocalTime.ToUtc(local, Plus1);
+
+        // Assert
+        utc.Should().Be(new DateTimeOffset(2026, 11, 30, 23, 30, 0, TimeSpan.Zero));
+    }
 }
