@@ -8,10 +8,11 @@ namespace Wasl.Client.Core;
 
 public static class DependencyInjection
 {
-    /// <summary>Enregistre les services du client : horloge système. Les dépôts s'ajoutent avec <see cref="AddRepository{T}"/>.</summary>
+    /// <summary>Enregistre les services du client : horloge système, sauvegarde (qui demande le dépôt de <see cref="AppSettings"/>). Les dépôts s'ajoutent avec <see cref="AddRepository{T}"/>.</summary>
     public static IServiceCollection AddWaslClientCore(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IBackupService, BackupService>();
         return services;
     }
 

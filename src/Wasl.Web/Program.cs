@@ -16,6 +16,7 @@ builder.Services
     .AddWaslClientCore()
     .AddWaslBrowserStorage()
     .AddDocumentRepository<Receipt>("receipts")
+    .AddDocumentRepository<AppSettings>("settings")
     .AddWaslUi();
 
 await builder.Build().RunAsync();

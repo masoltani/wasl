@@ -11,4 +11,8 @@
     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wasl.Client.Core.Tests" />
+  </ItemGroup>
+
 </Project>

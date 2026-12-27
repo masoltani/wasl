@@ -42,4 +42,20 @@ public class StorageModuleTests
         // Assert
         imports.Should().BeFalse("un module sans dépendance garde le contrôle des licences simple");
     }
+
+    [Theory]
+    [InlineData("canShareFiles")]
+    [InlineData("download")]
+    [InlineData("share")]
+    public void The_files_module_exports_the_function_called_from_csharp(string function)
+    {
+        // Arrange
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-files.js"));
+
+        // Act
+        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
+
+        // Assert
+        exported.Should().BeTrue($"BrowserFileSaver appelle « {function} »");
+    }
 }

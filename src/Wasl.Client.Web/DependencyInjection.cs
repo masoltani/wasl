@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Enregistre le stockage du navigateur (IndexedDB) : le magasin de documents et l'initialiseur appelé au démarrage.
+    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) et la remise de fichiers (téléchargement, partage).
     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
     /// </summary>
     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IndexedDbConnection>();
         services.TryAddSingleton<IStorageInitializer>(provider => provider.GetRequiredService<IndexedDbConnection>());
         services.TryAddSingleton<IDocumentStore, IndexedDbDocumentStore>();
+        services.TryAddSingleton<IFileSaver, BrowserFileSaver>();
         return services;
     }
 }

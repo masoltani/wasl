@@ -15,7 +15,18 @@ public static class SchemaMigrations
         [
             new(MigrationKinds.CreateCollection, "receipts"),
         ]),
+        new(2, "Collection des reglages locaux",
+        [
+            new(MigrationKinds.CreateCollection, "settings"),
+        ]),
     ];
+
+    /// <summary>Toutes les collections créées par les migrations.</summary>
+    public static IReadOnlyList<string> Collections { get; } = All
+        .SelectMany(migration => migration.Operations)
+        .Where(operation => operation.Kind == MigrationKinds.CreateCollection)
+        .Select(operation => operation.Collection)
+        .ToList();
 
     public static int CurrentVersion => All[^1].Version;
 

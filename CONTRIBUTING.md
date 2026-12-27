@@ -42,7 +42,7 @@ public async Task DeleteAsync_hides_the_entity_from_reads()
 
 ## Schéma de stockage
 
-Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (le test `Migration_1_is_frozen` échoue si on le fait).
+Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (les tests `Migration_N_is_frozen` échouent si on le fait). Toute nouvelle collection doit aussi être classée dans `BackupFormat` (sauvegardée ou propre à l'appareil) : un test échoue sinon, pour ne jamais oublier d'exporter. Une migration qui transforme des données doit aussi savoir transformer celles d'une sauvegarde plus ancienne importée.
 
 ## Licences des dépendances
 

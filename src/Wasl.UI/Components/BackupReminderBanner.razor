@@ -1,0 +1,40 @@
+@inject IStringLocalizer<Strings> L
+@inject IBackupService Backup
+
+@if (_status is { ReminderDue: true })
+{
+    <div class="notice" role="status">
+        <p>@ReminderText()</p>
+        <p>
+            <a class="button" href="plus/sauvegarde">@L["Backup_Banner_Action"]</a>
+            <button type="button" class="button button--secondary" @onclick="SnoozeAsync">@L["Backup_Banner_Later"]</button>
+        </p>
+    </div>
+}
+
+@code {
+    private BackupStatus? _status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _status = await Backup.GetStatusAsync();
+        }
+        catch (StorageUnavailableException)
+        {
+            // Un rappel n'est jamais une raison d'empêcher d'ouvrir l'accueil (stockage indisponible).
+            _status = null;
+        }
+    }
+
+    private string ReminderText() => _status?.DaysSinceExport is { } days
+        ? string.Format(L["Backup_Banner_Since"].Value, days)
+        : L["Backup_Banner_Never"].Value;
+
+    private async Task SnoozeAsync()
+    {
+        await Backup.SnoozeReminderAsync();
+        _status = null;
+    }
+}

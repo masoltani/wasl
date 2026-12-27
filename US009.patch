@@ -1,0 +1,2213 @@
+From ccdf4ab0e8f52fde2c10c91eb3aa2dd990bb4a27 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 08:36:44 +0000
+Subject: [PATCH] =?UTF-8?q?US-009=20:=20sauvegarder=20et=20restaurer=20mes?=
+ =?UTF-8?q?=20donn=C3=A9es?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Export JSON versionné (achats, lignes, paiements, suppressions), import avec
+aperçu et fusion par date de modification sans jamais supprimer, rappel de
+sauvegarde réglable, enregistrement ou partage selon l'appareil.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ CONTRIBUTING.md                               |   2 +-
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  14 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/IBackupService.cs        |  88 +++
+ src/Wasl.Application/TextFile.cs              |  30 +
+ src/Wasl.Client.Core/DependencyInjection.cs   |   3 +-
+ src/Wasl.Client.Core/Storage/BackupFormat.cs  |  19 +
+ src/Wasl.Client.Core/Storage/BackupService.cs | 345 ++++++++++
+ .../Storage/SchemaMigrations.cs               |  11 +
+ src/Wasl.Client.Core/Wasl.Client.Core.csproj  |   4 +
+ src/Wasl.Client.Web/BrowserFileSaver.cs       |  74 +++
+ src/Wasl.Client.Web/DependencyInjection.cs    |   3 +-
+ src/Wasl.Client.Web/wwwroot/js/wasl-files.js  |  50 ++
+ src/Wasl.Domain/AppSettings.cs                |  25 +
+ .../Components/BackupReminderBanner.razor     |  40 ++
+ src/Wasl.UI/Pages/Backup.razor                | 221 +++++++
+ src/Wasl.UI/Pages/Home.razor                  |   1 +
+ src/Wasl.UI/Pages/More.razor                  |   4 +
+ src/Wasl.UI/Resources/Strings.resx            |  37 ++
+ src/Wasl.Web/Program.cs                       |   1 +
+ .../BackupServiceTests.cs                     | 591 ++++++++++++++++++
+ .../DependencyInjectionTests.cs               |  17 +
+ .../SchemaMigrationsTests.cs                  |  29 +
+ tests/Wasl.Client.Core.Tests/TestDoubles.cs   |  57 ++
+ .../BrowserFileSaverTests.cs                  | 125 ++++
+ .../DependencyInjectionTests.cs               |  13 +
+ tests/Wasl.Web.Tests/StorageModuleTests.cs    |  16 +
+ tools/files-browser-test/run.mjs              |  60 ++
+ 30 files changed, 1881 insertions(+), 4 deletions(-)
+ create mode 100644 src/Wasl.Application/IBackupService.cs
+ create mode 100644 src/Wasl.Application/TextFile.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/BackupFormat.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/BackupService.cs
+ create mode 100644 src/Wasl.Client.Web/BrowserFileSaver.cs
+ create mode 100644 src/Wasl.Client.Web/wwwroot/js/wasl-files.js
+ create mode 100644 src/Wasl.Domain/AppSettings.cs
+ create mode 100644 src/Wasl.UI/Components/BackupReminderBanner.razor
+ create mode 100644 src/Wasl.UI/Pages/Backup.razor
+ create mode 100644 tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+ create mode 100644 tests/Wasl.Client.Core.Tests/TestDoubles.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/BrowserFileSaverTests.cs
+ create mode 100644 tools/files-browser-test/run.mjs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 42aff0f..9bff239 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Sauvegarde et restauration (US-009) : export JSON versionné (achats, lignes, paiements, suppressions), import avec aperçu et fusion par date de modification, jamais de suppression, rappel de sauvegarde réglable sur l'accueil, enregistrement ou partage selon l'appareil. `BackupService`, `IFileSaver`, module `wasl-files.js` (contrôle : `tools/files-browser-test/run.mjs`), migration 2 (collection locale `settings`).
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index 997d4cd..ec3a0f0 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -42,7 +42,7 @@ public async Task DeleteAsync_hides_the_entity_from_reads()
+ 
+ ## Schéma de stockage
+ 
+-Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (le test `Migration_1_is_frozen` échoue si on le fait).
++Une évolution du schéma local = **une nouvelle migration** à la fin de `SchemaMigrations.All`, avec son test qui fige son contenu. Ne jamais modifier une migration déjà livrée (les tests `Migration_N_is_frozen` échouent si on le fait). Toute nouvelle collection doit aussi être classée dans `BackupFormat` (sauvegardée ou propre à l'appareil) : un test échoue sinon, pour ne jamais oublier d'exporter. Une migration qui transforme des données doit aussi savoir transformer celles d'une sauvegarde plus ancienne importée.
+ 
+ ## Licences des dépendances
+ 
+diff --git a/README.md b/README.md
+index 6ef7079..55fcf49 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-008). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-009). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index e280b5f..473a615 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -471,3 +471,17 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Ce qui compte** : tous les achats actifs, saisis à la main ou scannés. Les notions de budget (foyer, personnel, hors budget) et de visibilité n'existent pas encore ; elles filtreront ce calcul quand le foyer arrivera (RG-17 et RG-18).
+ - **Performance** : parcours de toute la collection en mémoire, comme l'historique. Un index sur la date (migration `addIndex`) viendra si le volume le demande.
+ - **Interface** : page `/depenses`. Le nom du mois vient de `LocalTime.FormatMonth` (indépendant de la culture du navigateur). Le mois suivant est désactivé sur le mois courant.
++
++---
++
++## 20. Sauvegarde et restauration (US-009)
++
++- **Fichier** : JSON indenté `{ format: "wasl-backup", formatVersion, appVersion, schemaVersion, exportedAt, collections: { receipts: [...] } }`. Les documents sont ceux du stockage, tels quels (lignes et paiements inclus), triés par identifiant, **suppressions logiques comprises**. `formatVersion` change si la forme du fichier change ; `schemaVersion` est la version des migrations qui a produit les données.
++- **Classement des collections** : `BackupFormat.BackedUpCollections` (exportées) et `LocalOnlyCollections` (propres à l'appareil : `settings`, plus tard la clé d'IA). Un test exige que chaque collection créée par une migration soit dans l'une des deux, une seule fois.
++- **Réglages locaux** : entité `AppSettings` (un document, identifiant fixe, collection `settings`, migration 2) : dernier export, délai du rappel, report. Jamais exportée ni synchronisée.
++- **Aperçu puis application** : `PreviewImportAsync` lit le fichier sans rien écrire et renvoie les problèmes (`NotJson`, `NotAWaslBackup`, `FormatTooNew`, `SchemaTooNew`, `UnknownCollection`, `InvalidDocument`) ou les comptes (ajoutés, mis à jour, inchangés). Un seul document invalide refuse tout le fichier. `ApplyImportAsync` n'accepte qu'un aperçu sans problème, revérifie chaque document au moment d'écrire, ne supprime rien et peut être rejoué sans doublon.
++- **Règle de fusion** : par identifiant ; le document du fichier remplace le local seulement si son `updatedAt` est **strictement** plus récent. Égalité : le local reste. Un identifiant répété dans le fichier : la version la plus récente est gardée. Les identifiants doivent être des GUID en minuscules (forme de la clé de stockage).
++- **Limite connue** : la comparaison se fait sur l'horloge des appareils ; un appareil dont l'heure est fausse peut faire gagner une ancienne version. Acceptable pour un usage familial ; la synchronisation (US-031) pourra utiliser un autre critère.
++- **Fichier remis à l'utilisateur** : `IFileSaver` (`Wasl.Application`), implémenté pour le navigateur par `BrowserFileSaver` + `wasl-files.js` : téléchargement (Blob et lien temporaire) ou menu de partage (Web Share API avec fichier) si disponible, avec repli sur le téléchargement. Un partage annulé n'est pas compté comme un export.
++- **Rappel** : dû si le délai est > 0, s'il existe des documents à sauvegarder, si le délai est écoulé depuis le dernier export (ou depuis la création des réglages si aucun) et si le rappel n'est pas reporté. Affiché sur l'accueil.
++- **Tests** : `BackupServiceTests`, `BrowserFileSaverTests`, contrôles statiques de `wasl-files.js`, et dans un vrai navigateur `node tools/files-browser-test/run.mjs` (12 contrôles).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index a226d56..23c05f5 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -300,6 +300,8 @@ Critères d'acceptation :
+ - L'application rappelle de sauvegarder après un délai réglable sans export.
+ - Le fichier peut être partagé ou enregistré selon ce que l'appareil permet.
+ 
++Statut : **fait dans la solution fournie.** Choix : écran « Plus » > Sauvegarde ; le fichier `wasl-sauvegarde-AAAA-MM-JJ.json` contient les achats (lignes et paiements compris) **et les achats supprimés** (pour que la suppression d'un appareil se propage à l'autre) ; l'import montre d'abord ce qu'il ajoutera et mettra à jour, ne supprime jamais rien et refuse tout le fichier s'il est abîmé ou plus récent que l'application ; le rappel (30 jours par défaut, 0 pour le désactiver, « Plus tard » le repousse de 7 jours) n'apparaît que s'il y a des achats, et la date d'export n'est enregistrée qu'une fois le fichier réellement remis (pas si l'utilisateur ferme le menu de partage). Les réglages et, plus tard, la clé d'IA ne sont jamais exportés.
++
+ ### US-010 — Être prévenu d'une nouvelle version
+ 
+ En tant qu'utilisateur, je veux savoir qu'une nouvelle version est disponible et choisir quand l'appliquer afin de ne pas perdre une saisie en cours.
+diff --git a/src/Wasl.Application/IBackupService.cs b/src/Wasl.Application/IBackupService.cs
+new file mode 100644
+index 0000000..5ed2fbf
+--- /dev/null
++++ b/src/Wasl.Application/IBackupService.cs
+@@ -0,0 +1,88 @@
++namespace Wasl.Application;
++
++/// <summary>Raison pour laquelle un fichier de sauvegarde ne peut pas être importé.</summary>
++public enum BackupProblem
++{
++    /// <summary>Le contenu n'est pas du JSON.</summary>
++    NotJson,
++
++    /// <summary>JSON valide, mais pas une sauvegarde Wasl.</summary>
++    NotAWaslBackup,
++
++    /// <summary>Format de fichier plus récent que cette version de l'application.</summary>
++    FormatTooNew,
++
++    /// <summary>Données créées par une version plus récente de l'application (schéma plus récent).</summary>
++    SchemaTooNew,
++
++    /// <summary>Le fichier contient une collection que cette version ne sait pas ranger.</summary>
++    UnknownCollection,
++
++    /// <summary>Des documents n'ont pas d'identifiant ou de date de modification valides.</summary>
++    InvalidDocument,
++}
++
++/// <param name="Detail">Précision : nom de la collection, nombre de documents invalides, numéro de version.</param>
++public sealed record BackupIssue(BackupProblem Problem, string? Detail = null);
++
++/// <summary>Écriture prévue par un import, calculée à l'aperçu.</summary>
++public sealed record PlannedWrite(string Collection, string Id, string Json, bool IsNew);
++
++/// <summary>Comptes d'une collection pour un import.</summary>
++/// <param name="ToAdd">Documents inconnus ici, qui seront ajoutés.</param>
++/// <param name="ToUpdate">Documents connus mais plus récents dans le fichier, qui remplaceront la version d'ici.</param>
++/// <param name="Skipped">Documents déjà à jour ici, ou plus récents ici : ils ne changent pas.</param>
++public sealed record CollectionImport(string Collection, int ToAdd, int ToUpdate, int Skipped);
++
++/// <summary>Aperçu d'un import : ce qu'il ferait, sans rien écrire.</summary>
++public sealed record ImportPreview(
++    IReadOnlyList<BackupIssue> Issues,
++    DateTimeOffset? ExportedAt,
++    IReadOnlyList<CollectionImport> Collections,
++    IReadOnlyList<PlannedWrite> Writes)
++{
++    public bool CanApply => Issues.Count == 0;
++
++    public int ToAdd => Collections.Sum(c => c.ToAdd);
++
++    public int ToUpdate => Collections.Sum(c => c.ToUpdate);
++
++    public int Skipped => Collections.Sum(c => c.Skipped);
++}
++
++/// <summary>Ce qu'un import a réellement écrit.</summary>
++public sealed record ImportResult(int Added, int Updated, int Skipped);
++
++/// <summary>État de la sauvegarde sur cet appareil.</summary>
++/// <param name="ReminderDays">Délai du rappel en jours ; 0 si désactivé.</param>
++/// <param name="DaysSinceExport">Jours entiers depuis le dernier export ; null s'il n'y en a jamais eu.</param>
++public sealed record BackupStatus(DateTimeOffset? LastExportAt, int ReminderDays, bool ReminderDue, int? DaysSinceExport);
++
++/// <summary>Sauvegarde et restauration des données de l'utilisateur (US-009).</summary>
++public interface IBackupService
++{
++    /// <summary>Fichier JSON versionné contenant toutes les données, suppressions logiques comprises. N'enregistre rien.</summary>
++    Task<TextFile> ExportAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>À appeler une fois le fichier réellement remis à l'utilisateur : date l'export et repousse le rappel.</summary>
++    Task MarkExportedAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>Lit le fichier et dit ce que l'import ferait. N'écrit rien et ne lève pas d'exception pour un fichier invalide.</summary>
++    Task<ImportPreview> PreviewImportAsync(string json, CancellationToken cancellationToken = default);
++
++    /// <summary>
++    /// Fusionne l'aperçu confirmé : ajoute les documents inconnus et remplace ceux dont la version du fichier est plus récente.
++    /// Ne supprime rien. Revérifie chaque document au moment d'écrire.
++    /// </summary>
++    /// <exception cref="InvalidOperationException">L'aperçu contient des problèmes.</exception>
++    Task<ImportResult> ApplyImportAsync(ImportPreview preview, CancellationToken cancellationToken = default);
++
++    Task<BackupStatus> GetStatusAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>Règle le délai du rappel, de 0 (jamais) à 365 jours.</summary>
++    /// <exception cref="ArgumentOutOfRangeException">Délai hors limites.</exception>
++    Task SetReminderDaysAsync(int days, CancellationToken cancellationToken = default);
++
++    /// <summary>Reporte le rappel de quelques jours (bouton « Plus tard »).</summary>
++    Task SnoozeReminderAsync(CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Application/TextFile.cs b/src/Wasl.Application/TextFile.cs
+new file mode 100644
+index 0000000..b3fe9b2
+--- /dev/null
++++ b/src/Wasl.Application/TextFile.cs
+@@ -0,0 +1,30 @@
++namespace Wasl.Application;
++
++/// <summary>Fichier texte à remettre à l'utilisateur (sauvegarde JSON).</summary>
++public sealed record TextFile(string Name, string MimeType, string Content);
++
++/// <summary>Ce qui s'est passé quand on a remis un fichier à l'utilisateur.</summary>
++public enum FileSaveResult
++{
++    /// <summary>Téléchargé ou enregistré par le navigateur.</summary>
++    Saved,
++
++    /// <summary>Envoyé vers une application choisie par l'utilisateur (partage du système).</summary>
++    Shared,
++
++    /// <summary>L'utilisateur a fermé la fenêtre de partage : rien n'a été remis.</summary>
++    Cancelled,
++}
++
++/// <summary>Remet un fichier à l'utilisateur. Chaque hôte fait à sa façon (navigateur, MAUI).</summary>
++public interface IFileSaver
++{
++    /// <summary>Vrai si l'appareil sait partager un fichier (menu de partage du système).</summary>
++    Task<bool> CanShareAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>Enregistre le fichier (téléchargement).</summary>
++    Task<FileSaveResult> SaveAsync(TextFile file, CancellationToken cancellationToken = default);
++
++    /// <summary>Partage le fichier ; se rabat sur l'enregistrement si le partage échoue.</summary>
++    Task<FileSaveResult> ShareAsync(TextFile file, CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Client.Core/DependencyInjection.cs b/src/Wasl.Client.Core/DependencyInjection.cs
+index 11995a2..d66b39c 100644
+--- a/src/Wasl.Client.Core/DependencyInjection.cs
++++ b/src/Wasl.Client.Core/DependencyInjection.cs
+@@ -8,10 +8,11 @@ namespace Wasl.Client.Core;
+ 
+ public static class DependencyInjection
+ {
+-    /// <summary>Enregistre les services du client : horloge système. Les dépôts s'ajoutent avec <see cref="AddRepository{T}"/>.</summary>
++    /// <summary>Enregistre les services du client : horloge système, sauvegarde (qui demande le dépôt de <see cref="AppSettings"/>). Les dépôts s'ajoutent avec <see cref="AddRepository{T}"/>.</summary>
+     public static IServiceCollection AddWaslClientCore(this IServiceCollection services)
+     {
+         services.TryAddSingleton(TimeProvider.System);
++        services.TryAddSingleton<IBackupService, BackupService>();
+         return services;
+     }
+ 
+diff --git a/src/Wasl.Client.Core/Storage/BackupFormat.cs b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+new file mode 100644
+index 0000000..98bae3a
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+@@ -0,0 +1,19 @@
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Format du fichier de sauvegarde. Toute collection créée par une migration doit être classée ici, soit dans les données
++/// sauvegardées, soit dans les données propres à l'appareil : un test échoue sinon, pour ne jamais oublier d'exporter.
++/// </summary>
++public static class BackupFormat
++{
++    public const string Name = "wasl-backup";
++
++    /// <summary>Version du format du fichier. À augmenter si la forme du fichier change (pas si le schéma des données change).</summary>
++    public const int Version = 1;
++
++    /// <summary>Collections exportées et importées.</summary>
++    public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts"];
++
++    /// <summary>Collections propres à l'appareil, jamais exportées (réglages, plus tard la clé d'IA).</summary>
++    public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings"];
++}
+diff --git a/src/Wasl.Client.Core/Storage/BackupService.cs b/src/Wasl.Client.Core/Storage/BackupService.cs
+new file mode 100644
+index 0000000..3437c6d
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/BackupService.cs
+@@ -0,0 +1,345 @@
++using System.Globalization;
++using System.Text.Encodings.Web;
++using System.Text.Json;
++using System.Text.Json.Nodes;
++using Wasl.Application;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Sauvegarde et restauration (US-009). Le fichier garde les documents tels qu'ils sont stockés, suppressions logiques
++/// comprises : une suppression faite sur un appareil se propage donc à l'autre à l'import. L'import ne supprime jamais rien
++/// et ne remplace un document que si celui du fichier est strictement plus récent (<c>updatedAt</c>).
++/// </summary>
++public sealed class BackupService(IDocumentStore store, IRepository<AppSettings> settings, TimeProvider timeProvider) : IBackupService
++{
++    /// <summary>Durée du report du rappel (bouton « Plus tard »).</summary>
++    internal const int SnoozeDays = 7;
++
++    private const int MaxReminderDays = 365;
++
++    private static readonly JsonSerializerOptions FileOptions = new()
++    {
++        WriteIndented = true,
++        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
++    };
++
++    // Les documents importés sont rangés en JSON compact, comme ceux que le dépôt écrit lui-même.
++    private static readonly JsonSerializerOptions CompactOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
++
++    public async Task<TextFile> ExportAsync(CancellationToken cancellationToken = default)
++    {
++        var now = timeProvider.GetUtcNow();
++        var collections = new JsonObject();
++
++        foreach (var collection in BackupFormat.BackedUpCollections)
++        {
++            var documents = new List<(string Id, JsonNode Node)>();
++            foreach (var json in await store.ListAsync(collection, cancellationToken))
++            {
++                var node = JsonNode.Parse(json)!;
++                documents.Add((node["id"]!.GetValue<string>(), node));
++            }
++
++            var sorted = new JsonArray();
++            foreach (var (_, node) in documents.OrderBy(d => d.Id, StringComparer.Ordinal))
++            {
++                sorted.Add(node);
++            }
++
++            collections[collection] = sorted;
++        }
++
++        var root = new JsonObject
++        {
++            ["format"] = BackupFormat.Name,
++            ["formatVersion"] = BackupFormat.Version,
++            ["appVersion"] = AppInfo.Version,
++            ["schemaVersion"] = SchemaMigrations.CurrentVersion,
++            ["exportedAt"] = now.ToString("O", CultureInfo.InvariantCulture),
++            ["collections"] = collections,
++        };
++
++        var localDate = timeProvider.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
++        return new TextFile($"wasl-sauvegarde-{localDate}.json", "application/json", root.ToJsonString(FileOptions));
++    }
++
++    public async Task MarkExportedAsync(CancellationToken cancellationToken = default)
++    {
++        var current = await LoadSettingsAsync(cancellationToken);
++        current.LastExportAt = timeProvider.GetUtcNow();
++        current.ReminderSnoozedUntil = null;
++        await settings.UpdateAsync(current, cancellationToken);
++    }
++
++    public async Task<ImportPreview> PreviewImportAsync(string json, CancellationToken cancellationToken = default)
++    {
++        JsonDocument document;
++        try
++        {
++            document = JsonDocument.Parse(json);
++        }
++        catch (JsonException)
++        {
++            return Rejected(BackupProblem.NotJson);
++        }
++
++        using (document)
++        {
++            var root = document.RootElement;
++            if (root.ValueKind != JsonValueKind.Object
++                || !IsString(root, "format", BackupFormat.Name)
++                || !TryGetInt(root, "formatVersion", out var formatVersion)
++                || !TryGetInt(root, "schemaVersion", out var schemaVersion)
++                || !root.TryGetProperty("collections", out var collections)
++                || collections.ValueKind != JsonValueKind.Object)
++            {
++                return Rejected(BackupProblem.NotAWaslBackup);
++            }
++
++            if (formatVersion > BackupFormat.Version)
++            {
++                return Rejected(BackupProblem.FormatTooNew, formatVersion.ToString(CultureInfo.InvariantCulture));
++            }
++
++            if (schemaVersion > SchemaMigrations.CurrentVersion)
++            {
++                return Rejected(BackupProblem.SchemaTooNew, schemaVersion.ToString(CultureInfo.InvariantCulture));
++            }
++
++            DateTimeOffset? exportedAt = root.TryGetProperty("exportedAt", out var exported)
++                && exported.ValueKind == JsonValueKind.String && exported.TryGetDateTimeOffset(out var parsed)
++                    ? parsed
++                    : null;
++
++            return await PlanAsync(collections, exportedAt, cancellationToken);
++        }
++    }
++
++    public async Task<ImportResult> ApplyImportAsync(ImportPreview preview, CancellationToken cancellationToken = default)
++    {
++        ArgumentNullException.ThrowIfNull(preview);
++        if (!preview.CanApply)
++        {
++            throw new InvalidOperationException("Cet import contient des problèmes : il ne peut pas être appliqué.");
++        }
++
++        int added = 0, updated = 0, skipped = 0;
++        foreach (var write in preview.Writes)
++        {
++            if (!BackupFormat.BackedUpCollections.Contains(write.Collection))
++            {
++                throw new InvalidOperationException($"La collection « {write.Collection} » n'est pas importable.");
++            }
++
++            // Le stockage a pu changer depuis l'aperçu : on revérifie à l'instant d'écrire.
++            var existing = await store.GetAsync(write.Collection, write.Id, cancellationToken);
++            var incoming = UpdatedAtOf(write.Json);
++            if (existing is null)
++            {
++                await store.PutAsync(write.Collection, write.Json, cancellationToken);
++                added++;
++            }
++            else if (incoming > UpdatedAtOf(existing))
++            {
++                await store.PutAsync(write.Collection, write.Json, cancellationToken);
++                updated++;
++            }
++            else
++            {
++                skipped++;
++            }
++        }
++
++        return new ImportResult(added, updated, skipped + preview.Skipped);
++    }
++
++    public async Task<BackupStatus> GetStatusAsync(CancellationToken cancellationToken = default)
++    {
++        var current = await LoadSettingsAsync(cancellationToken);
++        var now = timeProvider.GetUtcNow();
++        var days = current.BackupReminderDays;
++        var baseline = current.LastExportAt ?? current.CreatedAt;
++
++        var due = days > 0
++            && now >= baseline.AddDays(days)
++            && (current.ReminderSnoozedUntil is null || now >= current.ReminderSnoozedUntil)
++            && await HasDataAsync(cancellationToken);
++
++        int? sinceExport = current.LastExportAt is { } last ? Math.Max(0, (int)(now - last).TotalDays) : null;
++        return new BackupStatus(current.LastExportAt, days, due, sinceExport);
++    }
++
++    public async Task SetReminderDaysAsync(int days, CancellationToken cancellationToken = default)
++    {
++        ArgumentOutOfRangeException.ThrowIfNegative(days);
++        ArgumentOutOfRangeException.ThrowIfGreaterThan(days, MaxReminderDays);
++
++        var current = await LoadSettingsAsync(cancellationToken);
++        current.BackupReminderDays = days;
++        await settings.UpdateAsync(current, cancellationToken);
++    }
++
++    public async Task SnoozeReminderAsync(CancellationToken cancellationToken = default)
++    {
++        var current = await LoadSettingsAsync(cancellationToken);
++        current.ReminderSnoozedUntil = timeProvider.GetUtcNow().AddDays(SnoozeDays);
++        await settings.UpdateAsync(current, cancellationToken);
++    }
++
++    private async Task<ImportPreview> PlanAsync(JsonElement collections, DateTimeOffset? exportedAt, CancellationToken cancellationToken)
++    {
++        var issues = new List<BackupIssue>();
++        var counts = new List<CollectionImport>();
++        var writes = new List<PlannedWrite>();
++
++        foreach (var property in collections.EnumerateObject())
++        {
++            if (!BackupFormat.BackedUpCollections.Contains(property.Name))
++            {
++                issues.Add(new BackupIssue(BackupProblem.UnknownCollection, property.Name));
++                continue;
++            }
++
++            if (property.Value.ValueKind != JsonValueKind.Array)
++            {
++                issues.Add(new BackupIssue(BackupProblem.InvalidDocument, property.Name));
++                continue;
++            }
++
++            var invalid = 0;
++            var incoming = new Dictionary<string, (string Json, DateTimeOffset UpdatedAt)>(StringComparer.Ordinal);
++            foreach (var element in property.Value.EnumerateArray())
++            {
++                if (!TryReadKey(element, out var id, out var updatedAt))
++                {
++                    invalid++;
++                }
++                else if (!incoming.TryGetValue(id, out var seen) || updatedAt > seen.UpdatedAt)
++                {
++                    // Un même identifiant deux fois dans le fichier : la version la plus récente gagne.
++                    incoming[id] = (JsonSerializer.Serialize(element, CompactOptions), updatedAt);
++                }
++            }
++
++            if (invalid > 0)
++            {
++                issues.Add(new BackupIssue(BackupProblem.InvalidDocument, $"{property.Name}: {invalid}"));
++                continue;
++            }
++
++            var local = await LocalUpdatedAtAsync(property.Name, cancellationToken);
++            int add = 0, update = 0, skip = 0;
++            foreach (var (id, (documentJson, updatedAt)) in incoming.OrderBy(pair => pair.Key, StringComparer.Ordinal))
++            {
++                if (!local.TryGetValue(id, out var current))
++                {
++                    add++;
++                    writes.Add(new PlannedWrite(property.Name, id, documentJson, IsNew: true));
++                }
++                else if (updatedAt > current)
++                {
++                    update++;
++                    writes.Add(new PlannedWrite(property.Name, id, documentJson, IsNew: false));
++                }
++                else
++                {
++                    skip++;
++                }
++            }
++
++            counts.Add(new CollectionImport(property.Name, add, update, skip));
++        }
++
++        return new ImportPreview(issues, exportedAt, counts, writes);
++    }
++
++    private async Task<Dictionary<string, DateTimeOffset>> LocalUpdatedAtAsync(string collection, CancellationToken cancellationToken)
++    {
++        var result = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
++        foreach (var json in await store.ListAsync(collection, cancellationToken))
++        {
++            using var document = JsonDocument.Parse(json);
++            result[document.RootElement.GetProperty("id").GetString()!] = document.RootElement.GetProperty("updatedAt").GetDateTimeOffset();
++        }
++
++        return result;
++    }
++
++    private async Task<bool> HasDataAsync(CancellationToken cancellationToken)
++    {
++        foreach (var collection in BackupFormat.BackedUpCollections)
++        {
++            if ((await store.ListAsync(collection, cancellationToken)).Count > 0)
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    private async Task<AppSettings> LoadSettingsAsync(CancellationToken cancellationToken)
++    {
++        var existing = await settings.GetAsync(AppSettings.SingletonId, cancellationToken);
++        if (existing is not null)
++        {
++            return existing;
++        }
++
++        try
++        {
++            var created = new AppSettings();
++            await settings.AddAsync(created, cancellationToken);
++            return created;
++        }
++        catch (InvalidOperationException)
++        {
++            // Créé entre-temps par un autre appel.
++            return await settings.GetAsync(AppSettings.SingletonId, cancellationToken)
++                ?? throw new InvalidOperationException("Réglages locaux illisibles.");
++        }
++    }
++
++    /// <summary>L'identifiant doit être un GUID écrit en minuscules, forme que le stockage utilise comme clé.</summary>
++    private static bool TryReadKey(JsonElement element, out string id, out DateTimeOffset updatedAt)
++    {
++        id = string.Empty;
++        updatedAt = default;
++        if (element.ValueKind != JsonValueKind.Object
++            || !element.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.String
++            || !element.TryGetProperty("updatedAt", out var updatedElement) || updatedElement.ValueKind != JsonValueKind.String
++            || !updatedElement.TryGetDateTimeOffset(out updatedAt))
++        {
++            return false;
++        }
++
++        var text = idElement.GetString();
++        if (!Guid.TryParse(text, out var guid) || text != guid.ToString())
++        {
++            return false;
++        }
++
++        id = text;
++        return true;
++    }
++
++    private static DateTimeOffset UpdatedAtOf(string json)
++    {
++        using var document = JsonDocument.Parse(json);
++        return document.RootElement.GetProperty("updatedAt").GetDateTimeOffset();
++    }
++
++    private static bool IsString(JsonElement root, string name, string expected) =>
++        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() == expected;
++
++    private static bool TryGetInt(JsonElement root, string name, out int value)
++    {
++        value = 0;
++        return root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value);
++    }
++
++    private static ImportPreview Rejected(BackupProblem problem, string? detail = null) =>
++        new([new BackupIssue(problem, detail)], null, [], []);
++}
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+index 7121828..b8fac6a 100644
+--- a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
++++ b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+@@ -15,8 +15,19 @@ public static class SchemaMigrations
+         [
+             new(MigrationKinds.CreateCollection, "receipts"),
+         ]),
++        new(2, "Collection des reglages locaux",
++        [
++            new(MigrationKinds.CreateCollection, "settings"),
++        ]),
+     ];
+ 
++    /// <summary>Toutes les collections créées par les migrations.</summary>
++    public static IReadOnlyList<string> Collections { get; } = All
++        .SelectMany(migration => migration.Operations)
++        .Where(operation => operation.Kind == MigrationKinds.CreateCollection)
++        .Select(operation => operation.Collection)
++        .ToList();
++
+     public static int CurrentVersion => All[^1].Version;
+ 
+     /// <summary>Vérifie qu'un historique est cohérent : versions 1, 2, 3... sans trou, opérations valides.</summary>
+diff --git a/src/Wasl.Client.Core/Wasl.Client.Core.csproj b/src/Wasl.Client.Core/Wasl.Client.Core.csproj
+index 68c1fa4..2305e25 100644
+--- a/src/Wasl.Client.Core/Wasl.Client.Core.csproj
++++ b/src/Wasl.Client.Core/Wasl.Client.Core.csproj
+@@ -11,4 +11,8 @@
+     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
+   </ItemGroup>
+ 
++  <ItemGroup>
++    <InternalsVisibleTo Include="Wasl.Client.Core.Tests" />
++  </ItemGroup>
++
+ </Project>
+diff --git a/src/Wasl.Client.Web/BrowserFileSaver.cs b/src/Wasl.Client.Web/BrowserFileSaver.cs
+new file mode 100644
+index 0000000..c1a2112
+--- /dev/null
++++ b/src/Wasl.Client.Web/BrowserFileSaver.cs
+@@ -0,0 +1,74 @@
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web;
++
++/// <summary>Remet un fichier à l'utilisateur dans le navigateur : téléchargement, ou partage du système si l'appareil le permet.</summary>
++internal sealed class BrowserFileSaver(IJSRuntime js) : IFileSaver, IAsyncDisposable
++{
++    internal const string ModulePath = "./_content/Wasl.Client.Web/js/wasl-files.js";
++
++    private IJSObjectReference? _module;
++
++    public async Task<bool> CanShareAsync(CancellationToken cancellationToken = default)
++    {
++        try
++        {
++            var module = await GetModuleAsync(cancellationToken);
++            return await module.InvokeAsync<bool>("canShareFiles", cancellationToken);
++        }
++        catch (JSException)
++        {
++            return false;
++        }
++    }
++
++    public async Task<FileSaveResult> SaveAsync(TextFile file, CancellationToken cancellationToken = default)
++    {
++        var module = await GetModuleAsync(cancellationToken);
++        await module.InvokeVoidAsync("download", cancellationToken, file.Name, file.MimeType, file.Content);
++        return FileSaveResult.Saved;
++    }
++
++    public async Task<FileSaveResult> ShareAsync(TextFile file, CancellationToken cancellationToken = default)
++    {
++        var module = await GetModuleAsync(cancellationToken);
++        string outcome;
++        try
++        {
++            outcome = await module.InvokeAsync<string>("share", cancellationToken, file.Name, file.MimeType, file.Content);
++        }
++        catch (JSException)
++        {
++            outcome = "failed";
++        }
++
++        switch (outcome)
++        {
++            case "shared":
++                return FileSaveResult.Shared;
++            case "cancelled":
++                return FileSaveResult.Cancelled;
++            default:
++                return await SaveAsync(file, cancellationToken);
++        }
++    }
++
++    private async Task<IJSObjectReference> GetModuleAsync(CancellationToken cancellationToken) =>
++        _module ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
++
++    public async ValueTask DisposeAsync()
++    {
++        if (_module is not null)
++        {
++            try
++            {
++                await _module.DisposeAsync();
++            }
++            catch (JSDisconnectedException)
++            {
++                // Le navigateur est déjà fermé : rien à libérer.
++            }
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Web/DependencyInjection.cs b/src/Wasl.Client.Web/DependencyInjection.cs
+index c55e05b..55ececf 100644
+--- a/src/Wasl.Client.Web/DependencyInjection.cs
++++ b/src/Wasl.Client.Web/DependencyInjection.cs
+@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
+ public static class DependencyInjection
+ {
+     /// <summary>
+-    /// Enregistre le stockage du navigateur (IndexedDB) : le magasin de documents et l'initialiseur appelé au démarrage.
++    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) et la remise de fichiers (téléchargement, partage).
+     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
+     /// </summary>
+     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
+@@ -16,6 +16,7 @@ public static class DependencyInjection
+         services.TryAddSingleton<IndexedDbConnection>();
+         services.TryAddSingleton<IStorageInitializer>(provider => provider.GetRequiredService<IndexedDbConnection>());
+         services.TryAddSingleton<IDocumentStore, IndexedDbDocumentStore>();
++        services.TryAddSingleton<IFileSaver, BrowserFileSaver>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Client.Web/wwwroot/js/wasl-files.js b/src/Wasl.Client.Web/wwwroot/js/wasl-files.js
+new file mode 100644
+index 0000000..d426d4f
+--- /dev/null
++++ b/src/Wasl.Client.Web/wwwroot/js/wasl-files.js
+@@ -0,0 +1,50 @@
++// Remise de fichiers à l'utilisateur : téléchargement et partage système. Aucune dépendance externe.
++// Chargé à la demande par BrowserFileSaver.cs.
++
++function toFile(name, mime, content) {
++  return new File([content], name, { type: mime });
++}
++
++/** Vrai si le navigateur sait partager un fichier JSON (menu de partage du système, surtout sur mobile). */
++export function canShareFiles() {
++  try {
++    if (typeof navigator === "undefined" || typeof navigator.share !== "function" || typeof navigator.canShare !== "function") {
++      return false;
++    }
++
++    return navigator.canShare({ files: [toFile("test.json", "application/json", "{}")] });
++  } catch {
++    return false;
++  }
++}
++
++/** Télécharge le fichier : lien temporaire sur un Blob. */
++export function download(name, mime, content) {
++  const url = URL.createObjectURL(new Blob([content], { type: mime }));
++  try {
++    const link = document.createElement("a");
++    link.href = url;
++    link.download = name;
++    link.style.display = "none";
++    document.body.appendChild(link);
++    link.click();
++    link.remove();
++  } finally {
++    // Laisse au navigateur le temps de démarrer le téléchargement avant de libérer l'adresse.
++    setTimeout(() => URL.revokeObjectURL(url), 10000);
++  }
++}
++
++/** Partage le fichier. Renvoie "shared", "cancelled" (fenêtre fermée) ou "failed" (non pris en charge ou erreur). */
++export async function share(name, mime, content) {
++  if (!canShareFiles()) {
++    return "failed";
++  }
++
++  try {
++    await navigator.share({ files: [toFile(name, mime, content)], title: name });
++    return "shared";
++  } catch (error) {
++    return error && error.name === "AbortError" ? "cancelled" : "failed";
++  }
++}
+diff --git a/src/Wasl.Domain/AppSettings.cs b/src/Wasl.Domain/AppSettings.cs
+new file mode 100644
+index 0000000..dc58ff3
+--- /dev/null
++++ b/src/Wasl.Domain/AppSettings.cs
+@@ -0,0 +1,25 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Réglages locaux de l'application, un seul document par appareil. Jamais exportés ni synchronisés :
++/// ils décrivent cet appareil (dernière sauvegarde faite ici, rappel choisi ici).
++/// </summary>
++public sealed class AppSettings : Entity
++{
++    /// <summary>Identifiant fixe du document unique, pour le retrouver sans le chercher.</summary>
++    public static readonly Guid SingletonId = new("00000000-0000-7000-8000-000000000001");
++
++    public AppSettings()
++    {
++        Id = SingletonId;
++    }
++
++    /// <summary>Délai, en jours, après lequel l'application rappelle de sauvegarder. 0 désactive le rappel.</summary>
++    public int BackupReminderDays { get; set; } = 30;
++
++    /// <summary>Dernier export réussi depuis cet appareil ; null s'il n'y en a jamais eu.</summary>
++    public DateTimeOffset? LastExportAt { get; set; }
++
++    /// <summary>Le rappel est reporté jusqu'à cette date (bouton « Plus tard »).</summary>
++    public DateTimeOffset? ReminderSnoozedUntil { get; set; }
++}
+diff --git a/src/Wasl.UI/Components/BackupReminderBanner.razor b/src/Wasl.UI/Components/BackupReminderBanner.razor
+new file mode 100644
+index 0000000..5a91d0e
+--- /dev/null
++++ b/src/Wasl.UI/Components/BackupReminderBanner.razor
+@@ -0,0 +1,40 @@
++@inject IStringLocalizer<Strings> L
++@inject IBackupService Backup
++
++@if (_status is { ReminderDue: true })
++{
++    <div class="notice" role="status">
++        <p>@ReminderText()</p>
++        <p>
++            <a class="button" href="plus/sauvegarde">@L["Backup_Banner_Action"]</a>
++            <button type="button" class="button button--secondary" @onclick="SnoozeAsync">@L["Backup_Banner_Later"]</button>
++        </p>
++    </div>
++}
++
++@code {
++    private BackupStatus? _status;
++
++    protected override async Task OnInitializedAsync()
++    {
++        try
++        {
++            _status = await Backup.GetStatusAsync();
++        }
++        catch (StorageUnavailableException)
++        {
++            // Un rappel n'est jamais une raison d'empêcher d'ouvrir l'accueil (stockage indisponible).
++            _status = null;
++        }
++    }
++
++    private string ReminderText() => _status?.DaysSinceExport is { } days
++        ? string.Format(L["Backup_Banner_Since"].Value, days)
++        : L["Backup_Banner_Never"].Value;
++
++    private async Task SnoozeAsync()
++    {
++        await Backup.SnoozeReminderAsync();
++        _status = null;
++    }
++}
+diff --git a/src/Wasl.UI/Pages/Backup.razor b/src/Wasl.UI/Pages/Backup.razor
+new file mode 100644
+index 0000000..156ab85
+--- /dev/null
++++ b/src/Wasl.UI/Pages/Backup.razor
+@@ -0,0 +1,221 @@
++@page "/plus/sauvegarde"
++@using Microsoft.AspNetCore.Components.Forms
++@inject IStringLocalizer<Strings> L
++@inject IBackupService BackupService
++@inject IFileSaver Files
++@inject TimeProvider Clock
++
++<PageTitle>@L["Backup_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Backup_Title"]</h1>
++    <p class="muted">@L["Backup_Intro"]</p>
++
++    @if (_message is not null)
++    {
++        <p class="notice notice--ok" role="status">@_message</p>
++    }
++
++    @if (_error is not null)
++    {
++        <p class="notice notice--error" role="alert">@_error</p>
++    }
++
++    <h2>@L["Backup_Export_Title"]</h2>
++    <p class="muted">@LastExportText()</p>
++    <p>
++        <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Backup_Export_Save"]</button>
++        @if (_canShare)
++        {
++            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="ShareAsync">@L["Backup_Export_Share"]</button>
++        }
++    </p>
++
++    <div class="field">
++        <label for="reminder-days">@L["Backup_Reminder_Label"]</label>
++        <input id="reminder-days" type="number" inputmode="numeric" min="0" max="365" step="1" value="@_reminderDays" @onchange="ReminderChangedAsync" />
++        <p class="muted">@L["Backup_Reminder_Hint"]</p>
++    </div>
++
++    <h2>@L["Backup_Import_Title"]</h2>
++    <p class="muted">@L["Backup_Import_Hint"]</p>
++    <div class="field">
++        <label for="backup-file">@L["Backup_Import_File"]</label>
++        <InputFile id="backup-file" accept=".json,application/json" OnChange="FileChosenAsync" disabled="@_busy" />
++    </div>
++
++    @if (_preview is not null)
++    {
++        @if (_preview.CanApply)
++        {
++            <div class="notice" role="status">
++                <p>@string.Format(L["Backup_Preview_Summary"].Value, _preview.ToAdd, _preview.ToUpdate, _preview.Skipped)</p>
++                @if (_preview.ExportedAt is { } exportedAt)
++                {
++                    <p class="muted">@string.Format(L["Backup_Preview_ExportedAt"].Value, LocalTime.Format(exportedAt, Clock.LocalTimeZone))</p>
++                }
++                <p class="muted">@L["Backup_Preview_NoDelete"]</p>
++            </div>
++            <p>
++                <button type="button" class="button" disabled="@(_busy || _preview.ToAdd + _preview.ToUpdate == 0)" @onclick="ApplyAsync">@L["Backup_Import_Apply"]</button>
++                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="CancelImport">@L["Backup_Import_Cancel"]</button>
++            </p>
++        }
++        else
++        {
++            <ul class="notice notice--error" role="alert">
++                @foreach (var issue in _preview.Issues)
++                {
++                    <li>@IssueText(issue)</li>
++                }
++            </ul>
++        }
++    }
++</section>
++
++@code {
++    // Une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; au-delà, ce n'est pas un fichier Wasl.
++    private const long MaxFileBytes = 20 * 1024 * 1024;
++
++    private bool _busy;
++    private bool _canShare;
++    private int _reminderDays;
++    private BackupStatus? _status;
++    private ImportPreview? _preview;
++    private string? _message;
++    private string? _error;
++
++    protected override async Task OnInitializedAsync()
++    {
++        _canShare = await Files.CanShareAsync();
++        await LoadStatusAsync();
++    }
++
++    private async Task LoadStatusAsync()
++    {
++        _status = await BackupService.GetStatusAsync();
++        _reminderDays = _status.ReminderDays;
++    }
++
++    private string LastExportText() => _status switch
++    {
++        null => string.Empty,
++        { LastExportAt: null } => L["Backup_Export_Never"].Value,
++        { LastExportAt: { } last } => string.Format(L["Backup_Export_Last"].Value, LocalTime.Format(last, Clock.LocalTimeZone)),
++    };
++
++    private Task SaveAsync() => ExportAsync(Files.SaveAsync);
++
++    private Task ShareAsync() => ExportAsync(Files.ShareAsync);
++
++    private async Task ExportAsync(Func<TextFile, CancellationToken, Task<FileSaveResult>> deliver)
++    {
++        _busy = true;
++        Clear();
++        try
++        {
++            var file = await BackupService.ExportAsync();
++            var result = await deliver(file, CancellationToken.None);
++            if (result == FileSaveResult.Cancelled)
++            {
++                return;
++            }
++
++            // La date d'export n'est enregistrée qu'une fois le fichier réellement remis.
++            await BackupService.MarkExportedAsync();
++            await LoadStatusAsync();
++            _message = result == FileSaveResult.Shared ? L["Backup_Export_Shared"].Value : L["Backup_Export_Saved"].Value;
++        }
++        catch (Exception exception) when (exception is not OutOfMemoryException)
++        {
++            _error = L["Backup_Export_Failed"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task ReminderChangedAsync(ChangeEventArgs args)
++    {
++        Clear();
++        if (!int.TryParse(args.Value?.ToString(), out var days) || days is < 0 or > 365)
++        {
++            _error = L["Backup_Reminder_Invalid"].Value;
++            return;
++        }
++
++        await BackupService.SetReminderDaysAsync(days);
++        await LoadStatusAsync();
++        _message = L["Backup_Reminder_Saved"].Value;
++    }
++
++    private async Task FileChosenAsync(InputFileChangeEventArgs args)
++    {
++        _busy = true;
++        Clear();
++        _preview = null;
++        try
++        {
++            using var reader = new StreamReader(args.File.OpenReadStream(MaxFileBytes));
++            var json = await reader.ReadToEndAsync();
++            _preview = await BackupService.PreviewImportAsync(json);
++        }
++        catch (IOException)
++        {
++            _error = L["Backup_Import_TooBig"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task ApplyAsync()
++    {
++        if (_preview is not { CanApply: true } preview)
++        {
++            return;
++        }
++
++        _busy = true;
++        Clear();
++        try
++        {
++            var result = await BackupService.ApplyImportAsync(preview);
++            _preview = null;
++            _message = string.Format(L["Backup_Import_Done"].Value, result.Added, result.Updated, result.Skipped);
++        }
++        catch (Exception exception) when (exception is not OutOfMemoryException)
++        {
++            _error = L["Backup_Import_Failed"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private void CancelImport()
++    {
++        _preview = null;
++        Clear();
++    }
++
++    private void Clear()
++    {
++        _message = null;
++        _error = null;
++    }
++
++    private string IssueText(BackupIssue issue) => issue.Problem switch
++    {
++        BackupProblem.NotJson => L["Backup_Problem_NotJson"].Value,
++        BackupProblem.NotAWaslBackup => L["Backup_Problem_NotWasl"].Value,
++        BackupProblem.FormatTooNew => string.Format(L["Backup_Problem_FormatTooNew"].Value, issue.Detail),
++        BackupProblem.SchemaTooNew => string.Format(L["Backup_Problem_SchemaTooNew"].Value, issue.Detail),
++        BackupProblem.UnknownCollection => string.Format(L["Backup_Problem_UnknownCollection"].Value, issue.Detail),
++        BackupProblem.InvalidDocument => string.Format(L["Backup_Problem_InvalidDocument"].Value, issue.Detail),
++        _ => L["Backup_Problem_NotWasl"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Pages/Home.razor b/src/Wasl.UI/Pages/Home.razor
+index 1ee1abc..4aba997 100644
+--- a/src/Wasl.UI/Pages/Home.razor
++++ b/src/Wasl.UI/Pages/Home.razor
+@@ -5,6 +5,7 @@
+ 
+ <section class="page">
+     <h1>@L["Home_Title"]</h1>
++    <BackupReminderBanner />
+     <p>@L["Home_Welcome"]</p>
+     <p>
+         <a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a>
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index 6e6f3d3..b4a9f1f 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -15,6 +15,10 @@
+         <dd>@AppInfo.Version</dd>
+     </dl>
+ 
++    <h2>@L["Backup_Title"]</h2>
++    <p class="muted">@L["More_Backup_Hint"]</p>
++    <p><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></p>
++
+     <h2>@L["Storage_Title"]</h2>
+     <dl class="facts">
+         <dt>@L["Storage_Persistence"]</dt>
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 2c85751..049972f 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -196,4 +196,41 @@
+   <data name="Spending_ByStore" xml:space="preserve"><value>Par enseigne</value></data>
+   <data name="Spending_Empty" xml:space="preserve"><value>Aucun achat en {0}.</value></data>
+   <data name="Spending_Empty_Hint" xml:space="preserve"><value>Les achats que tu saisis, avec ou sans ticket, apparaissent ici.</value></data>
++  <data name="Backup_Title" xml:space="preserve"><value>Sauvegarde</value></data>
++  <data name="Backup_Intro" xml:space="preserve"><value>Tes données sont rangées dans ce navigateur. Un fichier de sauvegarde te permet de les retrouver si le navigateur les efface ou si tu changes d'appareil.</value></data>
++  <data name="Backup_Export_Title" xml:space="preserve"><value>Enregistrer une sauvegarde</value></data>
++  <data name="Backup_Export_Save" xml:space="preserve"><value>Enregistrer le fichier</value></data>
++  <data name="Backup_Export_Share" xml:space="preserve"><value>Partager le fichier</value></data>
++  <data name="Backup_Export_Never" xml:space="preserve"><value>Aucune sauvegarde n'a encore été faite sur cet appareil.</value></data>
++  <data name="Backup_Export_Last" xml:space="preserve"><value>Dernière sauvegarde : {0}.</value></data>
++  <data name="Backup_Export_Saved" xml:space="preserve"><value>Sauvegarde enregistrée. Garde le fichier en lieu sûr (cloud, clé USB, e-mail).</value></data>
++  <data name="Backup_Export_Shared" xml:space="preserve"><value>Sauvegarde partagée.</value></data>
++  <data name="Backup_Export_Failed" xml:space="preserve"><value>La sauvegarde a échoué. Tes données n'ont pas changé ; réessaie.</value></data>
++  <data name="Backup_Reminder_Label" xml:space="preserve"><value>Me rappeler de sauvegarder après (jours)</value></data>
++  <data name="Backup_Reminder_Hint" xml:space="preserve"><value>0 désactive le rappel. Il apparaît sur l'accueil quand tu as des achats et aucune sauvegarde récente.</value></data>
++  <data name="Backup_Reminder_Saved" xml:space="preserve"><value>Rappel enregistré.</value></data>
++  <data name="Backup_Reminder_Invalid" xml:space="preserve"><value>Indique un nombre de jours entre 0 et 365.</value></data>
++  <data name="Backup_Import_Title" xml:space="preserve"><value>Restaurer une sauvegarde</value></data>
++  <data name="Backup_Import_Hint" xml:space="preserve"><value>Choisis un fichier de sauvegarde Wasl. Tu verras ce qu'il contient avant que quoi que ce soit change.</value></data>
++  <data name="Backup_Import_File" xml:space="preserve"><value>Fichier de sauvegarde</value></data>
++  <data name="Backup_Import_TooBig" xml:space="preserve"><value>Ce fichier est trop gros pour être une sauvegarde Wasl.</value></data>
++  <data name="Backup_Import_Apply" xml:space="preserve"><value>Fusionner avec mes données</value></data>
++  <data name="Backup_Import_Cancel" xml:space="preserve"><value>Annuler</value></data>
++  <data name="Backup_Import_Done" xml:space="preserve"><value>Import terminé : {0} ajouté(s), {1} mis à jour, {2} inchangé(s).</value></data>
++  <data name="Backup_Import_Failed" xml:space="preserve"><value>L'import a échoué en cours de route. Rien n'a été supprimé ; tu peux réessayer, les achats déjà importés ne seront pas dupliqués.</value></data>
++  <data name="Backup_Preview_Summary" xml:space="preserve"><value>Ce fichier ajoutera {0} achat(s) et mettra à jour {1} achat(s). {2} sont déjà à jour ici.</value></data>
++  <data name="Backup_Preview_ExportedAt" xml:space="preserve"><value>Sauvegarde faite le {0}.</value></data>
++  <data name="Backup_Preview_NoDelete" xml:space="preserve"><value>Rien n'est supprimé : pour un achat présent des deux côtés, la modification la plus récente est gardée.</value></data>
++  <data name="Backup_Problem_NotJson" xml:space="preserve"><value>Ce fichier n'est pas un fichier JSON lisible.</value></data>
++  <data name="Backup_Problem_NotWasl" xml:space="preserve"><value>Ce fichier n'est pas une sauvegarde Wasl.</value></data>
++  <data name="Backup_Problem_FormatTooNew" xml:space="preserve"><value>Cette sauvegarde utilise un format plus récent (version {0}). Mets Wasl à jour avant de l'importer.</value></data>
++  <data name="Backup_Problem_SchemaTooNew" xml:space="preserve"><value>Cette sauvegarde vient d'une version plus récente de Wasl (données version {0}). Mets Wasl à jour avant de l'importer.</value></data>
++  <data name="Backup_Problem_UnknownCollection" xml:space="preserve"><value>Le fichier contient des données que cette version ne connaît pas : {0}.</value></data>
++  <data name="Backup_Problem_InvalidDocument" xml:space="preserve"><value>Des éléments du fichier sont abîmés ou incomplets ({0}). Rien ne peut être importé.</value></data>
++  <data name="Backup_Banner_Since" xml:space="preserve"><value>Ta dernière sauvegarde date de {0} jour(s). Pense à en faire une.</value></data>
++  <data name="Backup_Banner_Never" xml:space="preserve"><value>Tu n'as encore jamais sauvegardé tes données. Pense à en faire une.</value></data>
++  <data name="Backup_Banner_Action" xml:space="preserve"><value>Sauvegarder</value></data>
++  <data name="Backup_Banner_Later" xml:space="preserve"><value>Plus tard</value></data>
++  <data name="More_Backup_Hint" xml:space="preserve"><value>Enregistre tes données dans un fichier, ou restaure-les.</value></data>
++  <data name="More_Backup_Link" xml:space="preserve"><value>Ouvrir la sauvegarde</value></data>
+ </root>
+diff --git a/src/Wasl.Web/Program.cs b/src/Wasl.Web/Program.cs
+index 43563fe..79215e3 100644
+--- a/src/Wasl.Web/Program.cs
++++ b/src/Wasl.Web/Program.cs
+@@ -16,6 +16,7 @@ builder.Services
+     .AddWaslClientCore()
+     .AddWaslBrowserStorage()
+     .AddDocumentRepository<Receipt>("receipts")
++    .AddDocumentRepository<AppSettings>("settings")
+     .AddWaslUi();
+ 
+ await builder.Build().RunAsync();
+diff --git a/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+new file mode 100644
+index 0000000..e9b19b3
+--- /dev/null
++++ b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+@@ -0,0 +1,591 @@
++using System.Text.Json;
++using System.Text.Json.Nodes;
++using AwesomeAssertions;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Tests;
++
++public class BackupServiceTests
++{
++    private const string IdA = "01930000-0000-7000-8000-00000000000a";
++    private const string IdB = "01930000-0000-7000-8000-00000000000b";
++    private const string IdC = "01930000-0000-7000-8000-00000000000c";
++
++    private static readonly DateTimeOffset Start = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
++
++    private sealed record Sut(BackupService Service, InMemoryDocumentStore Store, TestClock Clock);
++
++    private static Sut CreateSut(InMemoryDocumentStore? store = null, DateTimeOffset? now = null)
++    {
++        store ??= new InMemoryDocumentStore();
++        var clock = new TestClock(now ?? Start);
++        var settings = new DocumentRepository<AppSettings>(store, "settings", clock);
++        return new Sut(new BackupService(store, settings, clock), store, clock);
++    }
++
++    private static string Doc(string id, DateTimeOffset updatedAt, string store = "Carrefour", bool deleted = false)
++    {
++        var deletedAt = deleted ? $"\"{updatedAt:O}\"" : "null";
++        return $$"""{"id":"{{id}}","createdAt":"2026-12-01T08:00:00+00:00","updatedAt":"{{updatedAt:O}}","deletedAt":{{deletedAt}},"storeName":"{{store}}"}""";
++    }
++
++    private static string BackupFile(string[] receipts, int formatVersion = 1, int? schemaVersion = null, string format = "wasl-backup", string extraCollections = "") =>
++        "{\"format\":\"" + format + "\",\"formatVersion\":" + formatVersion
++        + ",\"schemaVersion\":" + (schemaVersion ?? SchemaMigrations.CurrentVersion)
++        + ",\"exportedAt\":\"2026-12-06T10:00:00+00:00\",\"collections\":{\"receipts\":[" + string.Join(",", receipts) + "]" + extraCollections + "}}";
++
++    private static async Task Put(Sut sut, string json) => await sut.Store.PutAsync("receipts", json);
++
++    private static string StoreNameOf(Sut sut, string id) =>
++        JsonDocument.Parse(sut.Store.Documents("receipts")[id]).RootElement.GetProperty("storeName").GetString()!;
++
++    // ---- Export ----
++
++    [Fact]
++    public async Task ExportAsync_names_the_file_after_the_local_date()
++    {
++        // Arrange
++        var sut = CreateSut(now: new DateTimeOffset(2026, 12, 31, 23, 30, 0, TimeSpan.Zero));
++
++        // Act
++        var file = await sut.Service.ExportAsync();
++
++        // Assert
++        file.Name.Should().Be("wasl-sauvegarde-2027-01-01.json");
++        file.MimeType.Should().Be("application/json");
++    }
++
++    [Fact]
++    public async Task ExportAsync_writes_a_versioned_header_and_every_receipt()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++
++        // Act
++        var file = await sut.Service.ExportAsync();
++
++        // Assert
++        using var parsed = JsonDocument.Parse(file.Content);
++        var root = parsed.RootElement;
++        root.GetProperty("format").GetString().Should().Be("wasl-backup");
++        root.GetProperty("formatVersion").GetInt32().Should().Be(BackupFormat.Version);
++        root.GetProperty("schemaVersion").GetInt32().Should().Be(SchemaMigrations.CurrentVersion);
++        root.GetProperty("exportedAt").GetDateTimeOffset().Should().Be(Start);
++        root.GetProperty("collections").GetProperty("receipts").GetArrayLength().Should().Be(1);
++    }
++
++    [Fact]
++    public async Task ExportAsync_keeps_deleted_receipts_so_that_deletions_travel()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, deleted: true));
++
++        // Act
++        var file = await sut.Service.ExportAsync();
++
++        // Assert
++        using var parsed = JsonDocument.Parse(file.Content);
++        var receipt = parsed.RootElement.GetProperty("collections").GetProperty("receipts")[0];
++        receipt.GetProperty("deletedAt").ValueKind.Should().Be(JsonValueKind.String);
++    }
++
++    [Fact]
++    public async Task ExportAsync_sorts_receipts_by_id_and_leaves_local_settings_out()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdB, Start));
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.SetReminderDaysAsync(10);
++
++        // Act
++        var file = await sut.Service.ExportAsync();
++
++        // Assert
++        using var parsed = JsonDocument.Parse(file.Content);
++        var collections = parsed.RootElement.GetProperty("collections");
++        collections.EnumerateObject().Select(p => p.Name).Should().Equal("receipts");
++        collections.GetProperty("receipts").EnumerateArray().Select(r => r.GetProperty("id").GetString()).Should().Equal(IdA, IdB);
++    }
++
++    [Fact]
++    public async Task ExportAsync_does_not_touch_the_stored_data_nor_the_last_export_date()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++
++        // Act
++        await sut.Service.ExportAsync();
++
++        // Assert
++        (await sut.Service.GetStatusAsync()).LastExportAt.Should().BeNull();
++    }
++
++    // ---- Aperçu : fichiers refusés ----
++
++    [Fact]
++    public async Task PreviewImportAsync_rejects_text_that_is_not_json()
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync("ceci n'est pas du json");
++
++        // Assert
++        preview.CanApply.Should().BeFalse();
++        preview.Issues.Should().ContainSingle().Which.Problem.Should().Be(BackupProblem.NotJson);
++    }
++
++    [Theory]
++    [InlineData("[]")]
++    [InlineData("{}")]
++    [InlineData("""{"format":"autre-chose","formatVersion":1,"schemaVersion":1,"collections":{}}""")]
++    [InlineData("""{"format":"wasl-backup","schemaVersion":1,"collections":{}}""")]
++    [InlineData("""{"format":"wasl-backup","formatVersion":1,"schemaVersion":1}""")]
++    public async Task PreviewImportAsync_rejects_valid_json_that_is_not_a_wasl_backup(string json)
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(json);
++
++        // Assert
++        preview.Issues.Should().ContainSingle().Which.Problem.Should().Be(BackupProblem.NotAWaslBackup);
++    }
++
++    [Fact]
++    public async Task PreviewImportAsync_reports_a_file_format_newer_than_this_app()
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([], formatVersion: BackupFormat.Version + 1));
++
++        // Assert
++        var issue = preview.Issues.Should().ContainSingle().Subject;
++        issue.Problem.Should().Be(BackupProblem.FormatTooNew);
++        issue.Detail.Should().Be((BackupFormat.Version + 1).ToString());
++    }
++
++    [Fact]
++    public async Task PreviewImportAsync_reports_data_from_a_newer_schema()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var newer = SchemaMigrations.CurrentVersion + 1;
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdA, Start)], schemaVersion: newer));
++
++        // Assert
++        var issue = preview.Issues.Should().ContainSingle().Subject;
++        issue.Problem.Should().Be(BackupProblem.SchemaTooNew);
++        issue.Detail.Should().Be(newer.ToString());
++        preview.Writes.Should().BeEmpty();
++    }
++
++    [Theory]
++    [InlineData("settings")]
++    [InlineData("inconnue")]
++    public async Task PreviewImportAsync_refuses_collections_it_does_not_import(string collection)
++    {
++        // Arrange
++        var sut = CreateSut();
++        var file = BackupFile([], extraCollections: $$""","{{collection}}":[{"id":"{{IdA}}","updatedAt":"2026-12-01T08:00:00+00:00"}]""");
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(file);
++
++        // Assert
++        preview.CanApply.Should().BeFalse();
++        preview.Issues.Should().ContainSingle().Which.Should().Be(new BackupIssue(BackupProblem.UnknownCollection, collection));
++    }
++
++    [Theory]
++    [InlineData("""{"updatedAt":"2026-12-01T08:00:00+00:00"}""")]
++    [InlineData("""{"id":"pas-un-guid","updatedAt":"2026-12-01T08:00:00+00:00"}""")]
++    [InlineData("""{"id":"01930000-0000-7000-8000-00000000000A","updatedAt":"2026-12-01T08:00:00+00:00"}""")]
++    [InlineData("""{"id":"01930000-0000-7000-8000-00000000000a"}""")]
++    [InlineData("""{"id":"01930000-0000-7000-8000-00000000000a","updatedAt":"hier"}""")]
++    [InlineData("42")]
++    public async Task PreviewImportAsync_refuses_the_whole_file_when_a_document_is_unusable(string badDocument)
++    {
++        // Arrange
++        var sut = CreateSut();
++        var file = BackupFile([Doc(IdB, Start), badDocument]);
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(file);
++
++        // Assert
++        preview.CanApply.Should().BeFalse();
++        preview.Issues.Should().ContainSingle().Which.Should().Be(new BackupIssue(BackupProblem.InvalidDocument, "receipts: 1"));
++    }
++
++    // ---- Aperçu : fusion ----
++
++    [Fact]
++    public async Task PreviewImportAsync_counts_without_writing_anything()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, "Local ancien"));
++        await Put(sut, Doc(IdB, Start.AddDays(1), "Local récent"));
++        var before = sut.Store.Documents("receipts").ToDictionary(p => p.Key, p => p.Value);
++        var file = BackupFile([
++            Doc(IdA, Start.AddDays(1), "Fichier récent"),
++            Doc(IdB, Start, "Fichier ancien"),
++            Doc(IdC, Start, "Nouveau")]);
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(file);
++
++        // Assert
++        preview.CanApply.Should().BeTrue();
++        preview.Collections.Should().Equal(new CollectionImport("receipts", ToAdd: 1, ToUpdate: 1, Skipped: 1));
++        preview.ToAdd.Should().Be(1);
++        preview.ToUpdate.Should().Be(1);
++        preview.Skipped.Should().Be(1);
++        preview.ExportedAt.Should().Be(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
++        preview.Writes.Where(w => w.IsNew).Select(w => w.Id).Should().Equal(IdC);
++        preview.Writes.Where(w => !w.IsNew).Select(w => w.Id).Should().Equal(IdA);
++        sut.Store.Documents("receipts").Should().BeEquivalentTo(before);
++    }
++
++    [Fact]
++    public async Task PreviewImportAsync_skips_a_document_with_the_same_modification_date()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, "Ici"));
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdA, Start, "Là")]));
++
++        // Assert
++        preview.Writes.Should().BeEmpty();
++        preview.Skipped.Should().Be(1);
++    }
++
++    [Fact]
++    public async Task PreviewImportAsync_keeps_the_most_recent_copy_when_the_file_repeats_an_id()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var file = BackupFile([Doc(IdA, Start.AddDays(2), "Récent"), Doc(IdA, Start, "Ancien")]);
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(file);
++
++        // Assert
++        var write = preview.Writes.Should().ContainSingle().Subject;
++        write.Json.Should().Contain("Récent");
++    }
++
++    [Fact]
++    public async Task PreviewImportAsync_accepts_an_empty_backup()
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([]));
++
++        // Assert
++        preview.CanApply.Should().BeTrue();
++        preview.Writes.Should().BeEmpty();
++    }
++
++    // ---- Application de l'import ----
++
++    [Fact]
++    public async Task ApplyImportAsync_refuses_a_preview_with_issues()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var preview = await sut.Service.PreviewImportAsync("pas du json");
++
++        // Act
++        var act = () => sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        await act.Should().ThrowAsync<InvalidOperationException>();
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_adds_new_and_replaces_older_documents_and_keeps_newer_ones()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, "Local ancien"));
++        await Put(sut, Doc(IdB, Start.AddDays(1), "Local récent"));
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([
++            Doc(IdA, Start.AddDays(1), "Fichier récent"),
++            Doc(IdB, Start, "Fichier ancien"),
++            Doc(IdC, Start, "Nouveau")]));
++
++        // Act
++        var result = await sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        result.Should().Be(new ImportResult(Added: 1, Updated: 1, Skipped: 1));
++        StoreNameOf(sut, IdA).Should().Be("Fichier récent");
++        StoreNameOf(sut, IdB).Should().Be("Local récent");
++        StoreNameOf(sut, IdC).Should().Be("Nouveau");
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_never_deletes_what_the_file_does_not_contain()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, "Seulement ici"));
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdB, Start)]));
++
++        // Act
++        await sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        sut.Store.Documents("receipts").Keys.Should().BeEquivalentTo([IdA, IdB]);
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_is_idempotent()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdA, Start), Doc(IdB, Start)]));
++        await sut.Service.ApplyImportAsync(preview);
++
++        // Act
++        var second = await sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        second.Added.Should().Be(0);
++        second.Updated.Should().Be(0);
++        sut.Store.Documents("receipts").Should().HaveCount(2);
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_rechecks_each_document_when_it_writes()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start, "Ancien"));
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdA, Start.AddDays(1), "Fichier")]));
++        await Put(sut, Doc(IdA, Start.AddDays(2), "Modifié entre-temps"));
++
++        // Act
++        var result = await sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        result.Updated.Should().Be(0);
++        result.Skipped.Should().Be(1);
++        StoreNameOf(sut, IdA).Should().Be("Modifié entre-temps");
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_propagates_a_deletion_made_after_the_local_version()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        var preview = await sut.Service.PreviewImportAsync(BackupFile([Doc(IdA, Start.AddDays(1), deleted: true)]));
++
++        // Act
++        await sut.Service.ApplyImportAsync(preview);
++
++        // Assert
++        sut.Store.Documents("receipts")[IdA].Should().Contain("\"deletedAt\":\"2026-12-08");
++    }
++
++    [Fact]
++    public async Task ApplyImportAsync_refuses_to_write_outside_the_backed_up_collections()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var forged = new ImportPreview([], null, [], [new PlannedWrite("settings", IdA, Doc(IdA, Start), IsNew: true)]);
++
++        // Act
++        var act = () => sut.Service.ApplyImportAsync(forged);
++
++        // Assert
++        await act.Should().ThrowAsync<InvalidOperationException>();
++        sut.Store.Documents("settings").Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task Export_then_import_on_another_device_restores_the_same_documents()
++    {
++        // Arrange
++        var source = CreateSut();
++        await Put(source, Doc(IdA, Start, "Carrefour"));
++        await Put(source, Doc(IdB, Start.AddHours(1), "Intermarché", deleted: true));
++        var target = CreateSut();
++
++        // Act
++        var file = await source.Service.ExportAsync();
++        var preview = await target.Service.PreviewImportAsync(file.Content);
++        await target.Service.ApplyImportAsync(preview);
++
++        // Assert
++        target.Store.Documents("receipts").Keys.Should().BeEquivalentTo(source.Store.Documents("receipts").Keys);
++        foreach (var id in new[] { IdA, IdB })
++        {
++            JsonNode.DeepEquals(JsonNode.Parse(target.Store.Documents("receipts")[id]), JsonNode.Parse(source.Store.Documents("receipts")[id]))
++                .Should().BeTrue();
++        }
++    }
++
++    // ---- Rappel ----
++
++    [Fact]
++    public async Task GetStatusAsync_does_not_remind_when_there_is_nothing_to_save()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(400));
++
++        // Act
++        var status = await sut.Service.GetStatusAsync();
++
++        // Assert
++        status.ReminderDue.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task GetStatusAsync_reminds_once_the_delay_has_passed_since_first_use_without_any_export()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.GetStatusAsync();
++
++        // Act
++        sut.Clock.Advance(TimeSpan.FromDays(29));
++        var before = await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(1));
++        var after = await sut.Service.GetStatusAsync();
++
++        // Assert
++        before.ReminderDue.Should().BeFalse();
++        after.ReminderDue.Should().BeTrue();
++        after.DaysSinceExport.Should().BeNull();
++        after.LastExportAt.Should().BeNull();
++        after.ReminderDays.Should().Be(30);
++    }
++
++    [Fact]
++    public async Task MarkExportedAsync_dates_the_export_and_stops_the_reminder_until_the_delay_passes_again()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(40));
++
++        // Act
++        await sut.Service.MarkExportedAsync();
++        var justAfter = await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(31));
++        var later = await sut.Service.GetStatusAsync();
++
++        // Assert
++        justAfter.ReminderDue.Should().BeFalse();
++        justAfter.DaysSinceExport.Should().Be(0);
++        justAfter.LastExportAt.Should().Be(Start.AddDays(40));
++        later.ReminderDue.Should().BeTrue();
++        later.DaysSinceExport.Should().Be(31);
++    }
++
++    [Fact]
++    public async Task SetReminderDaysAsync_zero_turns_the_reminder_off()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.SetReminderDaysAsync(0);
++        sut.Clock.Advance(TimeSpan.FromDays(1000));
++
++        // Act
++        var status = await sut.Service.GetStatusAsync();
++
++        // Assert
++        status.ReminderDays.Should().Be(0);
++        status.ReminderDue.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task SetReminderDaysAsync_changes_the_delay()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.SetReminderDaysAsync(7);
++
++        // Act
++        sut.Clock.Advance(TimeSpan.FromDays(7));
++        var status = await sut.Service.GetStatusAsync();
++
++        // Assert
++        status.ReminderDays.Should().Be(7);
++        status.ReminderDue.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData(-1)]
++    [InlineData(366)]
++    public async Task SetReminderDaysAsync_rejects_a_delay_out_of_range(int days)
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var act = () => sut.Service.SetReminderDaysAsync(days);
++
++        // Assert
++        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
++    }
++
++    [Fact]
++    public async Task SnoozeReminderAsync_hides_the_reminder_for_a_week()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(30));
++        await sut.Service.SnoozeReminderAsync();
++
++        // Act
++        var snoozed = await sut.Service.GetStatusAsync();
++        sut.Clock.Advance(TimeSpan.FromDays(BackupService.SnoozeDays));
++        var afterSnooze = await sut.Service.GetStatusAsync();
++
++        // Assert
++        snoozed.ReminderDue.Should().BeFalse();
++        afterSnooze.ReminderDue.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task Settings_are_kept_in_their_own_collection_with_the_fixed_id()
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        await sut.Service.SetReminderDaysAsync(14);
++
++        // Assert
++        sut.Store.Documents("settings").Keys.Should().Equal(AppSettings.SingletonId.ToString());
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/DependencyInjectionTests.cs b/tests/Wasl.Client.Core.Tests/DependencyInjectionTests.cs
+index 22da185..1a2f297 100644
+--- a/tests/Wasl.Client.Core.Tests/DependencyInjectionTests.cs
++++ b/tests/Wasl.Client.Core.Tests/DependencyInjectionTests.cs
+@@ -42,4 +42,21 @@ public class DependencyInjectionTests
+         // Assert
+         second.Should().BeSameAs(first);
+     }
++
++    [Fact]
++    public async Task AddWaslClientCore_provides_the_backup_service()
++    {
++        // Arrange
++        var services = new ServiceCollection()
++            .AddWaslClientCore()
++            .AddRepository<AppSettings>();
++        services.AddSingleton<IDocumentStore>(new InMemoryDocumentStore());
++        await using var provider = services.BuildServiceProvider();
++
++        // Act
++        var backup = provider.GetRequiredService<IBackupService>();
++
++        // Assert
++        backup.Should().BeOfType<BackupService>();
++    }
+ }
+diff --git a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+index 81cd6ee..b8cd6d1 100644
+--- a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
++++ b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+@@ -51,6 +51,35 @@ public class SchemaMigrationsTests
+         actual.Should().Be(expected);
+     }
+ 
++    [Fact]
++    public void Migration_2_is_frozen()
++    {
++        // Arrange
++        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 3.
++        var expected = """{"version":2,"description":"Collection des reglages locaux","operations":[{"kind":"createCollection","collection":"settings","property":null,"unique":false}]}""";
++
++        // Act
++        var actual = JsonSerializer.Serialize(SchemaMigrations.All[1], StorageJson.Options);
++
++        // Assert
++        actual.Should().Be(expected);
++    }
++
++    [Fact]
++    public void Every_collection_is_classified_for_backup_exactly_once()
++    {
++        // Arrange
++        // Une collection oubliée ici ne serait jamais sauvegardée : ajouter chaque nouvelle collection à BackupFormat.
++        var collections = SchemaMigrations.Collections;
++
++        // Act
++        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.LocalOnlyCollections).ToList();
++
++        // Assert
++        classified.Should().BeEquivalentTo(collections);
++        classified.Should().OnlyHaveUniqueItems();
++    }
++
+     [Fact]
+     public void Validate_rejects_an_empty_history()
+     {
+diff --git a/tests/Wasl.Client.Core.Tests/TestDoubles.cs b/tests/Wasl.Client.Core.Tests/TestDoubles.cs
+new file mode 100644
+index 0000000..24a613a
+--- /dev/null
++++ b/tests/Wasl.Client.Core.Tests/TestDoubles.cs
+@@ -0,0 +1,57 @@
++using System.Text.Json;
++using Wasl.Client.Core.Storage;
++
++namespace Wasl.Client.Core.Tests;
++
++/// <summary>Stockage de documents en mémoire, qui garde les JSON tels quels et les range par leur propriété « id », comme IndexedDB.</summary>
++internal sealed class InMemoryDocumentStore : IDocumentStore
++{
++    public Dictionary<string, Dictionary<string, string>> Collections { get; } = [];
++
++    public Task<string?> GetAsync(string collection, string key, CancellationToken cancellationToken = default) =>
++        Task.FromResult(Documents(collection).GetValueOrDefault(key));
++
++    public Task<IReadOnlyList<string>> ListAsync(string collection, CancellationToken cancellationToken = default) =>
++        Task.FromResult<IReadOnlyList<string>>(Documents(collection).Values.ToList());
++
++    public Task<bool> AddAsync(string collection, string json, CancellationToken cancellationToken = default) =>
++        Task.FromResult(Documents(collection).TryAdd(KeyOf(json), json));
++
++    public Task PutAsync(string collection, string json, CancellationToken cancellationToken = default)
++    {
++        Documents(collection)[KeyOf(json)] = json;
++        return Task.CompletedTask;
++    }
++
++    public Dictionary<string, string> Documents(string collection)
++    {
++        if (!Collections.TryGetValue(collection, out var documents))
++        {
++            documents = [];
++            Collections[collection] = documents;
++        }
++
++        return documents;
++    }
++
++    private static string KeyOf(string json)
++    {
++        using var document = JsonDocument.Parse(json);
++        return document.RootElement.GetProperty("id").GetString()!;
++    }
++}
++
++/// <summary>Horloge réglable, fuseau local UTC+1 sans heure d'été.</summary>
++internal sealed class TestClock(DateTimeOffset start) : TimeProvider
++{
++    private static readonly TimeZoneInfo Plus1 =
++        TimeZoneInfo.CreateCustomTimeZone("test-utc+1", TimeSpan.FromHours(1), "UTC+1", "UTC+1");
++
++    private DateTimeOffset _now = start;
++
++    public void Advance(TimeSpan duration) => _now += duration;
++
++    public override DateTimeOffset GetUtcNow() => _now;
++
++    public override TimeZoneInfo LocalTimeZone => Plus1;
++}
+diff --git a/tests/Wasl.Client.Web.Tests/BrowserFileSaverTests.cs b/tests/Wasl.Client.Web.Tests/BrowserFileSaverTests.cs
+new file mode 100644
+index 0000000..6935d28
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/BrowserFileSaverTests.cs
+@@ -0,0 +1,125 @@
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web.Tests;
++
++public class BrowserFileSaverTests
++{
++    private static readonly TextFile File = new("wasl-sauvegarde-2026-12-07.json", "application/json", "{}");
++
++    private static (BrowserFileSaver Saver, FakeJsRuntime Runtime, FakeJsModule Module) CreateSut()
++    {
++        var module = new FakeJsModule();
++        var runtime = new FakeJsRuntime(module);
++        return (new BrowserFileSaver(runtime), runtime, module);
++    }
++
++    [Fact]
++    public async Task SaveAsync_downloads_the_file_through_the_files_module()
++    {
++        // Arrange
++        var (saver, runtime, module) = CreateSut();
++
++        // Act
++        var result = await saver.SaveAsync(File);
++
++        // Assert
++        result.Should().Be(FileSaveResult.Saved);
++        runtime.Imports.Should().Equal("./_content/Wasl.Client.Web/js/wasl-files.js");
++        var call = module.Calls.Single();
++        call.Function.Should().Be("download");
++        call.Args.Should().Equal(File.Name, File.MimeType, File.Content);
++    }
++
++    [Fact]
++    public async Task The_module_is_imported_once()
++    {
++        // Arrange
++        var (saver, runtime, _) = CreateSut();
++
++        // Act
++        await saver.SaveAsync(File);
++        await saver.SaveAsync(File);
++
++        // Assert
++        runtime.Imports.Should().HaveCount(1);
++    }
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public async Task CanShareAsync_returns_what_the_browser_says(bool supported)
++    {
++        // Arrange
++        var (saver, _, module) = CreateSut();
++        module.Handlers["canShareFiles"] = _ => supported;
++
++        // Act
++        var result = await saver.CanShareAsync();
++
++        // Assert
++        result.Should().Be(supported);
++    }
++
++    [Theory]
++    [InlineData("shared", FileSaveResult.Shared)]
++    [InlineData("cancelled", FileSaveResult.Cancelled)]
++    public async Task ShareAsync_reports_how_the_share_ended_without_downloading(string answer, FileSaveResult expected)
++    {
++        // Arrange
++        var (saver, _, module) = CreateSut();
++        module.Handlers["share"] = _ => answer;
++
++        // Act
++        var result = await saver.ShareAsync(File);
++
++        // Assert
++        result.Should().Be(expected);
++        module.Calls.Select(c => c.Function).Should().Equal("share");
++    }
++
++    [Fact]
++    public async Task ShareAsync_falls_back_to_a_download_when_sharing_fails()
++    {
++        // Arrange
++        var (saver, _, module) = CreateSut();
++        module.Handlers["share"] = _ => "failed";
++
++        // Act
++        var result = await saver.ShareAsync(File);
++
++        // Assert
++        result.Should().Be(FileSaveResult.Saved);
++        module.Calls.Select(c => c.Function).Should().Equal("share", "download");
++    }
++
++    [Fact]
++    public async Task ShareAsync_falls_back_to_a_download_when_the_call_throws()
++    {
++        // Arrange
++        var (saver, _, module) = CreateSut();
++        module.Handlers["share"] = _ => throw new JSException("boom");
++
++        // Act
++        var result = await saver.ShareAsync(File);
++
++        // Assert
++        result.Should().Be(FileSaveResult.Saved);
++        module.Calls.Select(c => c.Function).Should().Equal("share", "download");
++    }
++
++    [Fact]
++    public async Task DisposeAsync_releases_the_module()
++    {
++        // Arrange
++        var (saver, _, module) = CreateSut();
++        await saver.SaveAsync(File);
++
++        // Act
++        await saver.DisposeAsync();
++
++        // Assert
++        module.Disposed.Should().Be(1);
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+index 3b2e34b..8486ab2 100644
+--- a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
++++ b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+@@ -60,4 +60,17 @@ public class DependencyInjectionTests
+         // Assert
+         repository.Should().BeOfType<DocumentRepository<Sample>>();
+     }
++
++    [Fact]
++    public async Task AddWaslBrowserStorage_provides_the_browser_file_saver()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var saver = provider.GetRequiredService<IFileSaver>();
++
++        // Assert
++        saver.Should().BeOfType<BrowserFileSaver>();
++    }
+ }
+diff --git a/tests/Wasl.Web.Tests/StorageModuleTests.cs b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+index 92238bd..619c13f 100644
+--- a/tests/Wasl.Web.Tests/StorageModuleTests.cs
++++ b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+@@ -42,4 +42,20 @@ public class StorageModuleTests
+         // Assert
+         imports.Should().BeFalse("un module sans dépendance garde le contrôle des licences simple");
+     }
++
++    [Theory]
++    [InlineData("canShareFiles")]
++    [InlineData("download")]
++    [InlineData("share")]
++    public void The_files_module_exports_the_function_called_from_csharp(string function)
++    {
++        // Arrange
++        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-files.js"));
++
++        // Act
++        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
++
++        // Assert
++        exported.Should().BeTrue($"BrowserFileSaver appelle « {function} »");
++    }
+ }
+diff --git a/tools/files-browser-test/run.mjs b/tools/files-browser-test/run.mjs
+new file mode 100644
+index 0000000..5da7995
+--- /dev/null
++++ b/tools/files-browser-test/run.mjs
+@@ -0,0 +1,60 @@
++// Vérifie le module wasl-files.js dans un vrai navigateur. Hors CI : demande Playwright (Apache-2.0, outil de dev).
++// Usage : npm i -g playwright && npx playwright install chromium && node tools/files-browser-test/run.mjs
++import { createRequire } from 'module';
++const require = createRequire('/usr/lib/node_modules/');
++let chromium;
++try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('playwright')); }
++import http from 'http'; import fs from 'fs'; import path from 'path';
++const dir = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src/Wasl.Client.Web/wwwroot/js');
++const server = http.createServer((q, r) => {
++  if (q.url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>h</title>'); return; }
++  fs.readFile(path.join(dir, q.url.split('?')[0]), (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': 'text/javascript' }); r.end(d); } });
++}).listen(0);
++const browser = await chromium.launch();
++const page = await browser.newPage({ acceptDownloads: true });
++page.on('console', m => console.log('  [console]', m.text()));
++await page.goto(`http://localhost:${server.address().port}/`);
++const content = '{"nom":"Carrefour é","total":12.5}';
++const downloadPromise = page.waitForEvent('download');
++const results = await page.evaluate(async (content) => {
++  const out = []; const check = (n, ok, extra) => out.push({ n, ok: !!ok, extra });
++  const mod = await import('/wasl-files.js');
++  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'share');
++  const originalCan = Object.getOwnPropertyDescriptor(Navigator.prototype, 'canShare');
++  const setShare = (share, canShare) => {
++    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
++    Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true });
++  };
++  const unsetShare = () => { delete navigator.share; delete navigator.canShare; Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }); };
++
++  unsetShare();
++  check('canShareFiles false without Web Share', mod.canShareFiles() === false);
++  check('share -> failed without Web Share', (await mod.share('a.json', 'application/json', content)) === 'failed');
++
++  setShare(async () => {}, () => true);
++  check('canShareFiles true when supported', mod.canShareFiles() === true);
++  let sent = null;
++  setShare(async (data) => { sent = data; }, () => true);
++  check('share -> shared', (await mod.share('a.json', 'application/json', content)) === 'shared');
++  check('share sends one json file', sent.files.length === 1 && sent.files[0].name === 'a.json' && sent.files[0].type === 'application/json' && (await sent.files[0].text()) === content);
++
++  setShare(async () => { throw new DOMException('closed', 'AbortError'); }, () => true);
++  check('AbortError -> cancelled', (await mod.share('a.json', 'application/json', content)) === 'cancelled');
++  setShare(async () => { throw new Error('nope'); }, () => true);
++  check('other error -> failed', (await mod.share('a.json', 'application/json', content)) === 'failed');
++  setShare(async () => {}, () => false);
++  check('canShare false -> failed', (await mod.share('a.json', 'application/json', content)) === 'failed');
++  setShare(async () => {}, () => { throw new Error('x'); });
++  check('canShare throwing -> false', mod.canShareFiles() === false);
++
++  mod.download('sauvegarde.json', 'application/json', content);
++  check('no leftover link in the page', document.querySelectorAll('a[download]').length === 0);
++  return out;
++}, content);
++const download = await Promise.race([downloadPromise, new Promise(r => setTimeout(() => r(null), 5000))]);
++results.push({ n: 'download event fired with the file name', ok: !!download && download.suggestedFilename() === 'sauvegarde.json' });
++if (download) { const text = fs.readFileSync(await download.path(), 'utf8'); results.push({ n: 'downloaded content identical (UTF-8)', ok: text === content, extra: text }); }
++let failed = 0;
++for (const r of results) { if (!r.ok) failed++; console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.n}${r.ok ? '' : ' ' + (r.extra ?? '')}`); }
++console.log(failed ? `${failed} échec(s)` : `${results.length} vérifications réussies`);
++await browser.close(); server.close(); process.exit(failed ? 1 : 0);
+-- 
+2.43.0
+

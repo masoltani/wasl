@@ -60,4 +60,17 @@ public class DependencyInjectionTests
         // Assert
         repository.Should().BeOfType<DocumentRepository<Sample>>();
     }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_the_browser_file_saver()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var saver = provider.GetRequiredService<IFileSaver>();
+
+        // Assert
+        saver.Should().BeOfType<BrowserFileSaver>();
+    }
 }
