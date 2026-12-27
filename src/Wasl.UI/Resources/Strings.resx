@@ -90,4 +90,30 @@
   <data name="Storage_Persistence_Granted" xml:space="preserve"><value>Active : le navigateur ne supprimera pas tes données automatiquement.</value></data>
   <data name="Storage_Persistence_Denied" xml:space="preserve"><value>Refusée : tes données restent utilisables, mais le navigateur pourrait les effacer si l'appareil manque de place. Installer l'application aide à l'obtenir.</value></data>
   <data name="Storage_Persistence_NotSupported" xml:space="preserve"><value>Non disponible sur ce navigateur : tes données restent utilisables.</value></data>
+
+  <data name="Nav_Add" xml:space="preserve"><value>Ajouter</value></data>
+  <data name="Home_AddPurchase" xml:space="preserve"><value>Saisir un achat</value></data>
+  <data name="Purchase_Title" xml:space="preserve"><value>Saisir un achat</value></data>
+  <data name="Purchase_NoReceipt" xml:space="preserve"><value>Achat saisi à la main, sans ticket : aucune photo n'est demandée.</value></data>
+  <data name="Purchase_Store" xml:space="preserve"><value>Enseigne</value></data>
+  <data name="Purchase_When" xml:space="preserve"><value>Date et heure</value></data>
+  <data name="Purchase_Amount" xml:space="preserve"><value>Montant TTC (€)</value></data>
+  <data name="Purchase_Payments" xml:space="preserve"><value>Moyens de paiement</value></data>
+  <data name="Purchase_Payments_Hint" xml:space="preserve"><value>Facultatif. Sans montant, la ligne prend le total.</value></data>
+  <data name="Purchase_Payment_Method" xml:space="preserve"><value>Moyen</value></data>
+  <data name="Purchase_Payment_Amount" xml:space="preserve"><value>Montant (€)</value></data>
+  <data name="Purchase_Payment_Add" xml:space="preserve"><value>Ajouter un moyen de paiement</value></data>
+  <data name="Purchase_Payment_Remove" xml:space="preserve"><value>Retirer ce moyen de paiement</value></data>
+  <data name="Purchase_Method_Card" xml:space="preserve"><value>Carte</value></data>
+  <data name="Purchase_Method_Cash" xml:space="preserve"><value>Espèces</value></data>
+  <data name="Purchase_Method_MealVoucher" xml:space="preserve"><value>Titre-restaurant</value></data>
+  <data name="Purchase_Method_Other" xml:space="preserve"><value>Autre</value></data>
+  <data name="Purchase_Save" xml:space="preserve"><value>Enregistrer</value></data>
+  <data name="Purchase_Saved" xml:space="preserve"><value>Achat enregistré : {0}, {1}.</value></data>
+  <data name="Purchase_Error_StoreNameMissing" xml:space="preserve"><value>Indique l'enseigne.</value></data>
+  <data name="Purchase_Error_DateInFuture" xml:space="preserve"><value>La date ne peut pas être dans le futur.</value></data>
+  <data name="Purchase_Error_TotalNotPositive" xml:space="preserve"><value>Saisis un montant supérieur à 0.</value></data>
+  <data name="Purchase_Error_TotalTooLarge" xml:space="preserve"><value>Ce montant est trop élevé (maximum 1 000 000 €).</value></data>
+  <data name="Purchase_Error_PaymentNotPositive" xml:space="preserve"><value>Chaque moyen de paiement doit avoir un montant supérieur à 0.</value></data>
+  <data name="Purchase_Error_PaymentsDifferFromTotal" xml:space="preserve"><value>Le total des moyens de paiement doit être égal au montant TTC.</value></data>
 </root>

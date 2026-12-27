@@ -10,6 +10,8 @@ La version courante est définie dans `Directory.Build.props`.
 - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
 - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
 - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
+- Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
+- Énumérations stockées en texte dans IndexedDB.
 - Stockage local IndexedDB (US-004) : `DocumentRepository<T>` derrière `IRepository<T>`, projet `Wasl.Client.Web` (module `wasl-storage.js`), migrations versionnées (`SchemaMigrations`), demande de stockage persistant, écran d'erreur si le stockage est indisponible, état de la persistance dans « Plus ».
 - Contrôle du module IndexedDB dans un vrai navigateur : `tools/storage-browser-test/run.mjs` (hors CI).
 - Dépôt en mémoire `InMemoryRepository<T>` et contrat `IRepository<T>` (suppression logique, dates gérées).

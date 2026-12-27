@@ -241,6 +241,8 @@ Critères d'acceptation :
 - L'achat enregistré apparaît immédiatement dans l'historique (US-006) dès qu'elle est livrée ; sinon un message confirme l'enregistrement.
 - Fonctionne en mode avion.
 
+Statut : **fait dans la solution fournie.** Choix : l'enseigne est un nom libre (le catalogue des enseignes vient avec l'US-022) ; les montants sont en centimes ; une ligne de paiement unique sans montant prend le total ; la somme des paiements doit égaler le total ; l'écran confirme l'enregistrement par un message (l'historique arrive avec l'US-006).
+
 ### US-006 — Consulter l'historique de mes achats
 
 En tant qu'utilisateur, je veux parcourir mes achats afin de retrouver ce que j'ai acheté, où et quand.
