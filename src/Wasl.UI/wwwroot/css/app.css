@@ -379,3 +379,36 @@ button.button {
   height: 100%;
   background: var(--brand);
 }
+
+.update-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--brand);
+}
+
+.update-banner__text,
+.update-banner__actions {
+  margin: 0;
+}
+
+.update-banner__text span {
+  display: block;
+  color: var(--muted);
+}
+
+.changelog {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.changelog li {
+  margin-bottom: 6px;
+}

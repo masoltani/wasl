@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Le journal des nouveautés est le CHANGELOG.md du dépôt, embarqué pour être lisible hors ligne et à la bonne version. -->
+    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
     <ProjectReference Include="..\Wasl.Application\Wasl.Application.csproj" />
   </ItemGroup>

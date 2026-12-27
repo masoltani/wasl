@@ -233,4 +233,13 @@
   <data name="Backup_Banner_Later" xml:space="preserve"><value>Plus tard</value></data>
   <data name="More_Backup_Hint" xml:space="preserve"><value>Enregistre tes données dans un fichier, ou restaure-les.</value></data>
   <data name="More_Backup_Link" xml:space="preserve"><value>Ouvrir la sauvegarde</value></data>
+  <data name="Update_Message" xml:space="preserve"><value>Une nouvelle version de Wasl est prête.</value></data>
+  <data name="Update_Hint" xml:space="preserve"><value>Recharge quand tu n'as rien en cours de saisie.</value></data>
+  <data name="Update_Notes" xml:space="preserve"><value>Voir les nouveautés</value></data>
+  <data name="Update_Apply" xml:space="preserve"><value>Recharger</value></data>
+  <data name="Update_Later" xml:space="preserve"><value>Plus tard</value></data>
+  <data name="WhatsNew_Title" xml:space="preserve"><value>Nouveautés</value></data>
+  <data name="WhatsNew_Current" xml:space="preserve"><value>Version installée : {0}.</value></data>
+  <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
+  <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
 </root>

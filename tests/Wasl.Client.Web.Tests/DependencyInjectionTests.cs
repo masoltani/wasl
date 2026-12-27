@@ -73,4 +73,19 @@ public class DependencyInjectionTests
         // Assert
         saver.Should().BeOfType<BrowserFileSaver>();
     }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_one_update_notifier()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var first = provider.GetRequiredService<IUpdateNotifier>();
+        var second = provider.GetRequiredService<IUpdateNotifier>();
+
+        // Assert
+        first.Should().BeOfType<BrowserUpdateNotifier>();
+        second.Should().BeSameAs(first);
+    }
 }

@@ -58,4 +58,19 @@ public class StorageModuleTests
         // Assert
         exported.Should().BeTrue($"BrowserFileSaver appelle « {function} »");
     }
+
+    [Theory]
+    [InlineData("watch")]
+    [InlineData("apply")]
+    public void The_updates_module_exports_the_function_called_from_csharp(string function)
+    {
+        // Arrange
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-updates.js"));
+
+        // Act
+        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
+
+        // Assert
+        exported.Should().BeTrue($"BrowserUpdateNotifier appelle « {function} »");
+    }
 }

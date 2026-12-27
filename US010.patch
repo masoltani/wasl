@@ -1,0 +1,1117 @@
+From 8a0d1c590d2bb7c54ea1535cdd089152088f2012 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 13:54:11 +0000
+Subject: [PATCH] =?UTF-8?q?US-010=20:=20=C3=AAtre=20pr=C3=A9venu=20d'une?=
+ =?UTF-8?q?=20nouvelle=20version?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Bannière de mise à jour (Recharger / Plus tard), activation seulement après
+accord (SKIP_WAITING), page Nouveautés alimentée par le CHANGELOG embarqué.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  13 ++
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/ChangelogParser.cs       | 100 +++++++++++++
+ src/Wasl.Application/IUpdateNotifier.cs       |  20 +++
+ src/Wasl.Client.Web/BrowserUpdateNotifier.cs  |  88 ++++++++++++
+ src/Wasl.Client.Web/DependencyInjection.cs    |   3 +-
+ .../wwwroot/js/wasl-updates.js                |  80 +++++++++++
+ src/Wasl.UI/Layout/MainLayout.razor           |   2 +
+ src/Wasl.UI/Layout/UpdateBanner.razor         |  45 ++++++
+ src/Wasl.UI/Pages/More.razor                  |   2 +
+ src/Wasl.UI/Pages/WhatsNew.razor              |  39 +++++
+ src/Wasl.UI/Resources/ChangelogSource.cs      |  20 +++
+ src/Wasl.UI/Resources/Strings.resx            |   9 ++
+ src/Wasl.UI/Wasl.UI.csproj                    |   5 +
+ src/Wasl.UI/wwwroot/css/app.css               |  33 +++++
+ .../ChangelogParserTests.cs                   | 135 ++++++++++++++++++
+ .../BrowserUpdateNotifierTests.cs             | 127 ++++++++++++++++
+ .../DependencyInjectionTests.cs               |  15 ++
+ tests/Wasl.Web.Tests/PwaManifestTests.cs      |  27 ++++
+ tests/Wasl.Web.Tests/StorageModuleTests.cs    |  15 ++
+ tools/updates-browser-test/run.mjs            |  85 +++++++++++
+ 23 files changed, 866 insertions(+), 2 deletions(-)
+ create mode 100644 src/Wasl.Application/ChangelogParser.cs
+ create mode 100644 src/Wasl.Application/IUpdateNotifier.cs
+ create mode 100644 src/Wasl.Client.Web/BrowserUpdateNotifier.cs
+ create mode 100644 src/Wasl.Client.Web/wwwroot/js/wasl-updates.js
+ create mode 100644 src/Wasl.UI/Layout/UpdateBanner.razor
+ create mode 100644 src/Wasl.UI/Pages/WhatsNew.razor
+ create mode 100644 src/Wasl.UI/Resources/ChangelogSource.cs
+ create mode 100644 tests/Wasl.Application.Tests/ChangelogParserTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/BrowserUpdateNotifierTests.cs
+ create mode 100644 tools/updates-browser-test/run.mjs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 9bff239..27ed518 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Mise à jour à la demande (US-010) : bannière « nouvelle version prête » avec Recharger ou Plus tard, activation de la nouvelle version seulement après accord (`SKIP_WAITING`), page « Nouveautés » alimentée par ce journal. `IUpdateNotifier`, `BrowserUpdateNotifier`, `ChangelogParser`, module `wasl-updates.js` (contrôle avec un vrai service worker : `tools/updates-browser-test/run.mjs`).
+ - Sauvegarde et restauration (US-009) : export JSON versionné (achats, lignes, paiements, suppressions), import avec aperçu et fusion par date de modification, jamais de suppression, rappel de sauvegarde réglable sur l'accueil, enregistrement ou partage selon l'appareil. `BackupService`, `IFileSaver`, module `wasl-files.js` (contrôle : `tools/files-browser-test/run.mjs`), migration 2 (collection locale `settings`).
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+diff --git a/README.md b/README.md
+index 55fcf49..b0baf24 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-009). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-010). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 473a615..a26bc68 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -485,3 +485,16 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Fichier remis à l'utilisateur** : `IFileSaver` (`Wasl.Application`), implémenté pour le navigateur par `BrowserFileSaver` + `wasl-files.js` : téléchargement (Blob et lien temporaire) ou menu de partage (Web Share API avec fichier) si disponible, avec repli sur le téléchargement. Un partage annulé n'est pas compté comme un export.
+ - **Rappel** : dû si le délai est > 0, s'il existe des documents à sauvegarder, si le délai est écoulé depuis le dernier export (ou depuis la création des réglages si aucun) et si le rappel n'est pas reporté. Affiché sur l'accueil.
+ - **Tests** : `BackupServiceTests`, `BrowserFileSaverTests`, contrôles statiques de `wasl-files.js`, et dans un vrai navigateur `node tools/files-browser-test/run.mjs` (12 contrôles).
++
++---
++
++## 21. Mise à jour de l'application (US-010)
++
++- **Principe** : le service worker publié ne s'active jamais tout seul (pas de `skipWaiting` à l'installation, pas de `clients.claim`). Une nouvelle version est téléchargée puis **attend** ; elle ne prend la main qu'après le message `SKIP_WAITING` envoyé quand l'utilisateur clique sur « Recharger ». Un test statique interdit tout autre appel à `skipWaiting`.
++- **Détection** (`wasl-updates.js`, appelé par `BrowserUpdateNotifier`, contrat `IUpdateNotifier` dans `Wasl.Application`) : version déjà en attente au démarrage, ou installation terminée pendant la session, **à condition qu'un service worker contrôle déjà la page** (sinon c'est la première installation, pas une mise à jour). Recherche d'une nouvelle version au retour sur l'application et toutes les heures (`registration.update()`).
++- **Activation** : `apply()` envoie `SKIP_WAITING`, puis la page se recharge au `controllerchange` **seulement si c'est elle qui l'a demandé**. Une autre fenêtre qui active la mise à jour ne recharge pas celle-ci sans accord.
++- **Bannière** : `UpdateBanner` dans `MainLayout`, hors `StorageGate`. « Plus tard » masque la bannière pour la session ; au prochain démarrage la version en attente est de nouveau détectée et la bannière revient.
++- **Hôtes** : le contrat `IUpdateNotifier` est indépendant du navigateur ; un hôte MAUI fournira le sien (magasin d'applications) ou aucun.
++- **Journal des nouveautés** : `CHANGELOG.md` est embarqué dans `Wasl.UI` (ressource `CHANGELOG.md`), lu par `ChangelogParser` (format Keep a Changelog : `## [version] - date`, `### Rubrique`, puces). Écrire les puces du journal pour l'utilisateur, pas pour le développeur : c'est ce qu'il lit.
++- **Tests** : `ChangelogParserTests`, `BrowserUpdateNotifierTests`, contrôles statiques (service worker, ressource embarquée, exports JS), et dans Chromium avec un vrai service worker `node tools/updates-browser-test/run.mjs` (13 contrôles : première installation silencieuse, version en attente, activation sur demande, rechargement, absence de service worker).
++- **Non couvert** : le cache de `service-worker.published.js` n'est testé qu'à la main sur une publication ; à automatiser avec Playwright (hors ligne et installation).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 23c05f5..0c6f417 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -314,6 +314,8 @@ Critères d'acceptation :
+ - Je peux ignorer la bannière ; elle réapparaît au prochain démarrage.
+ - Un journal des nouveautés résume les changements de la version (alimenté par `CHANGELOG.md`).
+ 
++Statut : **fait dans la solution fournie.** Choix : la bannière est en haut de tous les écrans, avec « Recharger » (active la nouvelle version, puis recharge) et « Plus tard » (valable pour la session) ; la première installation n'est jamais présentée comme une mise à jour ; une nouvelle version est cherchée à l'ouverture, au retour sur l'application et toutes les heures ; si une autre fenêtre active la mise à jour, celle-ci ne se recharge pas d'elle-même (elle garde sa saisie). Le journal (« Plus » > Nouveautés) lit le `CHANGELOG.md` embarqué dans l'application, donc disponible hors ligne ; les changements non livrés sont sous « En préparation ».
++
+ ---
+ 
+ ## 4. R1 — Scan et IA
+diff --git a/src/Wasl.Application/ChangelogParser.cs b/src/Wasl.Application/ChangelogParser.cs
+new file mode 100644
+index 0000000..cfc2c31
+--- /dev/null
++++ b/src/Wasl.Application/ChangelogParser.cs
+@@ -0,0 +1,100 @@
++using System.Text.RegularExpressions;
++
++namespace Wasl.Application;
++
++/// <summary>Une rubrique d'une version (« Ajouté », « Corrigé »...) et ses puces.</summary>
++public sealed record ChangelogSection(string Title, IReadOnlyList<string> Items);
++
++/// <summary>Une version du journal. <see cref="Version"/> vaut « Non publié » pour les changements pas encore livrés.</summary>
++public sealed record ChangelogRelease(string Version, string? Date, bool IsUnreleased, IReadOnlyList<ChangelogSection> Sections);
++
++/// <summary>
++/// Lit <c>CHANGELOG.md</c> (format Keep a Changelog) : « ## [version] - date », « ### Rubrique », puces « - texte ».
++/// Le texte des puces est rendu sans balisage Markdown. Tout ce qui ne suit pas ce format est ignoré.
++/// </summary>
++public static partial class ChangelogParser
++{
++    [GeneratedRegex(@"^##\s+\[(?<version>[^\]]+)\](?:\s*-\s*(?<date>\S+))?\s*$")]
++    private static partial Regex ReleaseHeading();
++
++    [GeneratedRegex(@"^###\s+(?<title>.+?)\s*$")]
++    private static partial Regex SectionHeading();
++
++    [GeneratedRegex(@"^-\s+(?<text>.+)$")]
++    private static partial Regex Bullet();
++
++    [GeneratedRegex(@"\[(?<label>[^\]]+)\]\([^)]*\)")]
++    private static partial Regex Link();
++
++    public const string UnreleasedName = "Non publié";
++
++    public static IReadOnlyList<ChangelogRelease> Parse(string markdown)
++    {
++        var releases = new List<ChangelogRelease>();
++        string? version = null;
++        string? date = null;
++        var sections = new List<ChangelogSection>();
++        string? sectionTitle = null;
++        var items = new List<string>();
++
++        void CloseSection()
++        {
++            if (sectionTitle is not null && items.Count > 0)
++            {
++                sections.Add(new ChangelogSection(sectionTitle, items.ToList()));
++            }
++
++            sectionTitle = null;
++            items.Clear();
++        }
++
++        void CloseRelease()
++        {
++            CloseSection();
++            if (version is not null)
++            {
++                releases.Add(new ChangelogRelease(version, date, version.Equals(UnreleasedName, StringComparison.OrdinalIgnoreCase), sections.ToList()));
++            }
++
++            version = null;
++            date = null;
++            sections.Clear();
++        }
++
++        foreach (var rawLine in markdown.Split('\n'))
++        {
++            var line = rawLine.TrimEnd('\r');
++            if (ReleaseHeading().Match(line) is { Success: true } release)
++            {
++                CloseRelease();
++                version = release.Groups["version"].Value.Trim();
++                date = release.Groups["date"].Success ? release.Groups["date"].Value : null;
++            }
++            else if (line.StartsWith("## ", StringComparison.Ordinal))
++            {
++                // Un titre de niveau 2 qui n'est pas une version termine la version en cours.
++                CloseRelease();
++            }
++            else if (version is not null && SectionHeading().Match(line) is { Success: true } section)
++            {
++                CloseSection();
++                sectionTitle = section.Groups["title"].Value;
++            }
++            else if (sectionTitle is not null && Bullet().Match(line) is { Success: true } bullet)
++            {
++                items.Add(StripMarkdown(bullet.Groups["text"].Value));
++            }
++            else if (sectionTitle is not null && items.Count > 0 && line.StartsWith("  ", StringComparison.Ordinal) && line.Trim().Length > 0)
++            {
++                // Suite d'une puce écrite sur plusieurs lignes.
++                items[^1] = items[^1] + " " + StripMarkdown(line.Trim());
++            }
++        }
++
++        CloseRelease();
++        return releases;
++    }
++
++    private static string StripMarkdown(string text) =>
++        Link().Replace(text, "${label}").Replace("`", string.Empty).Replace("**", string.Empty);
++}
+diff --git a/src/Wasl.Application/IUpdateNotifier.cs b/src/Wasl.Application/IUpdateNotifier.cs
+new file mode 100644
+index 0000000..3671b78
+--- /dev/null
++++ b/src/Wasl.Application/IUpdateNotifier.cs
+@@ -0,0 +1,20 @@
++namespace Wasl.Application;
++
++/// <summary>
++/// Prévient quand une nouvelle version de l'application est prête, et l'active sur demande (US-010).
++/// Chaque hôte fait à sa façon : le navigateur passe par le service worker, MAUI par le magasin d'applications.
++/// </summary>
++public interface IUpdateNotifier
++{
++    /// <summary>Vrai quand une nouvelle version est téléchargée et attend l'accord de l'utilisateur.</summary>
++    bool IsUpdateReady { get; }
++
++    /// <summary>Déclenché une fois, quand <see cref="IsUpdateReady"/> devient vrai.</summary>
++    event Action? UpdateReady;
++
++    /// <summary>Commence à surveiller les mises à jour. Sans effet si déjà commencé ; ne lève pas d'exception si l'hôte ne sait pas faire.</summary>
++    Task StartAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>Active la nouvelle version : l'application se recharge. Renvoie false s'il n'y en avait pas à activer.</summary>
++    Task<bool> ApplyAsync(CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Client.Web/BrowserUpdateNotifier.cs b/src/Wasl.Client.Web/BrowserUpdateNotifier.cs
+new file mode 100644
+index 0000000..2801a38
+--- /dev/null
++++ b/src/Wasl.Client.Web/BrowserUpdateNotifier.cs
+@@ -0,0 +1,88 @@
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web;
++
++/// <summary>
++/// Mises à jour de la PWA : le module JavaScript surveille le service worker et appelle <see cref="OnUpdateReady"/> quand
++/// une nouvelle version attend. L'activation (message <c>SKIP_WAITING</c>) n'a lieu que dans <see cref="ApplyAsync"/>.
++/// </summary>
++public sealed class BrowserUpdateNotifier(IJSRuntime js) : IUpdateNotifier, IAsyncDisposable
++{
++    internal const string ModulePath = "./_content/Wasl.Client.Web/js/wasl-updates.js";
++
++    private IJSObjectReference? _module;
++    private DotNetObjectReference<BrowserUpdateNotifier>? _self;
++    private bool _started;
++
++    public bool IsUpdateReady { get; private set; }
++
++    public event Action? UpdateReady;
++
++    public async Task StartAsync(CancellationToken cancellationToken = default)
++    {
++        if (_started)
++        {
++            return;
++        }
++
++        _started = true;
++        try
++        {
++            _module ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
++            _self = DotNetObjectReference.Create(this);
++            await _module.InvokeAsync<bool>("watch", cancellationToken, _self);
++        }
++        catch (JSException)
++        {
++            // Pas de service worker (navigateur ancien, mode privé) : l'application fonctionne, sans avertissement de mise à jour.
++            _started = false;
++        }
++    }
++
++    /// <summary>Appelé par le module JavaScript.</summary>
++    [JSInvokable]
++    public void OnUpdateReady()
++    {
++        if (IsUpdateReady)
++        {
++            return;
++        }
++
++        IsUpdateReady = true;
++        UpdateReady?.Invoke();
++    }
++
++    public async Task<bool> ApplyAsync(CancellationToken cancellationToken = default)
++    {
++        if (_module is null || !IsUpdateReady)
++        {
++            return false;
++        }
++
++        try
++        {
++            return await _module.InvokeAsync<bool>("apply", cancellationToken);
++        }
++        catch (JSException)
++        {
++            return false;
++        }
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        _self?.Dispose();
++        if (_module is not null)
++        {
++            try
++            {
++                await _module.DisposeAsync();
++            }
++            catch (JSDisconnectedException)
++            {
++                // Le navigateur est déjà fermé : rien à libérer.
++            }
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Web/DependencyInjection.cs b/src/Wasl.Client.Web/DependencyInjection.cs
+index 55ececf..40a9434 100644
+--- a/src/Wasl.Client.Web/DependencyInjection.cs
++++ b/src/Wasl.Client.Web/DependencyInjection.cs
+@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
+ public static class DependencyInjection
+ {
+     /// <summary>
+-    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) et la remise de fichiers (téléchargement, partage).
++    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage) et la détection des mises à jour de la PWA.
+     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
+     /// </summary>
+     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
+@@ -17,6 +17,7 @@ public static class DependencyInjection
+         services.TryAddSingleton<IStorageInitializer>(provider => provider.GetRequiredService<IndexedDbConnection>());
+         services.TryAddSingleton<IDocumentStore, IndexedDbDocumentStore>();
+         services.TryAddSingleton<IFileSaver, BrowserFileSaver>();
++        services.TryAddSingleton<IUpdateNotifier, BrowserUpdateNotifier>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Client.Web/wwwroot/js/wasl-updates.js b/src/Wasl.Client.Web/wwwroot/js/wasl-updates.js
+new file mode 100644
+index 0000000..75ee730
+--- /dev/null
++++ b/src/Wasl.Client.Web/wwwroot/js/wasl-updates.js
+@@ -0,0 +1,80 @@
++// Mises à jour de la PWA : repère une nouvelle version du service worker qui attend, et l'active seulement sur demande.
++// Aucune dépendance externe. Chargé à la demande par BrowserUpdateNotifier.cs.
++
++const CHECK_EVERY_MS = 60 * 60 * 1000;
++
++let registration = null;
++let applying = false;
++
++async function findRegistration() {
++  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
++    return null;
++  }
++
++  try {
++    // index.html expose la promesse d'enregistrement ; à défaut on interroge le navigateur.
++    return (await (window.waslSwReady ?? navigator.serviceWorker.getRegistration())) ?? null;
++  } catch {
++    return null;
++  }
++}
++
++/**
++ * Commence à surveiller. `listener` expose invokeMethodAsync("OnUpdateReady"), appelé quand une nouvelle version attend.
++ * Une première installation (aucun service worker ne contrôle encore la page) n'est pas une mise à jour.
++ * Renvoie false s'il n'y a pas de service worker.
++ */
++export async function watch(listener) {
++  registration = await findRegistration();
++  if (!registration) {
++    return false;
++  }
++
++  const reg = registration;
++  const notify = () => { listener.invokeMethodAsync("OnUpdateReady").catch(() => { }); };
++  const isUpdate = () => !!navigator.serviceWorker.controller;
++
++  if (reg.waiting && isUpdate()) {
++    notify();
++  }
++
++  reg.addEventListener("updatefound", () => {
++    const worker = reg.installing;
++    if (!worker) {
++      return;
++    }
++
++    worker.addEventListener("statechange", () => {
++      if (worker.state === "installed" && isUpdate()) {
++        notify();
++      }
++    });
++  });
++
++  // Recharge seulement quand c'est l'utilisateur qui a demandé l'activation depuis cette page. Si une autre fenêtre l'a
++  // activée, on ne recharge pas sans accord : cette page garde ses données en cours de saisie.
++  navigator.serviceWorker.addEventListener("controllerchange", () => {
++    if (applying) {
++      applying = false;
++      location.reload();
++    }
++  });
++
++  const check = () => { reg.update().catch(() => { }); };
++  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { check(); } });
++  setInterval(check, CHECK_EVERY_MS);
++
++  return true;
++}
++
++/** Demande au service worker en attente de s'activer ; la page se recharge quand il a pris la main. Renvoie false s'il n'y en a pas. */
++export function apply() {
++  const waiting = registration && registration.waiting;
++  if (!waiting) {
++    return false;
++  }
++
++  applying = true;
++  waiting.postMessage({ type: "SKIP_WAITING" });
++  return true;
++}
+diff --git a/src/Wasl.UI/Layout/MainLayout.razor b/src/Wasl.UI/Layout/MainLayout.razor
+index b5b43da..e82c999 100644
+--- a/src/Wasl.UI/Layout/MainLayout.razor
++++ b/src/Wasl.UI/Layout/MainLayout.razor
+@@ -4,6 +4,8 @@
+ <div class="app-shell">
+     <a class="skip-link" href="#main">@L["Skip_To_Content"]</a>
+ 
++    <UpdateBanner />
++
+     <main class="app-main" id="main">
+         <StorageGate>@Body</StorageGate>
+     </main>
+diff --git a/src/Wasl.UI/Layout/UpdateBanner.razor b/src/Wasl.UI/Layout/UpdateBanner.razor
+new file mode 100644
+index 0000000..1ce98a8
+--- /dev/null
++++ b/src/Wasl.UI/Layout/UpdateBanner.razor
+@@ -0,0 +1,45 @@
++@implements IDisposable
++@inject IStringLocalizer<Strings> L
++@inject IUpdateNotifier Updates
++
++@if (Updates.IsUpdateReady && !_dismissed)
++{
++    <div class="update-banner" role="status">
++        <p class="update-banner__text">
++            <strong>@L["Update_Message"]</strong>
++            <span>@L["Update_Hint"]</span>
++            <a href="plus/nouveautes">@L["Update_Notes"]</a>
++        </p>
++        <p class="update-banner__actions">
++            <button type="button" class="button" disabled="@_applying" @onclick="ApplyAsync">@L["Update_Apply"]</button>
++            <button type="button" class="button button--secondary" @onclick="Dismiss">@L["Update_Later"]</button>
++        </p>
++    </div>
++}
++
++@code {
++    // Ignorer la bannière ne vaut que pour cette session : elle réapparaît au prochain démarrage.
++    private bool _dismissed;
++    private bool _applying;
++
++    protected override async Task OnInitializedAsync()
++    {
++        Updates.UpdateReady += OnUpdateReady;
++        await Updates.StartAsync();
++    }
++
++    private void OnUpdateReady() => _ = InvokeAsync(StateHasChanged);
++
++    private async Task ApplyAsync()
++    {
++        _applying = true;
++        if (!await Updates.ApplyAsync())
++        {
++            _applying = false;
++        }
++    }
++
++    private void Dismiss() => _dismissed = true;
++
++    public void Dispose() => Updates.UpdateReady -= OnUpdateReady;
++}
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index b4a9f1f..d2ac0a9 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -15,6 +15,8 @@
+         <dd>@AppInfo.Version</dd>
+     </dl>
+ 
++    <p><a class="button button--secondary" href="plus/nouveautes">@L["WhatsNew_Title"]</a></p>
++
+     <h2>@L["Backup_Title"]</h2>
+     <p class="muted">@L["More_Backup_Hint"]</p>
+     <p><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></p>
+diff --git a/src/Wasl.UI/Pages/WhatsNew.razor b/src/Wasl.UI/Pages/WhatsNew.razor
+new file mode 100644
+index 0000000..4fca1c3
+--- /dev/null
++++ b/src/Wasl.UI/Pages/WhatsNew.razor
+@@ -0,0 +1,39 @@
++@page "/plus/nouveautes"
++@inject IStringLocalizer<Strings> L
++
++<PageTitle>@L["WhatsNew_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["WhatsNew_Title"]</h1>
++    <p class="muted">@string.Format(L["WhatsNew_Current"].Value, AppInfo.Version)</p>
++
++    @if (_releases.Count == 0)
++    {
++        <p class="notice" role="status">@L["WhatsNew_Empty"]</p>
++    }
++
++    @foreach (var release in _releases)
++    {
++        <h2>@ReleaseTitle(release)</h2>
++        @foreach (var part in release.Sections)
++        {
++            <h3>@part.Title</h3>
++            <ul class="changelog">
++                @foreach (var item in part.Items)
++                {
++                    <li>@item</li>
++                }
++            </ul>
++        }
++    }
++</section>
++
++@code {
++    private IReadOnlyList<ChangelogRelease> _releases = [];
++
++    protected override void OnInitialized() => _releases = ChangelogSource.Load();
++
++    private string ReleaseTitle(ChangelogRelease release) => release.IsUnreleased
++        ? L["WhatsNew_Unreleased"].Value
++        : release.Date is null ? release.Version : $"{release.Version} · {release.Date}";
++}
+diff --git a/src/Wasl.UI/Resources/ChangelogSource.cs b/src/Wasl.UI/Resources/ChangelogSource.cs
+new file mode 100644
+index 0000000..f01a4a3
+--- /dev/null
++++ b/src/Wasl.UI/Resources/ChangelogSource.cs
+@@ -0,0 +1,20 @@
++using System.Reflection;
++using Wasl.Application;
++
++namespace Wasl.UI.Resources;
++
++/// <summary>Journal des nouveautés embarqué dans l'application (le <c>CHANGELOG.md</c> du dépôt).</summary>
++public static class ChangelogSource
++{
++    public static IReadOnlyList<ChangelogRelease> Load()
++    {
++        using var stream = typeof(ChangelogSource).Assembly.GetManifestResourceStream("CHANGELOG.md");
++        if (stream is null)
++        {
++            return [];
++        }
++
++        using var reader = new StreamReader(stream);
++        return ChangelogParser.Parse(reader.ReadToEnd());
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 049972f..ee42488 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -233,4 +233,13 @@
+   <data name="Backup_Banner_Later" xml:space="preserve"><value>Plus tard</value></data>
+   <data name="More_Backup_Hint" xml:space="preserve"><value>Enregistre tes données dans un fichier, ou restaure-les.</value></data>
+   <data name="More_Backup_Link" xml:space="preserve"><value>Ouvrir la sauvegarde</value></data>
++  <data name="Update_Message" xml:space="preserve"><value>Une nouvelle version de Wasl est prête.</value></data>
++  <data name="Update_Hint" xml:space="preserve"><value>Recharge quand tu n'as rien en cours de saisie.</value></data>
++  <data name="Update_Notes" xml:space="preserve"><value>Voir les nouveautés</value></data>
++  <data name="Update_Apply" xml:space="preserve"><value>Recharger</value></data>
++  <data name="Update_Later" xml:space="preserve"><value>Plus tard</value></data>
++  <data name="WhatsNew_Title" xml:space="preserve"><value>Nouveautés</value></data>
++  <data name="WhatsNew_Current" xml:space="preserve"><value>Version installée : {0}.</value></data>
++  <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
++  <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
+ </root>
+diff --git a/src/Wasl.UI/Wasl.UI.csproj b/src/Wasl.UI/Wasl.UI.csproj
+index 41ccf87..e23384f 100644
+--- a/src/Wasl.UI/Wasl.UI.csproj
++++ b/src/Wasl.UI/Wasl.UI.csproj
+@@ -12,6 +12,11 @@
+     <PackageReference Include="Microsoft.Extensions.Localization" />
+   </ItemGroup>
+ 
++  <ItemGroup>
++    <!-- Le journal des nouveautés est le CHANGELOG.md du dépôt, embarqué pour être lisible hors ligne et à la bonne version. -->
++    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" />
++  </ItemGroup>
++
+   <ItemGroup>
+     <ProjectReference Include="..\Wasl.Domain\Wasl.Domain.csproj" />
+     <ProjectReference Include="..\Wasl.Application\Wasl.Application.csproj" />
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 0bb7c78..255e9a3 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -379,3 +379,36 @@ button.button {
+   height: 100%;
+   background: var(--brand);
+ }
++
++.update-banner {
++  position: sticky;
++  top: 0;
++  z-index: 10;
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px 16px;
++  padding: 10px 16px;
++  background: var(--surface);
++  border-bottom: 1px solid var(--brand);
++}
++
++.update-banner__text,
++.update-banner__actions {
++  margin: 0;
++}
++
++.update-banner__text span {
++  display: block;
++  color: var(--muted);
++}
++
++.changelog {
++  margin: 0 0 12px;
++  padding-left: 20px;
++}
++
++.changelog li {
++  margin-bottom: 6px;
++}
+diff --git a/tests/Wasl.Application.Tests/ChangelogParserTests.cs b/tests/Wasl.Application.Tests/ChangelogParserTests.cs
+new file mode 100644
+index 0000000..d561c89
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ChangelogParserTests.cs
+@@ -0,0 +1,135 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class ChangelogParserTests
++{
++    private const string Sample = """
++        # Journal des changements
++
++        Introduction ignorée.
++
++        ## [Non publié]
++
++        ### Ajouté
++
++        - Première **nouveauté** avec `code`.
++        - Deuxième, voir [la page](https://exemple.fr/page).
++
++        ### Corrigé
++
++        - Un correctif.
++
++        ## [1.2.0] - 2026-12-01
++
++        ### Modifié
++
++        - Un changement écrit
++          sur deux lignes.
++
++        ## Liens
++
++        - Ne doit pas être lu.
++        """;
++
++    [Fact]
++    public void Parse_reads_each_release_with_its_version_and_date()
++    {
++        // Arrange
++        // Act
++        var releases = ChangelogParser.Parse(Sample);
++
++        // Assert
++        releases.Select(r => r.Version).Should().Equal("Non publié", "1.2.0");
++        releases[0].IsUnreleased.Should().BeTrue();
++        releases[0].Date.Should().BeNull();
++        releases[1].IsUnreleased.Should().BeFalse();
++        releases[1].Date.Should().Be("2026-12-01");
++    }
++
++    [Fact]
++    public void Parse_groups_items_by_section_in_order()
++    {
++        // Arrange
++        // Act
++        var unreleased = ChangelogParser.Parse(Sample)[0];
++
++        // Assert
++        unreleased.Sections.Select(s => s.Title).Should().Equal("Ajouté", "Corrigé");
++        unreleased.Sections[0].Items.Should().HaveCount(2);
++        unreleased.Sections[1].Items.Should().Equal("Un correctif.");
++    }
++
++    [Fact]
++    public void Parse_removes_markdown_markup_from_items()
++    {
++        // Arrange
++        // Act
++        var items = ChangelogParser.Parse(Sample)[0].Sections[0].Items;
++
++        // Assert
++        items.Should().Equal("Première nouveauté avec code.", "Deuxième, voir la page.");
++    }
++
++    [Fact]
++    public void Parse_joins_an_item_written_on_several_lines()
++    {
++        // Arrange
++        // Act
++        var items = ChangelogParser.Parse(Sample)[1].Sections[0].Items;
++
++        // Assert
++        items.Should().Equal("Un changement écrit sur deux lignes.");
++    }
++
++    [Fact]
++    public void Parse_ignores_what_is_not_a_release()
++    {
++        // Arrange
++        // Act
++        var releases = ChangelogParser.Parse(Sample);
++
++        // Assert
++        releases.SelectMany(r => r.Sections).SelectMany(s => s.Items).Should().NotContain(item => item.Contains("Ne doit pas"));
++    }
++
++    [Fact]
++    public void Parse_accepts_windows_line_endings()
++    {
++        // Arrange
++        var text = Sample.Replace("\n", "\r\n");
++
++        // Act
++        var releases = ChangelogParser.Parse(text);
++
++        // Assert
++        releases.Should().HaveCount(2);
++        releases[0].Sections[1].Items.Should().Equal("Un correctif.");
++    }
++
++    [Theory]
++    [InlineData("")]
++    [InlineData("Juste du texte.")]
++    public void Parse_returns_nothing_for_a_file_without_releases(string text)
++    {
++        // Arrange
++        // Act
++        var releases = ChangelogParser.Parse(text);
++
++        // Assert
++        releases.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Parse_skips_a_section_without_items()
++    {
++        // Arrange
++        var text = "## [1.0.0] - 2026-01-01\n\n### Ajouté\n\n### Corrigé\n\n- Un correctif.\n";
++
++        // Act
++        var release = ChangelogParser.Parse(text).Single();
++
++        // Assert
++        release.Sections.Select(s => s.Title).Should().Equal("Corrigé");
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/BrowserUpdateNotifierTests.cs b/tests/Wasl.Client.Web.Tests/BrowserUpdateNotifierTests.cs
+new file mode 100644
+index 0000000..403ff33
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/BrowserUpdateNotifierTests.cs
+@@ -0,0 +1,127 @@
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++
++namespace Wasl.Client.Web.Tests;
++
++public class BrowserUpdateNotifierTests
++{
++    private static (BrowserUpdateNotifier Notifier, FakeJsRuntime Runtime, FakeJsModule Module) CreateSut()
++    {
++        var module = new FakeJsModule();
++        var runtime = new FakeJsRuntime(module);
++        return (new BrowserUpdateNotifier(runtime), runtime, module);
++    }
++
++    [Fact]
++    public async Task StartAsync_loads_the_updates_module_and_starts_watching_with_a_callback_to_the_notifier()
++    {
++        // Arrange
++        var (notifier, runtime, module) = CreateSut();
++
++        // Act
++        await notifier.StartAsync();
++
++        // Assert
++        runtime.Imports.Should().Equal("./_content/Wasl.Client.Web/js/wasl-updates.js");
++        var call = module.Calls.Single();
++        call.Function.Should().Be("watch");
++        call.Args.Should().ContainSingle().Which.Should().BeOfType<DotNetObjectReference<BrowserUpdateNotifier>>()
++            .Which.Value.Should().BeSameAs(notifier);
++    }
++
++    [Fact]
++    public async Task StartAsync_watches_only_once()
++    {
++        // Arrange
++        var (notifier, _, module) = CreateSut();
++
++        // Act
++        await notifier.StartAsync();
++        await notifier.StartAsync();
++
++        // Assert
++        module.Calls.Count(c => c.Function == "watch").Should().Be(1);
++    }
++
++    [Fact]
++    public async Task StartAsync_does_not_throw_when_the_browser_cannot_load_the_module_and_can_be_retried()
++    {
++        // Arrange
++        var (notifier, runtime, module) = CreateSut();
++        runtime.ImportError = new JSException("indisponible");
++
++        // Act
++        await notifier.StartAsync();
++        runtime.ImportError = null;
++        await notifier.StartAsync();
++
++        // Assert
++        notifier.IsUpdateReady.Should().BeFalse();
++        module.Calls.Count(c => c.Function == "watch").Should().Be(1);
++    }
++
++    [Fact]
++    public void OnUpdateReady_marks_the_update_ready_and_raises_the_event_once()
++    {
++        // Arrange
++        var (notifier, _, _) = CreateSut();
++        var raised = 0;
++        notifier.UpdateReady += () => raised++;
++
++        // Act
++        notifier.OnUpdateReady();
++        notifier.OnUpdateReady();
++
++        // Assert
++        notifier.IsUpdateReady.Should().BeTrue();
++        raised.Should().Be(1);
++    }
++
++    [Fact]
++    public async Task ApplyAsync_does_nothing_while_no_update_is_ready()
++    {
++        // Arrange
++        var (notifier, _, module) = CreateSut();
++        await notifier.StartAsync();
++
++        // Act
++        var applied = await notifier.ApplyAsync();
++
++        // Assert
++        applied.Should().BeFalse();
++        module.Calls.Should().NotContain(c => c.Function == "apply");
++    }
++
++    [Fact]
++    public async Task ApplyAsync_asks_the_module_to_activate_the_new_version_when_one_is_ready()
++    {
++        // Arrange
++        var (notifier, _, module) = CreateSut();
++        module.Handlers["apply"] = _ => true;
++        await notifier.StartAsync();
++        notifier.OnUpdateReady();
++
++        // Act
++        var applied = await notifier.ApplyAsync();
++
++        // Assert
++        applied.Should().BeTrue();
++        module.Calls.Should().Contain(c => c.Function == "apply");
++    }
++
++    [Fact]
++    public async Task ApplyAsync_returns_false_when_the_call_fails()
++    {
++        // Arrange
++        var (notifier, _, module) = CreateSut();
++        module.Handlers["apply"] = _ => throw new JSException("boom");
++        await notifier.StartAsync();
++        notifier.OnUpdateReady();
++
++        // Act
++        var applied = await notifier.ApplyAsync();
++
++        // Assert
++        applied.Should().BeFalse();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+index 8486ab2..31ae1f6 100644
+--- a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
++++ b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+@@ -73,4 +73,19 @@ public class DependencyInjectionTests
+         // Assert
+         saver.Should().BeOfType<BrowserFileSaver>();
+     }
++
++    [Fact]
++    public async Task AddWaslBrowserStorage_provides_one_update_notifier()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var first = provider.GetRequiredService<IUpdateNotifier>();
++        var second = provider.GetRequiredService<IUpdateNotifier>();
++
++        // Assert
++        first.Should().BeOfType<BrowserUpdateNotifier>();
++        second.Should().BeSameAs(first);
++    }
+ }
+diff --git a/tests/Wasl.Web.Tests/PwaManifestTests.cs b/tests/Wasl.Web.Tests/PwaManifestTests.cs
+index 9274be7..f4ff204 100644
+--- a/tests/Wasl.Web.Tests/PwaManifestTests.cs
++++ b/tests/Wasl.Web.Tests/PwaManifestTests.cs
+@@ -97,4 +97,31 @@ public class PwaManifestTests
+         published.Should().Contain("assetsManifest");
+         published.Should().Contain("SKIP_WAITING");
+     }
++
++    [Fact]
++    public void Published_service_worker_never_activates_itself_on_install()
++    {
++        // Arrange
++        var published = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "service-worker.published.js"));
++
++        // Act
++        var skipWaitingCalls = System.Text.RegularExpressions.Regex.Matches(published, @"self\.skipWaiting\(\)").Count;
++
++        // Assert
++        skipWaitingCalls.Should().Be(1, "le seul appel est celui du message SKIP_WAITING, après accord de l'utilisateur");
++        published.Should().NotContain("clients.claim", "prendre le contrôle sans accord pourrait recharger une page en cours de saisie");
++    }
++
++    [Fact]
++    public void The_changelog_is_embedded_in_the_ui_library_for_the_whats_new_page()
++    {
++        // Arrange
++        var project = File.ReadAllText(Path.Combine(RepoPaths.UiRoot, "Wasl.UI.csproj"));
++        var changelog = File.ReadAllText(Path.Combine(RepoPaths.Root, "CHANGELOG.md"));
++
++        // Act
++        // Assert
++        project.Should().Contain("CHANGELOG.md");
++        changelog.Should().MatchRegex(@"(?m)^## \[.+\]");
++    }
+ }
+diff --git a/tests/Wasl.Web.Tests/StorageModuleTests.cs b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+index 619c13f..8a01f3d 100644
+--- a/tests/Wasl.Web.Tests/StorageModuleTests.cs
++++ b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+@@ -58,4 +58,19 @@ public class StorageModuleTests
+         // Assert
+         exported.Should().BeTrue($"BrowserFileSaver appelle « {function} »");
+     }
++
++    [Theory]
++    [InlineData("watch")]
++    [InlineData("apply")]
++    public void The_updates_module_exports_the_function_called_from_csharp(string function)
++    {
++        // Arrange
++        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-updates.js"));
++
++        // Act
++        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
++
++        // Assert
++        exported.Should().BeTrue($"BrowserUpdateNotifier appelle « {function} »");
++    }
+ }
+diff --git a/tools/updates-browser-test/run.mjs b/tools/updates-browser-test/run.mjs
+new file mode 100644
+index 0000000..cf3027c
+--- /dev/null
++++ b/tools/updates-browser-test/run.mjs
+@@ -0,0 +1,85 @@
++// Vérifie wasl-updates.js avec un vrai service worker dans Chromium : détection d'une nouvelle version, aucune alerte
++// à la première installation, activation seulement sur demande. Hors CI : demande Playwright (Apache-2.0, outil de dev).
++// Usage : npm i -g playwright && npx playwright install chromium && node tools/updates-browser-test/run.mjs
++import { createRequire } from 'module';
++const require = createRequire('/usr/lib/node_modules/');
++let chromium;
++try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('playwright')); }
++import http from 'http'; import fs from 'fs'; import path from 'path';
++const dir = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src/Wasl.Client.Web/wwwroot/js');
++let version = 1;
++const html = `<!doctype html><title>h</title><script>
++  window.waslSwReady = navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
++  window.waslSwReady.catch(() => {});
++</script>`;
++const sw = () => `// version ${version}
++self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });`;
++const server = http.createServer((q, r) => {
++  const url = q.url.split('?')[0];
++  if (url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); r.end(html); }
++  else if (url === '/sw.js') { r.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); r.end(sw()); }
++  else if (url === '/__bump') { version++; r.writeHead(200); r.end('ok'); }
++  else fs.readFile(path.join(dir, url), (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': 'text/javascript' }); r.end(d); } });
++}).listen(0);
++const origin = `http://localhost:${server.address().port}`;
++const browser = await chromium.launch();
++const results = []; const check = (n, ok, extra) => results.push({ n, ok: !!ok, extra });
++const listener = `window.__notified = 0; window.__listener = { invokeMethodAsync: async (m) => { if (m === 'OnUpdateReady') window.__notified++; } };`;
++const sleep = ms => new Promise(r => setTimeout(r, ms));
++
++// 1. Première installation : aucune alerte, rien à appliquer.
++{
++  const ctx = await browser.newContext(); const page = await ctx.newPage();
++  await page.goto(origin + '/');
++  await page.evaluate(listener);
++  check('watch finds the registration', await page.evaluate(async () => { const m = await import('/wasl-updates.js'); window.__mod = m; return await m.watch(window.__listener); }));
++  await page.evaluate(() => navigator.serviceWorker.ready);
++  await sleep(500);
++  check('first install is not announced as an update', (await page.evaluate(() => window.__notified)) === 0);
++  check('apply with nothing waiting -> false', (await page.evaluate(() => window.__mod.apply())) === false);
++  await ctx.close();
++}
++
++// 2. Mise à jour : détectée, en attente, activée seulement sur demande.
++{
++  const ctx = await browser.newContext(); const page = await ctx.newPage();
++  await page.goto(origin + '/');
++  await page.evaluate(() => navigator.serviceWorker.ready);
++  await page.reload(); // le service worker contrôle maintenant la page
++  check('page is controlled', await page.evaluate(() => !!navigator.serviceWorker.controller));
++  await page.evaluate(listener);
++  await page.evaluate(async () => { const m = await import('/wasl-updates.js'); window.__mod = m; await m.watch(window.__listener); });
++  check('no alert while up to date', (await page.evaluate(() => window.__notified)) === 0);
++
++  await fetch(origin + '/__bump');
++  await page.evaluate(async () => { (await navigator.serviceWorker.getRegistration()).update(); });
++  await page.waitForFunction(() => window.__notified > 0, null, { timeout: 8000 }).catch(() => { });
++  check('new version announced once', (await page.evaluate(() => window.__notified)) === 1);
++  check('new version waits, not active', await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return !!r.waiting && r.waiting !== r.active; }));
++  await sleep(500);
++  check('still waiting without the user asking', await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting));
++
++  await page.evaluate(() => { window.__marker = 1; });
++  const navigation = page.waitForNavigation({ timeout: 8000 }).then(() => true, () => false);
++  const applied = await page.evaluate(() => window.__mod.apply());
++  check('apply -> true', applied === true);
++  check('page reloaded after activation', await navigation);
++  await page.waitForLoadState('load');
++  check('page state was reset by the reload', (await page.evaluate(() => window.__marker)) === undefined);
++  check('nothing waiting after activation', await page.evaluate(async () => !(await navigator.serviceWorker.getRegistration()).waiting));
++  await ctx.close();
++}
++
++// 3. Pas de service worker : watch renvoie false sans lever d'exception.
++{
++  const ctx = await browser.newContext({ serviceWorkers: 'block' }); const page = await ctx.newPage();
++  await page.goto(origin + '/');
++  await page.evaluate(listener);
++  check('no service worker -> watch false', (await page.evaluate(async () => { const m = await import('/wasl-updates.js'); return await m.watch(window.__listener); })) === false);
++  await ctx.close();
++}
++
++let failed = 0;
++for (const r of results) { if (!r.ok) failed++; console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.n}${r.ok ? '' : ' ' + (r.extra ?? '')}`); }
++console.log(failed ? `${failed} échec(s)` : `${results.length} vérifications réussies`);
++await browser.close(); server.close(); process.exit(failed ? 1 : 0);
+-- 
+2.43.0
+

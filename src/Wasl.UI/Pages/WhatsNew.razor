@@ -1,0 +1,39 @@
+@page "/plus/nouveautes"
+@inject IStringLocalizer<Strings> L
+
+<PageTitle>@L["WhatsNew_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["WhatsNew_Title"]</h1>
+    <p class="muted">@string.Format(L["WhatsNew_Current"].Value, AppInfo.Version)</p>
+
+    @if (_releases.Count == 0)
+    {
+        <p class="notice" role="status">@L["WhatsNew_Empty"]</p>
+    }
+
+    @foreach (var release in _releases)
+    {
+        <h2>@ReleaseTitle(release)</h2>
+        @foreach (var part in release.Sections)
+        {
+            <h3>@part.Title</h3>
+            <ul class="changelog">
+                @foreach (var item in part.Items)
+                {
+                    <li>@item</li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    private IReadOnlyList<ChangelogRelease> _releases = [];
+
+    protected override void OnInitialized() => _releases = ChangelogSource.Load();
+
+    private string ReleaseTitle(ChangelogRelease release) => release.IsUnreleased
+        ? L["WhatsNew_Unreleased"].Value
+        : release.Date is null ? release.Version : $"{release.Version} · {release.Date}";
+}
