@@ -97,4 +97,31 @@ public class PwaManifestTests
         published.Should().Contain("assetsManifest");
         published.Should().Contain("SKIP_WAITING");
     }
+
+    [Fact]
+    public void Published_service_worker_never_activates_itself_on_install()
+    {
+        // Arrange
+        var published = File.ReadAllText(Path.Combine(RepoPaths.WebRoot, "service-worker.published.js"));
+
+        // Act
+        var skipWaitingCalls = System.Text.RegularExpressions.Regex.Matches(published, @"self\.skipWaiting\(\)").Count;
+
+        // Assert
+        skipWaitingCalls.Should().Be(1, "le seul appel est celui du message SKIP_WAITING, après accord de l'utilisateur");
+        published.Should().NotContain("clients.claim", "prendre le contrôle sans accord pourrait recharger une page en cours de saisie");
+    }
+
+    [Fact]
+    public void The_changelog_is_embedded_in_the_ui_library_for_the_whats_new_page()
+    {
+        // Arrange
+        var project = File.ReadAllText(Path.Combine(RepoPaths.UiRoot, "Wasl.UI.csproj"));
+        var changelog = File.ReadAllText(Path.Combine(RepoPaths.Root, "CHANGELOG.md"));
+
+        // Act
+        // Assert
+        project.Should().Contain("CHANGELOG.md");
+        changelog.Should().MatchRegex(@"(?m)^## \[.+\]");
+    }
 }

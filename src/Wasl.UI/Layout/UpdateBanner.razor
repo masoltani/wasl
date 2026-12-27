@@ -1,0 +1,45 @@
+@implements IDisposable
+@inject IStringLocalizer<Strings> L
+@inject IUpdateNotifier Updates
+
+@if (Updates.IsUpdateReady && !_dismissed)
+{
+    <div class="update-banner" role="status">
+        <p class="update-banner__text">
+            <strong>@L["Update_Message"]</strong>
+            <span>@L["Update_Hint"]</span>
+            <a href="plus/nouveautes">@L["Update_Notes"]</a>
+        </p>
+        <p class="update-banner__actions">
+            <button type="button" class="button" disabled="@_applying" @onclick="ApplyAsync">@L["Update_Apply"]</button>
+            <button type="button" class="button button--secondary" @onclick="Dismiss">@L["Update_Later"]</button>
+        </p>
+    </div>
+}
+
+@code {
+    // Ignorer la bannière ne vaut que pour cette session : elle réapparaît au prochain démarrage.
+    private bool _dismissed;
+    private bool _applying;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Updates.UpdateReady += OnUpdateReady;
+        await Updates.StartAsync();
+    }
+
+    private void OnUpdateReady() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ApplyAsync()
+    {
+        _applying = true;
+        if (!await Updates.ApplyAsync())
+        {
+            _applying = false;
+        }
+    }
+
+    private void Dismiss() => _dismissed = true;
+
+    public void Dispose() => Updates.UpdateReady -= OnUpdateReady;
+}

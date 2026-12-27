@@ -314,6 +314,8 @@ Critères d'acceptation :
 - Je peux ignorer la bannière ; elle réapparaît au prochain démarrage.
 - Un journal des nouveautés résume les changements de la version (alimenté par `CHANGELOG.md`).
 
+Statut : **fait dans la solution fournie.** Choix : la bannière est en haut de tous les écrans, avec « Recharger » (active la nouvelle version, puis recharge) et « Plus tard » (valable pour la session) ; la première installation n'est jamais présentée comme une mise à jour ; une nouvelle version est cherchée à l'ouverture, au retour sur l'application et toutes les heures ; si une autre fenêtre active la mise à jour, celle-ci ne se recharge pas d'elle-même (elle garde sa saisie). Le journal (« Plus » > Nouveautés) lit le `CHANGELOG.md` embarqué dans l'application, donc disponible hors ligne ; les changements non livrés sont sous « En préparation ».
+
 ---
 
 ## 4. R1 — Scan et IA

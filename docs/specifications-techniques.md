@@ -485,3 +485,16 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Fichier remis à l'utilisateur** : `IFileSaver` (`Wasl.Application`), implémenté pour le navigateur par `BrowserFileSaver` + `wasl-files.js` : téléchargement (Blob et lien temporaire) ou menu de partage (Web Share API avec fichier) si disponible, avec repli sur le téléchargement. Un partage annulé n'est pas compté comme un export.
 - **Rappel** : dû si le délai est > 0, s'il existe des documents à sauvegarder, si le délai est écoulé depuis le dernier export (ou depuis la création des réglages si aucun) et si le rappel n'est pas reporté. Affiché sur l'accueil.
 - **Tests** : `BackupServiceTests`, `BrowserFileSaverTests`, contrôles statiques de `wasl-files.js`, et dans un vrai navigateur `node tools/files-browser-test/run.mjs` (12 contrôles).
+
+---
+
+## 21. Mise à jour de l'application (US-010)
+
+- **Principe** : le service worker publié ne s'active jamais tout seul (pas de `skipWaiting` à l'installation, pas de `clients.claim`). Une nouvelle version est téléchargée puis **attend** ; elle ne prend la main qu'après le message `SKIP_WAITING` envoyé quand l'utilisateur clique sur « Recharger ». Un test statique interdit tout autre appel à `skipWaiting`.
+- **Détection** (`wasl-updates.js`, appelé par `BrowserUpdateNotifier`, contrat `IUpdateNotifier` dans `Wasl.Application`) : version déjà en attente au démarrage, ou installation terminée pendant la session, **à condition qu'un service worker contrôle déjà la page** (sinon c'est la première installation, pas une mise à jour). Recherche d'une nouvelle version au retour sur l'application et toutes les heures (`registration.update()`).
+- **Activation** : `apply()` envoie `SKIP_WAITING`, puis la page se recharge au `controllerchange` **seulement si c'est elle qui l'a demandé**. Une autre fenêtre qui active la mise à jour ne recharge pas celle-ci sans accord.
+- **Bannière** : `UpdateBanner` dans `MainLayout`, hors `StorageGate`. « Plus tard » masque la bannière pour la session ; au prochain démarrage la version en attente est de nouveau détectée et la bannière revient.
+- **Hôtes** : le contrat `IUpdateNotifier` est indépendant du navigateur ; un hôte MAUI fournira le sien (magasin d'applications) ou aucun.
+- **Journal des nouveautés** : `CHANGELOG.md` est embarqué dans `Wasl.UI` (ressource `CHANGELOG.md`), lu par `ChangelogParser` (format Keep a Changelog : `## [version] - date`, `### Rubrique`, puces). Écrire les puces du journal pour l'utilisateur, pas pour le développeur : c'est ce qu'il lit.
+- **Tests** : `ChangelogParserTests`, `BrowserUpdateNotifierTests`, contrôles statiques (service worker, ressource embarquée, exports JS), et dans Chromium avec un vrai service worker `node tools/updates-browser-test/run.mjs` (13 contrôles : première installation silencieuse, version en attente, activation sur demande, rechargement, absence de service worker).
+- **Non couvert** : le cache de `service-worker.published.js` n'est testé qu'à la main sur une publication ; à automatiser avec Playwright (hors ligne et installation).
