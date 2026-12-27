@@ -28,4 +28,7 @@ public interface IRepository<T> where T : Entity
 
     /// <summary>Supprime logiquement l'entité. Sans effet si elle n'existe pas ou est déjà supprimée.</summary>
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Annule une suppression logique (« annuler » juste après une suppression). Sans effet si l'entité n'existe pas ou n'est pas supprimée.</summary>
+    Task RestoreAsync(Guid id, CancellationToken cancellationToken = default);
 }

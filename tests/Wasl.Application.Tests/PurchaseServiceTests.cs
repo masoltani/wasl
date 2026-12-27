@@ -242,4 +242,206 @@ public class PurchaseServiceTests
         // Assert
         stores.Should().BeEmpty();
     }
+
+    // ---- Historique (US-006) ----
+
+    private static RecordPurchaseCommand At(string store, decimal amount, int day, int hour = 10) =>
+        new(store, new DateTime(2026, 12, day, hour, 0, 0), amount, []);
+
+    [Fact]
+    public async Task ListAsync_returns_purchases_from_newest_to_oldest()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(At("B", 10, 10));
+        await service.RecordAsync(At("A", 10, 20));
+        await service.RecordAsync(At("C", 10, 15));
+
+        // Act
+        var list = await service.ListAsync();
+
+        // Assert
+        list.Select(r => r.StoreName).Should().Equal("A", "C", "B");
+    }
+
+    [Fact]
+    public async Task ListAsync_filters_by_store_text_ignoring_case()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(At("Carrefour Market", 10, 10));
+        await service.RecordAsync(At("Lidl", 10, 11));
+
+        // Act
+        var list = await service.ListAsync(new PurchaseFilter(Store: " CARREFOUR "));
+
+        // Assert
+        list.Select(r => r.StoreName).Should().Equal("Carrefour Market");
+    }
+
+    [Fact]
+    public async Task ListAsync_filters_by_period_with_both_local_days_included()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(At("before", 10, 9, hour: 23));
+        await service.RecordAsync(At("first day", 10, 10, hour: 0));
+        await service.RecordAsync(At("last day", 10, 12, hour: 23));
+        await service.RecordAsync(At("after", 10, 13, hour: 0));
+
+        // Act
+        var list = await service.ListAsync(new PurchaseFilter(From: new DateOnly(2026, 12, 10), To: new DateOnly(2026, 12, 12)));
+
+        // Assert
+        list.Select(r => r.StoreName).Should().BeEquivalentTo(new[] { "first day", "last day" });
+    }
+
+    [Fact]
+    public async Task ListAsync_filters_by_amount_with_both_bounds_included()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(At("low", 9.99m, 10));
+        await service.RecordAsync(At("min", 10m, 11));
+        await service.RecordAsync(At("max", 50m, 12));
+        await service.RecordAsync(At("high", 50.01m, 13));
+
+        // Act
+        var list = await service.ListAsync(new PurchaseFilter(MinAmount: 10m, MaxAmount: 50m));
+
+        // Assert
+        list.Select(r => r.StoreName).Should().BeEquivalentTo(new[] { "min", "max" });
+    }
+
+    [Fact]
+    public async Task ListAsync_combines_all_criteria()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(At("Lidl", 20m, 10));
+        await service.RecordAsync(At("Lidl", 20m, 20));
+        await service.RecordAsync(At("Aldi", 20m, 10));
+        await service.RecordAsync(At("Lidl", 5m, 10));
+
+        // Act
+        var list = await service.ListAsync(new PurchaseFilter("lidl", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), 10m, 30m));
+
+        // Assert
+        list.Should().ContainSingle().Which.TotalCents.Should().Be(2000);
+    }
+
+    [Fact]
+    public async Task ListAsync_stays_correct_with_many_purchases()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        for (var i = 0; i < 600; i++)
+        {
+            await service.RecordAsync(At(i % 2 == 0 ? "Even" : "Odd", 1 + i % 50, 1 + i % 25, hour: i % 24));
+        }
+
+        // Act
+        var list = await service.ListAsync(new PurchaseFilter(Store: "even"));
+
+        // Assert
+        list.Should().HaveCount(300);
+        list.Should().BeInDescendingOrder(r => r.PurchasedAt);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_changes_the_editable_fields_and_keeps_the_creation_date_and_source()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        var created = (await service.RecordAsync(At("Lidl", 10m, 10))).Receipt!;
+        var createdAt = created.CreatedAt;
+
+        // Act
+        var result = await service.UpdateAsync(created.Id, At("Aldi", 12.5m, 11, hour: 8));
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        var saved = (await repository.GetAsync(created.Id))!;
+        saved.StoreName.Should().Be("Aldi");
+        saved.TotalCents.Should().Be(1250);
+        saved.PurchasedAt.Should().Be(new DateTimeOffset(2026, 12, 11, 7, 0, 0, TimeSpan.Zero));
+        saved.CreatedAt.Should().Be(createdAt);
+        saved.Source.Should().Be(ReceiptSource.Manual);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_replaces_the_payments()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var created = (await service.RecordAsync(Command(amount: 20m, payments: [new PaymentInput(PaymentMethod.Card, 20m)]))).Receipt!;
+        var edited = Command(amount: 20m, payments: [new PaymentInput(PaymentMethod.Cash, 5m), new PaymentInput(PaymentMethod.Card, 15m)]);
+
+        // Act
+        var result = await service.UpdateAsync(created.Id, edited);
+
+        // Assert
+        result.Receipt!.Payments.Should().Equal(new Payment(PaymentMethod.Cash, 500), new Payment(PaymentMethod.Card, 1500));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_refuses_an_invalid_edit_and_leaves_the_stored_purchase_untouched()
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        var created = (await service.RecordAsync(At("Lidl", 10m, 10))).Receipt!;
+
+        // Act
+        var result = await service.UpdateAsync(created.Id, At("", -3m, 11));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.StoreNameMissing, ReceiptError.TotalNotPositive);
+        var saved = (await repository.GetAsync(created.Id))!;
+        saved.StoreName.Should().Be("Lidl");
+        saved.TotalCents.Should().Be(1000);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_throws_for_an_unknown_purchase()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+
+        // Act
+        var act = () => service.UpdateAsync(Guid.CreateVersion7(), Command());
+
+        // Assert
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_removes_the_purchase_from_the_history()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var created = (await service.RecordAsync(Command())).Receipt!;
+
+        // Act
+        await service.DeleteAsync(created.Id);
+
+        // Assert
+        (await service.ListAsync()).Should().BeEmpty();
+        (await service.GetAsync(created.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RestoreAsync_brings_a_deleted_purchase_back()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var created = (await service.RecordAsync(Command(store: "Lidl"))).Receipt!;
+        await service.DeleteAsync(created.Id);
+
+        // Act
+        await service.RestoreAsync(created.Id);
+
+        // Assert
+        (await service.GetAsync(created.Id))!.StoreName.Should().Be("Lidl");
+        (await service.ListAsync()).Should().HaveCount(1);
+    }
 }

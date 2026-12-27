@@ -1,0 +1,44 @@
+@page "/achats/{Id:guid}/modifier"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Edit_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Edit_Title"]</h1>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_receipt is null)
+    {
+        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
+        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
+    }
+    else
+    {
+        <PurchaseForm Initial="_receipt" Submit="UpdateAsync" Saved="GoToDetail" />
+        <p><a href="achats/@Id">@L["Edit_Cancel"]</a></p>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private Receipt? _receipt;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _receipt = await Purchases.GetAsync(Id);
+        _loading = false;
+    }
+
+    private Task<RecordPurchaseResult> UpdateAsync(RecordPurchaseCommand command) => Purchases.UpdateAsync(Id, command);
+
+    private void GoToDetail() => Navigation.NavigateTo($"achats/{Id}");
+}

@@ -18,7 +18,7 @@ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<Receip
     public bool Succeeded => Receipt is not null;
 }
 
-/// <summary>Saisie manuelle des achats (US-005).</summary>
+/// <summary>Saisie, consultation, modification et suppression des achats (US-005 et US-006).</summary>
 public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
 {
     /// <summary>
@@ -27,9 +27,79 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
     /// </summary>
     public async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command, CancellationToken cancellationToken = default)
     {
+        var candidate = Build(command);
+        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
+        if (errors.Count > 0)
+        {
+            return new RecordPurchaseResult(null, errors);
+        }
+
+        await receipts.AddAsync(candidate, cancellationToken);
+        return new RecordPurchaseResult(candidate, errors);
+    }
+
+    /// <summary>
+    /// Modifie un achat avec les mêmes règles que la saisie. Les champs que le formulaire ne propose pas (origine, futures données du ticket)
+    /// ne changent pas. Rien n'est écrit si la saisie est refusée.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">Aucun achat actif ne porte cet identifiant.</exception>
+    public async Task<RecordPurchaseResult> UpdateAsync(Guid id, RecordPurchaseCommand command, CancellationToken cancellationToken = default)
+    {
+        var existing = await receipts.GetAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException($"Aucun achat actif ne porte l'identifiant {id}.");
+
+        var candidate = Build(command);
+        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
+        if (errors.Count > 0)
+        {
+            return new RecordPurchaseResult(null, errors);
+        }
+
+        existing.StoreName = candidate.StoreName;
+        existing.PurchasedAt = candidate.PurchasedAt;
+        existing.TotalCents = candidate.TotalCents;
+        existing.Payments = candidate.Payments;
+        await receipts.UpdateAsync(existing, cancellationToken);
+        return new RecordPurchaseResult(existing, errors);
+    }
+
+    /// <summary>Achat actif portant cet identifiant, ou null.</summary>
+    public Task<Receipt?> GetAsync(Guid id, CancellationToken cancellationToken = default) => receipts.GetAsync(id, cancellationToken);
+
+    /// <summary>Supprime l'achat (suppression logique, annulable avec <see cref="RestoreAsync"/>).</summary>
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) => receipts.DeleteAsync(id, cancellationToken);
+
+    /// <summary>Annule la suppression d'un achat.</summary>
+    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default) => receipts.RestoreAsync(id, cancellationToken);
+
+    /// <summary>Achats actifs qui répondent au filtre, du plus récent au plus ancien.</summary>
+    public async Task<IReadOnlyList<Receipt>> ListAsync(PurchaseFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        filter ??= PurchaseFilter.None;
+        var all = await receipts.ListAsync(cancellationToken);
+
+        var store = filter.Store?.Trim();
+        var start = filter.From is { } fromDay ? ToUtc(fromDay.ToDateTime(TimeOnly.MinValue)) : (DateTimeOffset?)null;
+        var end = filter.To is { } toDay ? ToUtc(toDay.AddDays(1).ToDateTime(TimeOnly.MinValue)) : (DateTimeOffset?)null;
+        var min = filter.MinAmount is { } minAmount ? Money.ToCents(minAmount) : (long?)null;
+        var max = filter.MaxAmount is { } maxAmount ? Money.ToCents(maxAmount) : (long?)null;
+
+        return all
+            .Where(receipt => string.IsNullOrEmpty(store) || receipt.StoreName.Contains(store, StringComparison.OrdinalIgnoreCase))
+            .Where(receipt => start is null || receipt.PurchasedAt >= start)
+            .Where(receipt => end is null || receipt.PurchasedAt < end)
+            .Where(receipt => min is null || receipt.TotalCents >= min)
+            .Where(receipt => max is null || receipt.TotalCents <= max)
+            .OrderByDescending(receipt => receipt.PurchasedAt)
+            .ThenByDescending(receipt => receipt.CreatedAt)
+            .ToList();
+    }
+
+    private Receipt Build(RecordPurchaseCommand command)
+    {
         var totalCents = command.Amount is { } amount ? Money.ToCents(amount) : 0;
 
-        var receipt = new Receipt
+        return new Receipt
         {
             StoreName = NormalizeName(command.StoreName),
             PurchasedAt = ToUtc(command.LocalDateTime),
@@ -37,15 +107,6 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             Source = ReceiptSource.Manual,
             Payments = BuildPayments(command.Payments, totalCents),
         };
-
-        var errors = ReceiptRules.Validate(receipt, timeProvider.GetUtcNow());
-        if (errors.Count > 0)
-        {
-            return new RecordPurchaseResult(null, errors);
-        }
-
-        await receipts.AddAsync(receipt, cancellationToken);
-        return new RecordPurchaseResult(receipt, errors);
     }
 
     /// <summary>Enseignes déjà utilisées, les plus fréquentes d'abord, pour les suggestions du formulaire.</summary>

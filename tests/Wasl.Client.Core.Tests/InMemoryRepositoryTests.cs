@@ -210,4 +210,55 @@ public class InMemoryRepositoryTests
         // Assert
         await update.Should().ThrowAsync<KeyNotFoundException>();
     }
+
+    [Fact]
+    public async Task RestoreAsync_makes_a_deleted_entity_readable_again()
+    {
+        // Arrange
+        var (repository, _) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        await repository.DeleteAsync(sample.Id);
+
+        // Act
+        await repository.RestoreAsync(sample.Id);
+
+        // Assert
+        (await repository.GetAsync(sample.Id)).Should().NotBeNull();
+        sample.DeletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RestoreAsync_refreshes_the_modification_date()
+    {
+        // Arrange
+        var (repository, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        await repository.DeleteAsync(sample.Id);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        // Act
+        await repository.RestoreAsync(sample.Id);
+
+        // Assert
+        sample.UpdatedAt.Should().Be(_start.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_ignores_an_unknown_or_active_entity()
+    {
+        // Arrange
+        var (repository, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        // Act
+        await repository.RestoreAsync(sample.Id);
+        await repository.RestoreAsync(Guid.CreateVersion7());
+
+        // Assert
+        sample.UpdatedAt.Should().Be(_start);
+    }
 }

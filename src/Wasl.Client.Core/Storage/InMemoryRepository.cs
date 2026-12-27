@@ -62,4 +62,15 @@ public sealed class InMemoryRepository<T>(TimeProvider timeProvider) : IReposito
 
         return Task.CompletedTask;
     }
+
+    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (_items.TryGetValue(id, out var existing) && existing.IsDeleted)
+        {
+            existing.DeletedAt = null;
+            existing.UpdatedAt = timeProvider.GetUtcNow();
+        }
+
+        return Task.CompletedTask;
+    }
 }

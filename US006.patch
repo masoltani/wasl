@@ -1,0 +1,1454 @@
+From c0ec75bd5000851d92d1bfddbe2b5b5119f19b64 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 14:38:51 +0000
+Subject: [PATCH] US-006 - Consulter l'historique de mes achats
+
+- Liste du plus recent au plus ancien, filtres enseigne / periode / montant, pagination par 50
+- Detail, modification (formulaire partage PurchaseForm), suppression avec confirmation et annulation
+- IRepository.RestoreAsync, PurchaseService.ListAsync/UpdateAsync/DeleteAsync/RestoreAsync
+- Entree Achats dans la navigation
+- Tests Application et Client.Core, docs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  10 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/IRepository.cs           |   3 +
+ src/Wasl.Application/LocalTime.cs             |  13 ++
+ src/Wasl.Application/PurchaseFilter.cs        |  18 ++
+ src/Wasl.Application/PurchaseService.cs       |  83 ++++++-
+ .../Storage/DocumentRepository.cs             |  13 ++
+ .../Storage/InMemoryRepository.cs             |  11 +
+ .../Components/PaymentMethodLabel.razor       |  16 ++
+ src/Wasl.UI/Components/PurchaseForm.razor     | 166 ++++++++++++++
+ src/Wasl.UI/Layout/BottomNav.razor            |   4 +
+ src/Wasl.UI/Pages/EditPurchase.razor          |  44 ++++
+ src/Wasl.UI/Pages/NewPurchase.razor           | 134 +-----------
+ src/Wasl.UI/Pages/PurchaseDetail.razor        | 115 ++++++++++
+ src/Wasl.UI/Pages/Purchases.razor             | 120 +++++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  37 ++++
+ src/Wasl.UI/_Imports.razor                    |   1 +
+ src/Wasl.UI/wwwroot/css/app.css               |  55 +++++
+ .../Wasl.Application.Tests/LocalTimeTests.cs  |  34 +++
+ .../PurchaseServiceTests.cs                   | 202 ++++++++++++++++++
+ .../DocumentRepositoryTests.cs                |  38 ++++
+ .../InMemoryRepositoryTests.cs                |  51 +++++
+ 24 files changed, 1029 insertions(+), 144 deletions(-)
+ create mode 100644 src/Wasl.Application/LocalTime.cs
+ create mode 100644 src/Wasl.Application/PurchaseFilter.cs
+ create mode 100644 src/Wasl.UI/Components/PaymentMethodLabel.razor
+ create mode 100644 src/Wasl.UI/Components/PurchaseForm.razor
+ create mode 100644 src/Wasl.UI/Pages/EditPurchase.razor
+ create mode 100644 src/Wasl.UI/Pages/PurchaseDetail.razor
+ create mode 100644 src/Wasl.UI/Pages/Purchases.razor
+ create mode 100644 tests/Wasl.Application.Tests/LocalTimeTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e37a34d..631e9c3 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,7 @@ La version courante est définie dans `Directory.Build.props`.
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+ - PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
+ - Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
++- Historique des achats (US-006) : liste du plus récent au plus ancien avec filtres (enseigne, période, montant), détail, modification, suppression avec confirmation et annulation. `IRepository<T>.RestoreAsync`.
+ - Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
+ - Énumérations stockées en texte dans IndexedDB.
+ - Stockage local IndexedDB (US-004) : `DocumentRepository<T>` derrière `IRepository<T>`, projet `Wasl.Client.Web` (module `wasl-storage.js`), migrations versionnées (`SchemaMigrations`), demande de stockage persistant, écran d'erreur si le stockage est indisponible, état de la persistance dans « Plus ».
+diff --git a/README.md b/README.md
+index b4b6b3a..744b14f 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-005). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-006). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index e9885a1..6f49161 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -443,3 +443,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Cas d'usage** (`PurchaseService`, `Wasl.Application`) : `RecordAsync` convertit l'heure locale saisie en UTC avec `TimeProvider.LocalTimeZone`, normalise l'enseigne (espaces), complète une ligne de paiement unique sans montant avec le total, ignore les lignes sans montant quand il y en a plusieurs, valide puis enregistre. En cas de refus, rien n'est écrit. `KnownStoresAsync` fournit les suggestions d'enseignes (les plus fréquentes d'abord, casse ignorée).
+ - **Format des documents** : les énumérations sont écrites en texte (`"manual"`, `"mealVoucher"`). Renommer une valeur d'énumération demande une migration de données.
+ - **Interface** : page `/achats/nouveau` (entrée « Ajouter » de la barre de navigation). Les montants se saisissent en euros (`<input type="number" step="0.01">`) et s'affichent avec `Money.Format`, qui ne dépend pas de la culture du navigateur.
++
++---
++
++## 17. Historique des achats (US-006)
++
++- **Écrans** : `/achats` (liste et filtres), `/achats/{id}` (détail, suppression), `/achats/{id}/modifier`. Le formulaire de saisie est le composant `PurchaseForm`, partagé par la création et la modification.
++- **Service** : `PurchaseService.ListAsync(PurchaseFilter)` renvoie les achats actifs du plus récent au plus ancien. Les jours du filtre sont des **jours locaux** : « du 10 au 12 » va du 10 à 00:00 au 13 à 00:00, heure de l'appareil, converti en UTC. Montants et jours sont inclus. Le texte d'enseigne se cherche en « contient », casse ignorée (les accents comptent).
++- **Modification** : `UpdateAsync` valide d'abord un achat candidat, puis recopie ses champs sur l'achat stocké. Rien n'est écrit si la saisie est refusée, et ce que le formulaire ne propose pas (origine, futures données du ticket) ne change pas.
++- **Suppression annulable** : suppression logique (`DeletedAt`), donc `IRepository<T>.RestoreAsync` la défait. Une fois la page quittée, il n'y a plus de bouton d'annulation (les données restent en base jusqu'à la synchronisation et au nettoyage prévu plus tard).
++- **Performance** : le filtrage et le tri se font en mémoire sur la collection chargée (quelques milliers d'achats restent instantanés), l'affichage est limité à 50 lignes puis « Afficher plus ». Si la collection grossit beaucoup, on ajoutera un index IndexedDB sur la date par une nouvelle migration.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 4d882e6..836b995 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -256,6 +256,8 @@ Critères d'acceptation :
+ - Je peux modifier ou supprimer un achat ; la suppression demande une confirmation et peut être annulée juste après.
+ - Fonctionne avec plusieurs centaines d'achats sans ralentissement visible.
+ 
++Statut : **fait dans la solution fournie.** Choix : liste paginée par 50 (bouton « Afficher plus ») ; filtres (texte de l'enseigne, jours locaux inclus, montants inclus) appliqués par un bouton ; la suppression se fait depuis le détail, avec confirmation puis « Annuler la suppression » tant qu'on reste sur la page ; la modification réutilise le formulaire de saisie.
++
+ ### US-007 — Détailler un achat article par article
+ 
+ En tant qu'utilisateur, je veux saisir les articles d'un achat afin de suivre ce que j'achète et à quel prix.
+diff --git a/src/Wasl.Application/IRepository.cs b/src/Wasl.Application/IRepository.cs
+index 3926e47..8877d0c 100644
+--- a/src/Wasl.Application/IRepository.cs
++++ b/src/Wasl.Application/IRepository.cs
+@@ -28,4 +28,7 @@ public interface IRepository<T> where T : Entity
+ 
+     /// <summary>Supprime logiquement l'entité. Sans effet si elle n'existe pas ou est déjà supprimée.</summary>
+     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
++
++    /// <summary>Annule une suppression logique (« annuler » juste après une suppression). Sans effet si l'entité n'existe pas ou n'est pas supprimée.</summary>
++    Task RestoreAsync(Guid id, CancellationToken cancellationToken = default);
+ }
+diff --git a/src/Wasl.Application/LocalTime.cs b/src/Wasl.Application/LocalTime.cs
+new file mode 100644
+index 0000000..19d65bf
+--- /dev/null
++++ b/src/Wasl.Application/LocalTime.cs
+@@ -0,0 +1,13 @@
++using System.Globalization;
++
++namespace Wasl.Application;
++
++/// <summary>Affichage des dates stockées en UTC à l'heure de l'appareil, sans dépendre de la culture du navigateur.</summary>
++public static class LocalTime
++{
++    public static DateTime ToLocal(DateTimeOffset utc, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(utc, zone).DateTime;
++
++    /// <summary>« 26/12/2026 11:30 ».</summary>
++    public static string Format(DateTimeOffset utc, TimeZoneInfo zone) =>
++        ToLocal(utc, zone).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
++}
+diff --git a/src/Wasl.Application/PurchaseFilter.cs b/src/Wasl.Application/PurchaseFilter.cs
+new file mode 100644
+index 0000000..8d462ba
+--- /dev/null
++++ b/src/Wasl.Application/PurchaseFilter.cs
+@@ -0,0 +1,18 @@
++namespace Wasl.Application;
++
++/// <summary>
++/// Critères de l'historique. Tout critère vide est ignoré. Les dates sont des jours locaux, bornes comprises ;
++/// les montants sont en euros TTC, bornes comprises.
++/// </summary>
++/// <param name="Store">Texte contenu dans le nom de l'enseigne, casse ignorée.</param>
++public sealed record PurchaseFilter(
++    string? Store = null,
++    DateOnly? From = null,
++    DateOnly? To = null,
++    decimal? MinAmount = null,
++    decimal? MaxAmount = null)
++{
++    public static PurchaseFilter None { get; } = new();
++
++    public bool IsEmpty => this == None;
++}
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index 027bf91..81f372a 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -18,7 +18,7 @@ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<Receip
+     public bool Succeeded => Receipt is not null;
+ }
+ 
+-/// <summary>Saisie manuelle des achats (US-005).</summary>
++/// <summary>Saisie, consultation, modification et suppression des achats (US-005 et US-006).</summary>
+ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
+ {
+     /// <summary>
+@@ -26,10 +26,80 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+     /// Si une seule ligne de paiement est donnée sans montant, elle reçoit le total ; avec plusieurs lignes, celles sans montant sont ignorées.
+     /// </summary>
+     public async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command, CancellationToken cancellationToken = default)
++    {
++        var candidate = Build(command);
++        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
++        if (errors.Count > 0)
++        {
++            return new RecordPurchaseResult(null, errors);
++        }
++
++        await receipts.AddAsync(candidate, cancellationToken);
++        return new RecordPurchaseResult(candidate, errors);
++    }
++
++    /// <summary>
++    /// Modifie un achat avec les mêmes règles que la saisie. Les champs que le formulaire ne propose pas (origine, futures données du ticket)
++    /// ne changent pas. Rien n'est écrit si la saisie est refusée.
++    /// </summary>
++    /// <exception cref="KeyNotFoundException">Aucun achat actif ne porte cet identifiant.</exception>
++    public async Task<RecordPurchaseResult> UpdateAsync(Guid id, RecordPurchaseCommand command, CancellationToken cancellationToken = default)
++    {
++        var existing = await receipts.GetAsync(id, cancellationToken)
++            ?? throw new KeyNotFoundException($"Aucun achat actif ne porte l'identifiant {id}.");
++
++        var candidate = Build(command);
++        var errors = ReceiptRules.Validate(candidate, timeProvider.GetUtcNow());
++        if (errors.Count > 0)
++        {
++            return new RecordPurchaseResult(null, errors);
++        }
++
++        existing.StoreName = candidate.StoreName;
++        existing.PurchasedAt = candidate.PurchasedAt;
++        existing.TotalCents = candidate.TotalCents;
++        existing.Payments = candidate.Payments;
++        await receipts.UpdateAsync(existing, cancellationToken);
++        return new RecordPurchaseResult(existing, errors);
++    }
++
++    /// <summary>Achat actif portant cet identifiant, ou null.</summary>
++    public Task<Receipt?> GetAsync(Guid id, CancellationToken cancellationToken = default) => receipts.GetAsync(id, cancellationToken);
++
++    /// <summary>Supprime l'achat (suppression logique, annulable avec <see cref="RestoreAsync"/>).</summary>
++    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) => receipts.DeleteAsync(id, cancellationToken);
++
++    /// <summary>Annule la suppression d'un achat.</summary>
++    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default) => receipts.RestoreAsync(id, cancellationToken);
++
++    /// <summary>Achats actifs qui répondent au filtre, du plus récent au plus ancien.</summary>
++    public async Task<IReadOnlyList<Receipt>> ListAsync(PurchaseFilter? filter = null, CancellationToken cancellationToken = default)
++    {
++        filter ??= PurchaseFilter.None;
++        var all = await receipts.ListAsync(cancellationToken);
++
++        var store = filter.Store?.Trim();
++        var start = filter.From is { } fromDay ? ToUtc(fromDay.ToDateTime(TimeOnly.MinValue)) : (DateTimeOffset?)null;
++        var end = filter.To is { } toDay ? ToUtc(toDay.AddDays(1).ToDateTime(TimeOnly.MinValue)) : (DateTimeOffset?)null;
++        var min = filter.MinAmount is { } minAmount ? Money.ToCents(minAmount) : (long?)null;
++        var max = filter.MaxAmount is { } maxAmount ? Money.ToCents(maxAmount) : (long?)null;
++
++        return all
++            .Where(receipt => string.IsNullOrEmpty(store) || receipt.StoreName.Contains(store, StringComparison.OrdinalIgnoreCase))
++            .Where(receipt => start is null || receipt.PurchasedAt >= start)
++            .Where(receipt => end is null || receipt.PurchasedAt < end)
++            .Where(receipt => min is null || receipt.TotalCents >= min)
++            .Where(receipt => max is null || receipt.TotalCents <= max)
++            .OrderByDescending(receipt => receipt.PurchasedAt)
++            .ThenByDescending(receipt => receipt.CreatedAt)
++            .ToList();
++    }
++
++    private Receipt Build(RecordPurchaseCommand command)
+     {
+         var totalCents = command.Amount is { } amount ? Money.ToCents(amount) : 0;
+ 
+-        var receipt = new Receipt
++        return new Receipt
+         {
+             StoreName = NormalizeName(command.StoreName),
+             PurchasedAt = ToUtc(command.LocalDateTime),
+@@ -37,15 +107,6 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             Source = ReceiptSource.Manual,
+             Payments = BuildPayments(command.Payments, totalCents),
+         };
+-
+-        var errors = ReceiptRules.Validate(receipt, timeProvider.GetUtcNow());
+-        if (errors.Count > 0)
+-        {
+-            return new RecordPurchaseResult(null, errors);
+-        }
+-
+-        await receipts.AddAsync(receipt, cancellationToken);
+-        return new RecordPurchaseResult(receipt, errors);
+     }
+ 
+     /// <summary>Enseignes déjà utilisées, les plus fréquentes d'abord, pour les suggestions du formulaire.</summary>
+diff --git a/src/Wasl.Client.Core/Storage/DocumentRepository.cs b/src/Wasl.Client.Core/Storage/DocumentRepository.cs
+index 9b9529d..d0ebf23 100644
+--- a/src/Wasl.Client.Core/Storage/DocumentRepository.cs
++++ b/src/Wasl.Client.Core/Storage/DocumentRepository.cs
+@@ -62,6 +62,19 @@ public sealed class DocumentRepository<T>(IDocumentStore store, string collectio
+         await store.PutAsync(collection, Serialize(existing), cancellationToken);
+     }
+ 
++    public async Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var existing = await ReadAsync(id, cancellationToken);
++        if (existing is not { IsDeleted: true })
++        {
++            return;
++        }
++
++        existing.DeletedAt = null;
++        existing.UpdatedAt = timeProvider.GetUtcNow();
++        await store.PutAsync(collection, Serialize(existing), cancellationToken);
++    }
++
+     private async Task<T?> ReadAsync(Guid id, CancellationToken cancellationToken)
+     {
+         var document = await store.GetAsync(collection, id.ToString(), cancellationToken);
+diff --git a/src/Wasl.Client.Core/Storage/InMemoryRepository.cs b/src/Wasl.Client.Core/Storage/InMemoryRepository.cs
+index cd30352..d36e1be 100644
+--- a/src/Wasl.Client.Core/Storage/InMemoryRepository.cs
++++ b/src/Wasl.Client.Core/Storage/InMemoryRepository.cs
+@@ -62,4 +62,15 @@ public sealed class InMemoryRepository<T>(TimeProvider timeProvider) : IReposito
+ 
+         return Task.CompletedTask;
+     }
++
++    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        if (_items.TryGetValue(id, out var existing) && existing.IsDeleted)
++        {
++            existing.DeletedAt = null;
++            existing.UpdatedAt = timeProvider.GetUtcNow();
++        }
++
++        return Task.CompletedTask;
++    }
+ }
+diff --git a/src/Wasl.UI/Components/PaymentMethodLabel.razor b/src/Wasl.UI/Components/PaymentMethodLabel.razor
+new file mode 100644
+index 0000000..5d0c8a6
+--- /dev/null
++++ b/src/Wasl.UI/Components/PaymentMethodLabel.razor
+@@ -0,0 +1,16 @@
++@inject IStringLocalizer<Strings> L
++
++@Text
++
++@code {
++    [Parameter, EditorRequired]
++    public PaymentMethod Method { get; set; }
++
++    private string Text => Method switch
++    {
++        PaymentMethod.Card => L["Purchase_Method_Card"].Value,
++        PaymentMethod.Cash => L["Purchase_Method_Cash"].Value,
++        PaymentMethod.MealVoucher => L["Purchase_Method_MealVoucher"].Value,
++        _ => L["Purchase_Method_Other"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+new file mode 100644
+index 0000000..6551892
+--- /dev/null
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -0,0 +1,166 @@
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++
++@if (_savedMessage is not null)
++{
++    <p class="notice notice--ok" role="status">@_savedMessage</p>
++}
++
++@if (_errors.Count > 0)
++{
++    <ul class="notice notice--error" role="alert">
++        @foreach (var error in _errors)
++        {
++            <li>@ErrorText(error)</li>
++        }
++    </ul>
++}
++
++<form class="form" @onsubmit="SaveAsync">
++    <div class="field">
++        <label for="store">@L["Purchase_Store"]</label>
++        <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
++        <datalist id="known-stores">
++            @foreach (var name in _knownStores)
++            {
++                <option value="@name"></option>
++            }
++        </datalist>
++    </div>
++
++    <div class="field">
++        <label for="when">@L["Purchase_When"]</label>
++        <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
++    </div>
++
++    <div class="field">
++        <label for="amount">@L["Purchase_Amount"]</label>
++        <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
++    </div>
++
++    <fieldset class="field">
++        <legend>@L["Purchase_Payments"]</legend>
++        <p class="muted">@L["Purchase_Payments_Hint"]</p>
++        @for (var index = 0; index < _payments.Count; index++)
++        {
++            var row = _payments[index];
++            var methodId = $"method-{index}";
++            var amountId = $"payment-amount-{index}";
++            <div class="payment-row">
++                <div class="field">
++                    <label for="@methodId">@L["Purchase_Payment_Method"]</label>
++                    <select id="@methodId" @bind="row.Method">
++                        <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
++                        <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
++                        <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
++                        <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
++                    </select>
++                </div>
++                <div class="field">
++                    <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
++                    <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
++                </div>
++                <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
++            </div>
++        }
++        <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
++    </fieldset>
++
++    <button type="submit" class="button">@L["Purchase_Save"]</button>
++</form>
++
++@code {
++    private sealed class PaymentRow
++    {
++        public PaymentMethod Method { get; set; } = PaymentMethod.Card;
++
++        public decimal? Amount { get; set; }
++    }
++
++    /// <summary>Achat à modifier ; null pour une nouvelle saisie.</summary>
++    [Parameter]
++    public Receipt? Initial { get; set; }
++
++    /// <summary>Enregistre la saisie (création ou modification, selon la page).</summary>
++    [Parameter, EditorRequired]
++    public Func<RecordPurchaseCommand, Task<RecordPurchaseResult>> Submit { get; set; } = default!;
++
++    /// <summary>Appelé après un enregistrement réussi.</summary>
++    [Parameter]
++    public EventCallback<Receipt> Saved { get; set; }
++
++    private string? _store;
++    private DateTime _when;
++    private decimal? _amount;
++    private readonly List<PaymentRow> _payments = [];
++    private IReadOnlyList<string> _knownStores = [];
++    private IReadOnlyList<ReceiptError> _errors = [];
++    private string? _savedMessage;
++
++    protected override async Task OnInitializedAsync()
++    {
++        if (Initial is { } receipt)
++        {
++            _store = receipt.StoreName;
++            _when = LocalTime.ToLocal(receipt.PurchasedAt, Clock.LocalTimeZone);
++            _amount = receipt.TotalCents / 100m;
++            _payments.AddRange(receipt.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.AmountCents / 100m }));
++        }
++        else
++        {
++            _when = NowLocalToMinute();
++        }
++
++        _knownStores = await Purchases.KnownStoresAsync();
++    }
++
++    private DateTime NowLocalToMinute()
++    {
++        var now = Clock.GetLocalNow().DateTime;
++        return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
++    }
++
++    private void AddPayment() => _payments.Add(new PaymentRow());
++
++    private void RemovePayment(PaymentRow row) => _payments.Remove(row);
++
++    private async Task SaveAsync()
++    {
++        _savedMessage = null;
++
++        var command = new RecordPurchaseCommand(
++            _store,
++            _when,
++            _amount,
++            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
++
++        var result = await Submit(command);
++        _errors = result.Errors;
++
++        if (result.Receipt is { } receipt)
++        {
++            if (Initial is null)
++            {
++                _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
++                _store = null;
++                _amount = null;
++                _payments.Clear();
++                _when = NowLocalToMinute();
++                _knownStores = await Purchases.KnownStoresAsync();
++            }
++
++            await Saved.InvokeAsync(receipt);
++        }
++    }
++
++    private string ErrorText(ReceiptError error) => error switch
++    {
++        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
++        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
++        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
++        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
++        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
++        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Layout/BottomNav.razor b/src/Wasl.UI/Layout/BottomNav.razor
+index 4a6571d..f2b72e3 100644
+--- a/src/Wasl.UI/Layout/BottomNav.razor
++++ b/src/Wasl.UI/Layout/BottomNav.razor
+@@ -5,6 +5,10 @@
+         <span class="bottom-nav__icon" aria-hidden="true">&#8962;</span>
+         <span>@L["Nav_Home"]</span>
+     </NavLink>
++    <NavLink class="bottom-nav__item" href="achats" Match="NavLinkMatch.All">
++        <span class="bottom-nav__icon" aria-hidden="true">&#9776;</span>
++        <span>@L["Nav_History"]</span>
++    </NavLink>
+     <NavLink class="bottom-nav__item" href="achats/nouveau">
+         <span class="bottom-nav__icon" aria-hidden="true">+</span>
+         <span>@L["Nav_Add"]</span>
+diff --git a/src/Wasl.UI/Pages/EditPurchase.razor b/src/Wasl.UI/Pages/EditPurchase.razor
+new file mode 100644
+index 0000000..1966a25
+--- /dev/null
++++ b/src/Wasl.UI/Pages/EditPurchase.razor
+@@ -0,0 +1,44 @@
++@page "/achats/{Id:guid}/modifier"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Edit_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Edit_Title"]</h1>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_receipt is null)
++    {
++        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
++        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
++    }
++    else
++    {
++        <PurchaseForm Initial="_receipt" Submit="UpdateAsync" Saved="GoToDetail" />
++        <p><a href="achats/@Id">@L["Edit_Cancel"]</a></p>
++    }
++</section>
++
++@code {
++    [Parameter]
++    public Guid Id { get; set; }
++
++    private Receipt? _receipt;
++    private bool _loading = true;
++
++    protected override async Task OnParametersSetAsync()
++    {
++        _loading = true;
++        _receipt = await Purchases.GetAsync(Id);
++        _loading = false;
++    }
++
++    private Task<RecordPurchaseResult> UpdateAsync(RecordPurchaseCommand command) => Purchases.UpdateAsync(Id, command);
++
++    private void GoToDetail() => Navigation.NavigateTo($"achats/{Id}");
++}
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+index 4dc12e1..02a66dc 100644
+--- a/src/Wasl.UI/Pages/NewPurchase.razor
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -1,7 +1,6 @@
+ @page "/achats/nouveau"
+ @inject IStringLocalizer<Strings> L
+ @inject PurchaseService Purchases
+-@inject TimeProvider Clock
+ 
+ <PageTitle>@L["Purchase_Title"] · @L["App_Name"]</PageTitle>
+ 
+@@ -9,138 +8,9 @@
+     <h1>@L["Purchase_Title"]</h1>
+     <p class="muted">@L["Purchase_NoReceipt"]</p>
+ 
+-    @if (_savedMessage is not null)
+-    {
+-        <p class="notice notice--ok" role="status">@_savedMessage</p>
+-    }
+-
+-    @if (_errors.Count > 0)
+-    {
+-        <ul class="notice notice--error" role="alert">
+-            @foreach (var error in _errors)
+-            {
+-                <li>@ErrorText(error)</li>
+-            }
+-        </ul>
+-    }
+-
+-    <form class="form" @onsubmit="SaveAsync">
+-        <div class="field">
+-            <label for="store">@L["Purchase_Store"]</label>
+-            <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
+-            <datalist id="known-stores">
+-                @foreach (var name in _knownStores)
+-                {
+-                    <option value="@name"></option>
+-                }
+-            </datalist>
+-        </div>
+-
+-        <div class="field">
+-            <label for="when">@L["Purchase_When"]</label>
+-            <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
+-        </div>
+-
+-        <div class="field">
+-            <label for="amount">@L["Purchase_Amount"]</label>
+-            <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
+-        </div>
+-
+-        <fieldset class="field">
+-            <legend>@L["Purchase_Payments"]</legend>
+-            <p class="muted">@L["Purchase_Payments_Hint"]</p>
+-            @for (var index = 0; index < _payments.Count; index++)
+-            {
+-                var row = _payments[index];
+-                var methodId = $"method-{index}";
+-                var amountId = $"payment-amount-{index}";
+-                <div class="payment-row">
+-                    <div class="field">
+-                        <label for="@methodId">@L["Purchase_Payment_Method"]</label>
+-                        <select id="@methodId" @bind="row.Method">
+-                            <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
+-                            <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
+-                            <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
+-                            <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
+-                        </select>
+-                    </div>
+-                    <div class="field">
+-                        <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
+-                        <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
+-                    </div>
+-                    <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
+-                </div>
+-            }
+-            <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
+-        </fieldset>
+-
+-        <button type="submit" class="button">@L["Purchase_Save"]</button>
+-    </form>
++    <PurchaseForm Submit="RecordAsync" />
+ </section>
+ 
+ @code {
+-    private sealed class PaymentRow
+-    {
+-        public PaymentMethod Method { get; set; } = PaymentMethod.Card;
+-
+-        public decimal? Amount { get; set; }
+-    }
+-
+-    private string? _store;
+-    private DateTime _when;
+-    private decimal? _amount;
+-    private readonly List<PaymentRow> _payments = [];
+-    private IReadOnlyList<string> _knownStores = [];
+-    private IReadOnlyList<ReceiptError> _errors = [];
+-    private string? _savedMessage;
+-
+-    protected override async Task OnInitializedAsync()
+-    {
+-        _when = NowLocalToMinute();
+-        _knownStores = await Purchases.KnownStoresAsync();
+-    }
+-
+-    private DateTime NowLocalToMinute()
+-    {
+-        var now = Clock.GetLocalNow().DateTime;
+-        return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
+-    }
+-
+-    private void AddPayment() => _payments.Add(new PaymentRow());
+-
+-    private void RemovePayment(PaymentRow row) => _payments.Remove(row);
+-
+-    private async Task SaveAsync()
+-    {
+-        _savedMessage = null;
+-
+-        var command = new RecordPurchaseCommand(
+-            _store,
+-            _when,
+-            _amount,
+-            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
+-
+-        var result = await Purchases.RecordAsync(command);
+-        _errors = result.Errors;
+-
+-        if (result.Receipt is { } receipt)
+-        {
+-            _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
+-            _store = null;
+-            _amount = null;
+-            _payments.Clear();
+-            _when = NowLocalToMinute();
+-            _knownStores = await Purchases.KnownStoresAsync();
+-        }
+-    }
+-
+-    private string ErrorText(ReceiptError error) => error switch
+-    {
+-        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
+-        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
+-        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
+-        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
+-        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
+-        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
+-    };
++    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
+ }
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+new file mode 100644
+index 0000000..be16eaf
+--- /dev/null
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -0,0 +1,115 @@
++@page "/achats/{Id:guid}"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++
++<PageTitle>@L["Detail_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Detail_Title"]</h1>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_deleted && _receipt is not null)
++    {
++        <p class="notice notice--ok" role="status">@string.Format(L["Detail_Deleted"].Value, _receipt.StoreName, Money.Format(_receipt.TotalCents))</p>
++        <p>
++            <button type="button" class="button" @onclick="UndoAsync">@L["Detail_Undo"]</button>
++            <a class="button button--secondary" href="achats">@L["Detail_BackToList"]</a>
++        </p>
++    }
++    else if (_receipt is null)
++    {
++        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
++        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
++    }
++    else
++    {
++        <dl class="facts">
++            <dt>@L["Detail_Store"]</dt>
++            <dd>@_receipt.StoreName</dd>
++            <dt>@L["Detail_When"]</dt>
++            <dd>@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone)</dd>
++            <dt>@L["Detail_Total"]</dt>
++            <dd>@Money.Format(_receipt.TotalCents)</dd>
++            <dt>@L["Detail_Source"]</dt>
++            <dd>@(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</dd>
++            <dt>@L["Detail_Payments"]</dt>
++            <dd>
++                @if (_receipt.Payments.Count == 0)
++                {
++                    <span class="muted">@L["Detail_Payments_None"]</span>
++                }
++                else
++                {
++                    <ul class="plain">
++                        @foreach (var payment in _receipt.Payments)
++                        {
++                            <li><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
++                        }
++                    </ul>
++                }
++            </dd>
++            <dt>@L["Detail_Created"]</dt>
++            <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
++            <dt>@L["Detail_Updated"]</dt>
++            <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
++        </dl>
++
++        @if (_confirming)
++        {
++            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
++                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
++                <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
++                <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
++            </div>
++        }
++        else
++        {
++            <p>
++                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
++                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
++            </p>
++            <p><a href="achats">@L["Detail_BackToList"]</a></p>
++        }
++    }
++</section>
++
++@code {
++    [Parameter]
++    public Guid Id { get; set; }
++
++    private Receipt? _receipt;
++    private bool _loading = true;
++    private bool _confirming;
++    private bool _deleted;
++
++    protected override async Task OnParametersSetAsync()
++    {
++        _loading = true;
++        _confirming = false;
++        _deleted = false;
++        _receipt = await Purchases.GetAsync(Id);
++        _loading = false;
++    }
++
++    private void AskDelete() => _confirming = true;
++
++    private void CancelDelete() => _confirming = false;
++
++    private async Task DeleteAsync()
++    {
++        await Purchases.DeleteAsync(Id);
++        _confirming = false;
++        _deleted = true;
++    }
++
++    private async Task UndoAsync()
++    {
++        await Purchases.RestoreAsync(Id);
++        _deleted = false;
++        _receipt = await Purchases.GetAsync(Id);
++    }
++}
+diff --git a/src/Wasl.UI/Pages/Purchases.razor b/src/Wasl.UI/Pages/Purchases.razor
+new file mode 100644
+index 0000000..b514be1
+--- /dev/null
++++ b/src/Wasl.UI/Pages/Purchases.razor
+@@ -0,0 +1,120 @@
++@page "/achats"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++
++<PageTitle>@L["History_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["History_Title"]</h1>
++
++    <details class="filters" open="@(!_applied.IsEmpty)">
++        <summary>@L["History_Filters"]</summary>
++        <form class="form" @onsubmit="ApplyAsync">
++            <div class="field">
++                <label for="f-store">@L["History_Filter_Store"]</label>
++                <input id="f-store" type="text" autocomplete="off" @bind="_store" />
++            </div>
++            <div class="field">
++                <label for="f-from">@L["History_Filter_From"]</label>
++                <input id="f-from" type="date" @bind="_from" />
++            </div>
++            <div class="field">
++                <label for="f-to">@L["History_Filter_To"]</label>
++                <input id="f-to" type="date" @bind="_to" />
++            </div>
++            <div class="field">
++                <label for="f-min">@L["History_Filter_Min"]</label>
++                <input id="f-min" type="number" inputmode="decimal" step="0.01" min="0" @bind="_min" />
++            </div>
++            <div class="field">
++                <label for="f-max">@L["History_Filter_Max"]</label>
++                <input id="f-max" type="number" inputmode="decimal" step="0.01" min="0" @bind="_max" />
++            </div>
++            <button type="submit" class="button">@L["History_Filter_Apply"]</button>
++            <button type="button" class="button button--secondary" @onclick="ResetAsync">@L["History_Filter_Reset"]</button>
++        </form>
++    </details>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_all.Count == 0)
++    {
++        <p class="notice" role="status">@(_applied.IsEmpty ? L["History_Empty"].Value : L["History_NoMatch"].Value)</p>
++        @if (_applied.IsEmpty)
++        {
++            <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
++        }
++    }
++    else
++    {
++        <p class="muted" role="status">@string.Format(L["History_Summary"].Value, _all.Count, Money.Format(_all.Sum(r => r.TotalCents)))</p>
++        <ul class="list">
++            @foreach (var receipt in _all.Take(_visible))
++            {
++                <li>
++                    <a class="list__item" href="achats/@receipt.Id">
++                        <span class="list__main">@receipt.StoreName</span>
++                        <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
++                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)</span>
++                    </a>
++                </li>
++            }
++        </ul>
++        @if (_visible < _all.Count)
++        {
++            <button type="button" class="button button--secondary" @onclick="ShowMore">@L["History_More"]</button>
++        }
++    }
++</section>
++
++@code {
++    private const int PageSize = 50;
++
++    private IReadOnlyList<Receipt> _all = [];
++    private PurchaseFilter _applied = PurchaseFilter.None;
++    private bool _loading = true;
++    private int _visible = PageSize;
++
++    private string? _store;
++    private DateTime? _from;
++    private DateTime? _to;
++    private decimal? _min;
++    private decimal? _max;
++
++    protected override Task OnInitializedAsync() => LoadAsync();
++
++    private Task ApplyAsync()
++    {
++        _applied = new PurchaseFilter(
++            _store,
++            _from is { } fromDate ? DateOnly.FromDateTime(fromDate) : null,
++            _to is { } toDate ? DateOnly.FromDateTime(toDate) : null,
++            _min,
++            _max);
++        return LoadAsync();
++    }
++
++    private Task ResetAsync()
++    {
++        _store = null;
++        _from = null;
++        _to = null;
++        _min = null;
++        _max = null;
++        _applied = PurchaseFilter.None;
++        return LoadAsync();
++    }
++
++    private async Task LoadAsync()
++    {
++        _loading = true;
++        _visible = PageSize;
++        _all = await Purchases.ListAsync(_applied);
++        _loading = false;
++    }
++
++    private void ShowMore() => _visible += PageSize;
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 5c2ee84..758594c 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -116,4 +116,41 @@
+   <data name="Purchase_Error_TotalTooLarge" xml:space="preserve"><value>Ce montant est trop élevé (maximum 1 000 000 €).</value></data>
+   <data name="Purchase_Error_PaymentNotPositive" xml:space="preserve"><value>Chaque moyen de paiement doit avoir un montant supérieur à 0.</value></data>
+   <data name="Purchase_Error_PaymentsDifferFromTotal" xml:space="preserve"><value>Le total des moyens de paiement doit être égal au montant TTC.</value></data>
++
++  <data name="Nav_History" xml:space="preserve"><value>Achats</value></data>
++  <data name="History_Title" xml:space="preserve"><value>Mes achats</value></data>
++  <data name="History_Empty" xml:space="preserve"><value>Aucun achat pour l'instant.</value></data>
++  <data name="History_NoMatch" xml:space="preserve"><value>Aucun achat ne correspond à ces critères.</value></data>
++  <data name="History_Summary" xml:space="preserve"><value>{0} achat(s), total {1}</value></data>
++  <data name="History_Filters" xml:space="preserve"><value>Filtrer</value></data>
++  <data name="History_Filter_Store" xml:space="preserve"><value>Enseigne contient</value></data>
++  <data name="History_Filter_From" xml:space="preserve"><value>Du</value></data>
++  <data name="History_Filter_To" xml:space="preserve"><value>Au</value></data>
++  <data name="History_Filter_Min" xml:space="preserve"><value>Montant minimum (€)</value></data>
++  <data name="History_Filter_Max" xml:space="preserve"><value>Montant maximum (€)</value></data>
++  <data name="History_Filter_Apply" xml:space="preserve"><value>Appliquer</value></data>
++  <data name="History_Filter_Reset" xml:space="preserve"><value>Réinitialiser</value></data>
++  <data name="History_More" xml:space="preserve"><value>Afficher plus</value></data>
++  <data name="Detail_Title" xml:space="preserve"><value>Détail de l'achat</value></data>
++  <data name="Detail_Store" xml:space="preserve"><value>Enseigne</value></data>
++  <data name="Detail_When" xml:space="preserve"><value>Date et heure</value></data>
++  <data name="Detail_Total" xml:space="preserve"><value>Total TTC</value></data>
++  <data name="Detail_Source" xml:space="preserve"><value>Origine</value></data>
++  <data name="Detail_Payments" xml:space="preserve"><value>Paiement</value></data>
++  <data name="Detail_Payments_None" xml:space="preserve"><value>Non renseigné</value></data>
++  <data name="Detail_Created" xml:space="preserve"><value>Enregistré le</value></data>
++  <data name="Detail_Updated" xml:space="preserve"><value>Modifié le</value></data>
++  <data name="Detail_Edit" xml:space="preserve"><value>Modifier</value></data>
++  <data name="Detail_Delete" xml:space="preserve"><value>Supprimer</value></data>
++  <data name="Detail_Delete_Confirm" xml:space="preserve"><value>Supprimer cet achat ?</value></data>
++  <data name="Detail_Delete_Yes" xml:space="preserve"><value>Oui, supprimer</value></data>
++  <data name="Detail_Delete_No" xml:space="preserve"><value>Non, garder</value></data>
++  <data name="Detail_Deleted" xml:space="preserve"><value>Achat supprimé : {0}, {1}.</value></data>
++  <data name="Detail_Undo" xml:space="preserve"><value>Annuler la suppression</value></data>
++  <data name="Detail_BackToList" xml:space="preserve"><value>Retour à mes achats</value></data>
++  <data name="Detail_NotFound" xml:space="preserve"><value>Cet achat n'existe pas ou a été supprimé.</value></data>
++  <data name="Edit_Title" xml:space="preserve"><value>Modifier l'achat</value></data>
++  <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
++  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
++  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
+ </root>
+diff --git a/src/Wasl.UI/_Imports.razor b/src/Wasl.UI/_Imports.razor
+index 88ade5d..10352f4 100644
+--- a/src/Wasl.UI/_Imports.razor
++++ b/src/Wasl.UI/_Imports.razor
+@@ -4,5 +4,6 @@
+ @using Microsoft.Extensions.Localization
+ @using Wasl.Application
+ @using Wasl.Domain
++@using Wasl.UI.Components
+ @using Wasl.UI.Layout
+ @using Wasl.UI.Resources
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index cf3f1cb..671d302 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -261,3 +261,58 @@ button.button {
+   border-color: #b3261e;
+   list-style: none;
+ }
++
++.list {
++  list-style: none;
++  margin: 12px 0;
++  padding: 0;
++  display: grid;
++  gap: 8px;
++}
++
++.list__item {
++  display: grid;
++  grid-template-columns: 1fr auto;
++  gap: 0 12px;
++  min-height: 56px;
++  padding: 8px 16px;
++  align-items: center;
++  border: 1px solid var(--border);
++  border-radius: 8px;
++  background: var(--surface);
++  color: var(--text);
++  text-decoration: none;
++}
++
++.list__main {
++  font-weight: 600;
++  overflow-wrap: anywhere;
++}
++
++.list__amount {
++  font-weight: 600;
++  text-align: right;
++}
++
++.list__sub {
++  grid-column: 1 / -1;
++  font-size: 0.85rem;
++}
++
++.filters {
++  margin: 8px 0 16px;
++}
++
++.filters summary {
++  min-height: 44px;
++  display: flex;
++  align-items: center;
++  cursor: pointer;
++  font-weight: 600;
++}
++
++.plain {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
+diff --git a/tests/Wasl.Application.Tests/LocalTimeTests.cs b/tests/Wasl.Application.Tests/LocalTimeTests.cs
+new file mode 100644
+index 0000000..1df5f17
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/LocalTimeTests.cs
+@@ -0,0 +1,34 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class LocalTimeTests
++{
++    private static readonly TimeZoneInfo Plus1 = TimeZoneInfo.CreateCustomTimeZone("test-utc+1", TimeSpan.FromHours(1), "UTC+1", "UTC+1");
++
++    [Fact]
++    public void Format_shows_the_local_day_and_time()
++    {
++        // Arrange
++        var utc = new DateTimeOffset(2026, 12, 26, 23, 5, 0, TimeSpan.Zero);
++
++        // Act
++        var text = LocalTime.Format(utc, Plus1);
++
++        // Assert
++        text.Should().Be("27/12/2026 00:05");
++    }
++
++    [Fact]
++    public void ToLocal_round_trips_with_the_zone_offset()
++    {
++        // Arrange
++        var utc = new DateTimeOffset(2026, 1, 2, 3, 4, 0, TimeSpan.Zero);
++
++        // Act
++        var local = LocalTime.ToLocal(utc, Plus1);
++
++        // Assert
++        local.Should().Be(new DateTime(2026, 1, 2, 4, 4, 0));
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+index d125d40..8902c6c 100644
+--- a/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
++++ b/tests/Wasl.Application.Tests/PurchaseServiceTests.cs
+@@ -242,4 +242,206 @@ public class PurchaseServiceTests
+         // Assert
+         stores.Should().BeEmpty();
+     }
++
++    // ---- Historique (US-006) ----
++
++    private static RecordPurchaseCommand At(string store, decimal amount, int day, int hour = 10) =>
++        new(store, new DateTime(2026, 12, day, hour, 0, 0), amount, []);
++
++    [Fact]
++    public async Task ListAsync_returns_purchases_from_newest_to_oldest()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(At("B", 10, 10));
++        await service.RecordAsync(At("A", 10, 20));
++        await service.RecordAsync(At("C", 10, 15));
++
++        // Act
++        var list = await service.ListAsync();
++
++        // Assert
++        list.Select(r => r.StoreName).Should().Equal("A", "C", "B");
++    }
++
++    [Fact]
++    public async Task ListAsync_filters_by_store_text_ignoring_case()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(At("Carrefour Market", 10, 10));
++        await service.RecordAsync(At("Lidl", 10, 11));
++
++        // Act
++        var list = await service.ListAsync(new PurchaseFilter(Store: " CARREFOUR "));
++
++        // Assert
++        list.Select(r => r.StoreName).Should().Equal("Carrefour Market");
++    }
++
++    [Fact]
++    public async Task ListAsync_filters_by_period_with_both_local_days_included()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(At("before", 10, 9, hour: 23));
++        await service.RecordAsync(At("first day", 10, 10, hour: 0));
++        await service.RecordAsync(At("last day", 10, 12, hour: 23));
++        await service.RecordAsync(At("after", 10, 13, hour: 0));
++
++        // Act
++        var list = await service.ListAsync(new PurchaseFilter(From: new DateOnly(2026, 12, 10), To: new DateOnly(2026, 12, 12)));
++
++        // Assert
++        list.Select(r => r.StoreName).Should().BeEquivalentTo(new[] { "first day", "last day" });
++    }
++
++    [Fact]
++    public async Task ListAsync_filters_by_amount_with_both_bounds_included()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(At("low", 9.99m, 10));
++        await service.RecordAsync(At("min", 10m, 11));
++        await service.RecordAsync(At("max", 50m, 12));
++        await service.RecordAsync(At("high", 50.01m, 13));
++
++        // Act
++        var list = await service.ListAsync(new PurchaseFilter(MinAmount: 10m, MaxAmount: 50m));
++
++        // Assert
++        list.Select(r => r.StoreName).Should().BeEquivalentTo(new[] { "min", "max" });
++    }
++
++    [Fact]
++    public async Task ListAsync_combines_all_criteria()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(At("Lidl", 20m, 10));
++        await service.RecordAsync(At("Lidl", 20m, 20));
++        await service.RecordAsync(At("Aldi", 20m, 10));
++        await service.RecordAsync(At("Lidl", 5m, 10));
++
++        // Act
++        var list = await service.ListAsync(new PurchaseFilter("lidl", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), 10m, 30m));
++
++        // Assert
++        list.Should().ContainSingle().Which.TotalCents.Should().Be(2000);
++    }
++
++    [Fact]
++    public async Task ListAsync_stays_correct_with_many_purchases()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        for (var i = 0; i < 600; i++)
++        {
++            await service.RecordAsync(At(i % 2 == 0 ? "Even" : "Odd", 1 + i % 50, 1 + i % 25, hour: i % 24));
++        }
++
++        // Act
++        var list = await service.ListAsync(new PurchaseFilter(Store: "even"));
++
++        // Assert
++        list.Should().HaveCount(300);
++        list.Should().BeInDescendingOrder(r => r.PurchasedAt);
++    }
++
++    [Fact]
++    public async Task UpdateAsync_changes_the_editable_fields_and_keeps_the_creation_date_and_source()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var created = (await service.RecordAsync(At("Lidl", 10m, 10))).Receipt!;
++        var createdAt = created.CreatedAt;
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, At("Aldi", 12.5m, 11, hour: 8));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        var saved = (await repository.GetAsync(created.Id))!;
++        saved.StoreName.Should().Be("Aldi");
++        saved.TotalCents.Should().Be(1250);
++        saved.PurchasedAt.Should().Be(new DateTimeOffset(2026, 12, 11, 7, 0, 0, TimeSpan.Zero));
++        saved.CreatedAt.Should().Be(createdAt);
++        saved.Source.Should().Be(ReceiptSource.Manual);
++    }
++
++    [Fact]
++    public async Task UpdateAsync_replaces_the_payments()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var created = (await service.RecordAsync(Command(amount: 20m, payments: [new PaymentInput(PaymentMethod.Card, 20m)]))).Receipt!;
++        var edited = Command(amount: 20m, payments: [new PaymentInput(PaymentMethod.Cash, 5m), new PaymentInput(PaymentMethod.Card, 15m)]);
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, edited);
++
++        // Assert
++        result.Receipt!.Payments.Should().Equal(new Payment(PaymentMethod.Cash, 500), new Payment(PaymentMethod.Card, 1500));
++    }
++
++    [Fact]
++    public async Task UpdateAsync_refuses_an_invalid_edit_and_leaves_the_stored_purchase_untouched()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var created = (await service.RecordAsync(At("Lidl", 10m, 10))).Receipt!;
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, At("", -3m, 11));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.StoreNameMissing, ReceiptError.TotalNotPositive);
++        var saved = (await repository.GetAsync(created.Id))!;
++        saved.StoreName.Should().Be("Lidl");
++        saved.TotalCents.Should().Be(1000);
++    }
++
++    [Fact]
++    public async Task UpdateAsync_throws_for_an_unknown_purchase()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var act = () => service.UpdateAsync(Guid.CreateVersion7(), Command());
++
++        // Assert
++        await act.Should().ThrowAsync<KeyNotFoundException>();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_removes_the_purchase_from_the_history()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var created = (await service.RecordAsync(Command())).Receipt!;
++
++        // Act
++        await service.DeleteAsync(created.Id);
++
++        // Assert
++        (await service.ListAsync()).Should().BeEmpty();
++        (await service.GetAsync(created.Id)).Should().BeNull();
++    }
++
++    [Fact]
++    public async Task RestoreAsync_brings_a_deleted_purchase_back()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var created = (await service.RecordAsync(Command(store: "Lidl"))).Receipt!;
++        await service.DeleteAsync(created.Id);
++
++        // Act
++        await service.RestoreAsync(created.Id);
++
++        // Assert
++        (await service.GetAsync(created.Id))!.StoreName.Should().Be("Lidl");
++        (await service.ListAsync()).Should().HaveCount(1);
++    }
+ }
+diff --git a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+index c25c788..93b9d85 100644
+--- a/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
++++ b/tests/Wasl.Client.Core.Tests/DocumentRepositoryTests.cs
+@@ -361,4 +361,42 @@ public class DocumentRepositoryTests
+         json.GetProperty("source").GetString().Should().Be("manual");
+         json.GetProperty("payments")[0].GetProperty("method").GetString().Should().Be("mealVoucher");
+     }
++
++    [Fact]
++    public async Task RestoreAsync_makes_a_deleted_entity_readable_again_and_clears_the_stored_deletion_date()
++    {
++        // Arrange
++        var (repository, store, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        await repository.DeleteAsync(sample.Id);
++        clock.Advance(TimeSpan.FromMinutes(3));
++
++        // Act
++        await repository.RestoreAsync(sample.Id);
++
++        // Assert
++        (await repository.GetAsync(sample.Id)).Should().NotBeNull();
++        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
++        stored!.DeletedAt.Should().BeNull();
++        stored.UpdatedAt.Should().Be(_start.AddMinutes(3));
++    }
++
++    [Fact]
++    public async Task RestoreAsync_ignores_an_active_or_unknown_entity()
++    {
++        // Arrange
++        var (repository, store, _) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        var before = store.Documents(Collection)[sample.Id.ToString()];
++
++        // Act
++        await repository.RestoreAsync(sample.Id);
++        await repository.RestoreAsync(Guid.CreateVersion7());
++
++        // Assert
++        store.Documents(Collection).Should().HaveCount(1);
++        store.Documents(Collection)[sample.Id.ToString()].Should().Be(before);
++    }
+ }
+diff --git a/tests/Wasl.Client.Core.Tests/InMemoryRepositoryTests.cs b/tests/Wasl.Client.Core.Tests/InMemoryRepositoryTests.cs
+index a368291..b1858da 100644
+--- a/tests/Wasl.Client.Core.Tests/InMemoryRepositoryTests.cs
++++ b/tests/Wasl.Client.Core.Tests/InMemoryRepositoryTests.cs
+@@ -210,4 +210,55 @@ public class InMemoryRepositoryTests
+         // Assert
+         await update.Should().ThrowAsync<KeyNotFoundException>();
+     }
++
++    [Fact]
++    public async Task RestoreAsync_makes_a_deleted_entity_readable_again()
++    {
++        // Arrange
++        var (repository, _) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        await repository.DeleteAsync(sample.Id);
++
++        // Act
++        await repository.RestoreAsync(sample.Id);
++
++        // Assert
++        (await repository.GetAsync(sample.Id)).Should().NotBeNull();
++        sample.DeletedAt.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task RestoreAsync_refreshes_the_modification_date()
++    {
++        // Arrange
++        var (repository, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        await repository.DeleteAsync(sample.Id);
++        clock.Advance(TimeSpan.FromMinutes(1));
++
++        // Act
++        await repository.RestoreAsync(sample.Id);
++
++        // Assert
++        sample.UpdatedAt.Should().Be(_start.AddMinutes(1));
++    }
++
++    [Fact]
++    public async Task RestoreAsync_ignores_an_unknown_or_active_entity()
++    {
++        // Arrange
++        var (repository, clock) = CreateSut();
++        var sample = NewSample();
++        await repository.AddAsync(sample);
++        clock.Advance(TimeSpan.FromMinutes(1));
++
++        // Act
++        await repository.RestoreAsync(sample.Id);
++        await repository.RestoreAsync(Guid.CreateVersion7());
++
++        // Assert
++        sample.UpdatedAt.Should().Be(_start);
++    }
+ }
+-- 
+2.43.0
+
