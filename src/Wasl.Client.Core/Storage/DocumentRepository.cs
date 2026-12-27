@@ -62,6 +62,19 @@ public sealed class DocumentRepository<T>(IDocumentStore store, string collectio
         await store.PutAsync(collection, Serialize(existing), cancellationToken);
     }
 
+    public async Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var existing = await ReadAsync(id, cancellationToken);
+        if (existing is not { IsDeleted: true })
+        {
+            return;
+        }
+
+        existing.DeletedAt = null;
+        existing.UpdatedAt = timeProvider.GetUtcNow();
+        await store.PutAsync(collection, Serialize(existing), cancellationToken);
+    }
+
     private async Task<T?> ReadAsync(Guid id, CancellationToken cancellationToken)
     {
         var document = await store.GetAsync(collection, id.ToString(), cancellationToken);

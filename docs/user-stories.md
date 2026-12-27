@@ -256,6 +256,8 @@ Critères d'acceptation :
 - Je peux modifier ou supprimer un achat ; la suppression demande une confirmation et peut être annulée juste après.
 - Fonctionne avec plusieurs centaines d'achats sans ralentissement visible.
 
+Statut : **fait dans la solution fournie.** Choix : liste paginée par 50 (bouton « Afficher plus ») ; filtres (texte de l'enseigne, jours locaux inclus, montants inclus) appliqués par un bouton ; la suppression se fait depuis le détail, avec confirmation puis « Annuler la suppression » tant qu'on reste sur la page ; la modification réutilise le formulaire de saisie.
+
 ### US-007 — Détailler un achat article par article
 
 En tant qu'utilisateur, je veux saisir les articles d'un achat afin de suivre ce que j'achète et à quel prix.

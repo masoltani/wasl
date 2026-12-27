@@ -1,0 +1,120 @@
+@page "/achats"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+@inject TimeProvider Clock
+
+<PageTitle>@L["History_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["History_Title"]</h1>
+
+    <details class="filters" open="@(!_applied.IsEmpty)">
+        <summary>@L["History_Filters"]</summary>
+        <form class="form" @onsubmit="ApplyAsync">
+            <div class="field">
+                <label for="f-store">@L["History_Filter_Store"]</label>
+                <input id="f-store" type="text" autocomplete="off" @bind="_store" />
+            </div>
+            <div class="field">
+                <label for="f-from">@L["History_Filter_From"]</label>
+                <input id="f-from" type="date" @bind="_from" />
+            </div>
+            <div class="field">
+                <label for="f-to">@L["History_Filter_To"]</label>
+                <input id="f-to" type="date" @bind="_to" />
+            </div>
+            <div class="field">
+                <label for="f-min">@L["History_Filter_Min"]</label>
+                <input id="f-min" type="number" inputmode="decimal" step="0.01" min="0" @bind="_min" />
+            </div>
+            <div class="field">
+                <label for="f-max">@L["History_Filter_Max"]</label>
+                <input id="f-max" type="number" inputmode="decimal" step="0.01" min="0" @bind="_max" />
+            </div>
+            <button type="submit" class="button">@L["History_Filter_Apply"]</button>
+            <button type="button" class="button button--secondary" @onclick="ResetAsync">@L["History_Filter_Reset"]</button>
+        </form>
+    </details>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_all.Count == 0)
+    {
+        <p class="notice" role="status">@(_applied.IsEmpty ? L["History_Empty"].Value : L["History_NoMatch"].Value)</p>
+        @if (_applied.IsEmpty)
+        {
+            <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
+        }
+    }
+    else
+    {
+        <p class="muted" role="status">@string.Format(L["History_Summary"].Value, _all.Count, Money.Format(_all.Sum(r => r.TotalCents)))</p>
+        <ul class="list">
+            @foreach (var receipt in _all.Take(_visible))
+            {
+                <li>
+                    <a class="list__item" href="achats/@receipt.Id">
+                        <span class="list__main">@receipt.StoreName</span>
+                        <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
+                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+        @if (_visible < _all.Count)
+        {
+            <button type="button" class="button button--secondary" @onclick="ShowMore">@L["History_More"]</button>
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 50;
+
+    private IReadOnlyList<Receipt> _all = [];
+    private PurchaseFilter _applied = PurchaseFilter.None;
+    private bool _loading = true;
+    private int _visible = PageSize;
+
+    private string? _store;
+    private DateTime? _from;
+    private DateTime? _to;
+    private decimal? _min;
+    private decimal? _max;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task ApplyAsync()
+    {
+        _applied = new PurchaseFilter(
+            _store,
+            _from is { } fromDate ? DateOnly.FromDateTime(fromDate) : null,
+            _to is { } toDate ? DateOnly.FromDateTime(toDate) : null,
+            _min,
+            _max);
+        return LoadAsync();
+    }
+
+    private Task ResetAsync()
+    {
+        _store = null;
+        _from = null;
+        _to = null;
+        _min = null;
+        _max = null;
+        _applied = PurchaseFilter.None;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _visible = PageSize;
+        _all = await Purchases.ListAsync(_applied);
+        _loading = false;
+    }
+
+    private void ShowMore() => _visible += PageSize;
+}

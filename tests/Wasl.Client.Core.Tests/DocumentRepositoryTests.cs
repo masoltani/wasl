@@ -361,4 +361,42 @@ public class DocumentRepositoryTests
         json.GetProperty("source").GetString().Should().Be("manual");
         json.GetProperty("payments")[0].GetProperty("method").GetString().Should().Be("mealVoucher");
     }
+
+    [Fact]
+    public async Task RestoreAsync_makes_a_deleted_entity_readable_again_and_clears_the_stored_deletion_date()
+    {
+        // Arrange
+        var (repository, store, clock) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        await repository.DeleteAsync(sample.Id);
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        // Act
+        await repository.RestoreAsync(sample.Id);
+
+        // Assert
+        (await repository.GetAsync(sample.Id)).Should().NotBeNull();
+        var stored = JsonSerializer.Deserialize<Sample>(store.Documents(Collection)[sample.Id.ToString()], StorageJson.Options);
+        stored!.DeletedAt.Should().BeNull();
+        stored.UpdatedAt.Should().Be(_start.AddMinutes(3));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_ignores_an_active_or_unknown_entity()
+    {
+        // Arrange
+        var (repository, store, _) = CreateSut();
+        var sample = NewSample();
+        await repository.AddAsync(sample);
+        var before = store.Documents(Collection)[sample.Id.ToString()];
+
+        // Act
+        await repository.RestoreAsync(sample.Id);
+        await repository.RestoreAsync(Guid.CreateVersion7());
+
+        // Assert
+        store.Documents(Collection).Should().HaveCount(1);
+        store.Documents(Collection)[sample.Id.ToString()].Should().Be(before);
+    }
 }

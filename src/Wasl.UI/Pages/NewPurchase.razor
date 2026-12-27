@@ -1,7 +1,6 @@
 @page "/achats/nouveau"
 @inject IStringLocalizer<Strings> L
 @inject PurchaseService Purchases
-@inject TimeProvider Clock
 
 <PageTitle>@L["Purchase_Title"] · @L["App_Name"]</PageTitle>
 
@@ -9,138 +8,9 @@
     <h1>@L["Purchase_Title"]</h1>
     <p class="muted">@L["Purchase_NoReceipt"]</p>
 
-    @if (_savedMessage is not null)
-    {
-        <p class="notice notice--ok" role="status">@_savedMessage</p>
-    }
-
-    @if (_errors.Count > 0)
-    {
-        <ul class="notice notice--error" role="alert">
-            @foreach (var error in _errors)
-            {
-                <li>@ErrorText(error)</li>
-            }
-        </ul>
-    }
-
-    <form class="form" @onsubmit="SaveAsync">
-        <div class="field">
-            <label for="store">@L["Purchase_Store"]</label>
-            <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
-            <datalist id="known-stores">
-                @foreach (var name in _knownStores)
-                {
-                    <option value="@name"></option>
-                }
-            </datalist>
-        </div>
-
-        <div class="field">
-            <label for="when">@L["Purchase_When"]</label>
-            <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
-        </div>
-
-        <div class="field">
-            <label for="amount">@L["Purchase_Amount"]</label>
-            <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
-        </div>
-
-        <fieldset class="field">
-            <legend>@L["Purchase_Payments"]</legend>
-            <p class="muted">@L["Purchase_Payments_Hint"]</p>
-            @for (var index = 0; index < _payments.Count; index++)
-            {
-                var row = _payments[index];
-                var methodId = $"method-{index}";
-                var amountId = $"payment-amount-{index}";
-                <div class="payment-row">
-                    <div class="field">
-                        <label for="@methodId">@L["Purchase_Payment_Method"]</label>
-                        <select id="@methodId" @bind="row.Method">
-                            <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
-                            <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
-                            <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
-                            <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
-                        <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
-                    </div>
-                    <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
-                </div>
-            }
-            <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
-        </fieldset>
-
-        <button type="submit" class="button">@L["Purchase_Save"]</button>
-    </form>
+    <PurchaseForm Submit="RecordAsync" />
 </section>
 
 @code {
-    private sealed class PaymentRow
-    {
-        public PaymentMethod Method { get; set; } = PaymentMethod.Card;
-
-        public decimal? Amount { get; set; }
-    }
-
-    private string? _store;
-    private DateTime _when;
-    private decimal? _amount;
-    private readonly List<PaymentRow> _payments = [];
-    private IReadOnlyList<string> _knownStores = [];
-    private IReadOnlyList<ReceiptError> _errors = [];
-    private string? _savedMessage;
-
-    protected override async Task OnInitializedAsync()
-    {
-        _when = NowLocalToMinute();
-        _knownStores = await Purchases.KnownStoresAsync();
-    }
-
-    private DateTime NowLocalToMinute()
-    {
-        var now = Clock.GetLocalNow().DateTime;
-        return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
-    }
-
-    private void AddPayment() => _payments.Add(new PaymentRow());
-
-    private void RemovePayment(PaymentRow row) => _payments.Remove(row);
-
-    private async Task SaveAsync()
-    {
-        _savedMessage = null;
-
-        var command = new RecordPurchaseCommand(
-            _store,
-            _when,
-            _amount,
-            _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList());
-
-        var result = await Purchases.RecordAsync(command);
-        _errors = result.Errors;
-
-        if (result.Receipt is { } receipt)
-        {
-            _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
-            _store = null;
-            _amount = null;
-            _payments.Clear();
-            _when = NowLocalToMinute();
-            _knownStores = await Purchases.KnownStoresAsync();
-        }
-    }
-
-    private string ErrorText(ReceiptError error) => error switch
-    {
-        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
-        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
-        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
-        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
-        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
-        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
-    };
+    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
 }

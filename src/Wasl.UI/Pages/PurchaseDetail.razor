@@ -1,0 +1,115 @@
+@page "/achats/{Id:guid}"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+@inject TimeProvider Clock
+
+<PageTitle>@L["Detail_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Detail_Title"]</h1>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_deleted && _receipt is not null)
+    {
+        <p class="notice notice--ok" role="status">@string.Format(L["Detail_Deleted"].Value, _receipt.StoreName, Money.Format(_receipt.TotalCents))</p>
+        <p>
+            <button type="button" class="button" @onclick="UndoAsync">@L["Detail_Undo"]</button>
+            <a class="button button--secondary" href="achats">@L["Detail_BackToList"]</a>
+        </p>
+    }
+    else if (_receipt is null)
+    {
+        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
+        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
+    }
+    else
+    {
+        <dl class="facts">
+            <dt>@L["Detail_Store"]</dt>
+            <dd>@_receipt.StoreName</dd>
+            <dt>@L["Detail_When"]</dt>
+            <dd>@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone)</dd>
+            <dt>@L["Detail_Total"]</dt>
+            <dd>@Money.Format(_receipt.TotalCents)</dd>
+            <dt>@L["Detail_Source"]</dt>
+            <dd>@(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</dd>
+            <dt>@L["Detail_Payments"]</dt>
+            <dd>
+                @if (_receipt.Payments.Count == 0)
+                {
+                    <span class="muted">@L["Detail_Payments_None"]</span>
+                }
+                else
+                {
+                    <ul class="plain">
+                        @foreach (var payment in _receipt.Payments)
+                        {
+                            <li><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
+                        }
+                    </ul>
+                }
+            </dd>
+            <dt>@L["Detail_Created"]</dt>
+            <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
+            <dt>@L["Detail_Updated"]</dt>
+            <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
+        </dl>
+
+        @if (_confirming)
+        {
+            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
+                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
+                <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
+                <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
+            </div>
+        }
+        else
+        {
+            <p>
+                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
+                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
+            </p>
+            <p><a href="achats">@L["Detail_BackToList"]</a></p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private Receipt? _receipt;
+    private bool _loading = true;
+    private bool _confirming;
+    private bool _deleted;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _confirming = false;
+        _deleted = false;
+        _receipt = await Purchases.GetAsync(Id);
+        _loading = false;
+    }
+
+    private void AskDelete() => _confirming = true;
+
+    private void CancelDelete() => _confirming = false;
+
+    private async Task DeleteAsync()
+    {
+        await Purchases.DeleteAsync(Id);
+        _confirming = false;
+        _deleted = true;
+    }
+
+    private async Task UndoAsync()
+    {
+        await Purchases.RestoreAsync(Id);
+        _deleted = false;
+        _receipt = await Purchases.GetAsync(Id);
+    }
+}

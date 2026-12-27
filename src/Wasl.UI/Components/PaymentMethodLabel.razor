@@ -1,0 +1,16 @@
+@inject IStringLocalizer<Strings> L
+
+@Text
+
+@code {
+    [Parameter, EditorRequired]
+    public PaymentMethod Method { get; set; }
+
+    private string Text => Method switch
+    {
+        PaymentMethod.Card => L["Purchase_Method_Card"].Value,
+        PaymentMethod.Cash => L["Purchase_Method_Cash"].Value,
+        PaymentMethod.MealVoucher => L["Purchase_Method_MealVoucher"].Value,
+        _ => L["Purchase_Method_Other"].Value,
+    };
+}

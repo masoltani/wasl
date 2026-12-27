@@ -116,4 +116,41 @@
   <data name="Purchase_Error_TotalTooLarge" xml:space="preserve"><value>Ce montant est trop élevé (maximum 1 000 000 €).</value></data>
   <data name="Purchase_Error_PaymentNotPositive" xml:space="preserve"><value>Chaque moyen de paiement doit avoir un montant supérieur à 0.</value></data>
   <data name="Purchase_Error_PaymentsDifferFromTotal" xml:space="preserve"><value>Le total des moyens de paiement doit être égal au montant TTC.</value></data>
+
+  <data name="Nav_History" xml:space="preserve"><value>Achats</value></data>
+  <data name="History_Title" xml:space="preserve"><value>Mes achats</value></data>
+  <data name="History_Empty" xml:space="preserve"><value>Aucun achat pour l'instant.</value></data>
+  <data name="History_NoMatch" xml:space="preserve"><value>Aucun achat ne correspond à ces critères.</value></data>
+  <data name="History_Summary" xml:space="preserve"><value>{0} achat(s), total {1}</value></data>
+  <data name="History_Filters" xml:space="preserve"><value>Filtrer</value></data>
+  <data name="History_Filter_Store" xml:space="preserve"><value>Enseigne contient</value></data>
+  <data name="History_Filter_From" xml:space="preserve"><value>Du</value></data>
+  <data name="History_Filter_To" xml:space="preserve"><value>Au</value></data>
+  <data name="History_Filter_Min" xml:space="preserve"><value>Montant minimum (€)</value></data>
+  <data name="History_Filter_Max" xml:space="preserve"><value>Montant maximum (€)</value></data>
+  <data name="History_Filter_Apply" xml:space="preserve"><value>Appliquer</value></data>
+  <data name="History_Filter_Reset" xml:space="preserve"><value>Réinitialiser</value></data>
+  <data name="History_More" xml:space="preserve"><value>Afficher plus</value></data>
+  <data name="Detail_Title" xml:space="preserve"><value>Détail de l'achat</value></data>
+  <data name="Detail_Store" xml:space="preserve"><value>Enseigne</value></data>
+  <data name="Detail_When" xml:space="preserve"><value>Date et heure</value></data>
+  <data name="Detail_Total" xml:space="preserve"><value>Total TTC</value></data>
+  <data name="Detail_Source" xml:space="preserve"><value>Origine</value></data>
+  <data name="Detail_Payments" xml:space="preserve"><value>Paiement</value></data>
+  <data name="Detail_Payments_None" xml:space="preserve"><value>Non renseigné</value></data>
+  <data name="Detail_Created" xml:space="preserve"><value>Enregistré le</value></data>
+  <data name="Detail_Updated" xml:space="preserve"><value>Modifié le</value></data>
+  <data name="Detail_Edit" xml:space="preserve"><value>Modifier</value></data>
+  <data name="Detail_Delete" xml:space="preserve"><value>Supprimer</value></data>
+  <data name="Detail_Delete_Confirm" xml:space="preserve"><value>Supprimer cet achat ?</value></data>
+  <data name="Detail_Delete_Yes" xml:space="preserve"><value>Oui, supprimer</value></data>
+  <data name="Detail_Delete_No" xml:space="preserve"><value>Non, garder</value></data>
+  <data name="Detail_Deleted" xml:space="preserve"><value>Achat supprimé : {0}, {1}.</value></data>
+  <data name="Detail_Undo" xml:space="preserve"><value>Annuler la suppression</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>Retour à mes achats</value></data>
+  <data name="Detail_NotFound" xml:space="preserve"><value>Cet achat n'existe pas ou a été supprimé.</value></data>
+  <data name="Edit_Title" xml:space="preserve"><value>Modifier l'achat</value></data>
+  <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
+  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
+  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
 </root>

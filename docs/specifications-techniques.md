@@ -443,3 +443,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Cas d'usage** (`PurchaseService`, `Wasl.Application`) : `RecordAsync` convertit l'heure locale saisie en UTC avec `TimeProvider.LocalTimeZone`, normalise l'enseigne (espaces), complète une ligne de paiement unique sans montant avec le total, ignore les lignes sans montant quand il y en a plusieurs, valide puis enregistre. En cas de refus, rien n'est écrit. `KnownStoresAsync` fournit les suggestions d'enseignes (les plus fréquentes d'abord, casse ignorée).
 - **Format des documents** : les énumérations sont écrites en texte (`"manual"`, `"mealVoucher"`). Renommer une valeur d'énumération demande une migration de données.
 - **Interface** : page `/achats/nouveau` (entrée « Ajouter » de la barre de navigation). Les montants se saisissent en euros (`<input type="number" step="0.01">`) et s'affichent avec `Money.Format`, qui ne dépend pas de la culture du navigateur.
+
+---
+
+## 17. Historique des achats (US-006)
+
+- **Écrans** : `/achats` (liste et filtres), `/achats/{id}` (détail, suppression), `/achats/{id}/modifier`. Le formulaire de saisie est le composant `PurchaseForm`, partagé par la création et la modification.
+- **Service** : `PurchaseService.ListAsync(PurchaseFilter)` renvoie les achats actifs du plus récent au plus ancien. Les jours du filtre sont des **jours locaux** : « du 10 au 12 » va du 10 à 00:00 au 13 à 00:00, heure de l'appareil, converti en UTC. Montants et jours sont inclus. Le texte d'enseigne se cherche en « contient », casse ignorée (les accents comptent).
+- **Modification** : `UpdateAsync` valide d'abord un achat candidat, puis recopie ses champs sur l'achat stocké. Rien n'est écrit si la saisie est refusée, et ce que le formulaire ne propose pas (origine, futures données du ticket) ne change pas.
+- **Suppression annulable** : suppression logique (`DeletedAt`), donc `IRepository<T>.RestoreAsync` la défait. Une fois la page quittée, il n'y a plus de bouton d'annulation (les données restent en base jusqu'à la synchronisation et au nettoyage prévu plus tard).
+- **Performance** : le filtrage et le tri se font en mémoire sur la collection chargée (quelques milliers d'achats restent instantanés), l'affichage est limité à 50 lignes puis « Afficher plus ». Si la collection grossit beaucoup, on ajoutera un index IndexedDB sur la date par une nouvelle migration.

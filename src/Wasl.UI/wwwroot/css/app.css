@@ -261,3 +261,58 @@ button.button {
   border-color: #b3261e;
   list-style: none;
 }
+
+.list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.list__item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 16px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.list__main {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.list__amount {
+  font-weight: 600;
+  text-align: right;
+}
+
+.list__sub {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+}
+
+.filters {
+  margin: 8px 0 16px;
+}
+
+.filters summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
