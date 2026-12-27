@@ -1,0 +1,25 @@
+namespace Wasl.Domain;
+
+/// <summary>
+/// Réglages locaux de l'application, un seul document par appareil. Jamais exportés ni synchronisés :
+/// ils décrivent cet appareil (dernière sauvegarde faite ici, rappel choisi ici).
+/// </summary>
+public sealed class AppSettings : Entity
+{
+    /// <summary>Identifiant fixe du document unique, pour le retrouver sans le chercher.</summary>
+    public static readonly Guid SingletonId = new("00000000-0000-7000-8000-000000000001");
+
+    public AppSettings()
+    {
+        Id = SingletonId;
+    }
+
+    /// <summary>Délai, en jours, après lequel l'application rappelle de sauvegarder. 0 désactive le rappel.</summary>
+    public int BackupReminderDays { get; set; } = 30;
+
+    /// <summary>Dernier export réussi depuis cet appareil ; null s'il n'y en a jamais eu.</summary>
+    public DateTimeOffset? LastExportAt { get; set; }
+
+    /// <summary>Le rappel est reporté jusqu'à cette date (bouton « Plus tard »).</summary>
+    public DateTimeOffset? ReminderSnoozedUntil { get; set; }
+}

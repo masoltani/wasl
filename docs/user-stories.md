@@ -300,6 +300,8 @@ Critères d'acceptation :
 - L'application rappelle de sauvegarder après un délai réglable sans export.
 - Le fichier peut être partagé ou enregistré selon ce que l'appareil permet.
 
+Statut : **fait dans la solution fournie.** Choix : écran « Plus » > Sauvegarde ; le fichier `wasl-sauvegarde-AAAA-MM-JJ.json` contient les achats (lignes et paiements compris) **et les achats supprimés** (pour que la suppression d'un appareil se propage à l'autre) ; l'import montre d'abord ce qu'il ajoutera et mettra à jour, ne supprime jamais rien et refuse tout le fichier s'il est abîmé ou plus récent que l'application ; le rappel (30 jours par défaut, 0 pour le désactiver, « Plus tard » le repousse de 7 jours) n'apparaît que s'il y a des achats, et la date d'export n'est enregistrée qu'une fois le fichier réellement remis (pas si l'utilisateur ferme le menu de partage). Les réglages et, plus tard, la clé d'IA ne sont jamais exportés.
+
 ### US-010 — Être prévenu d'une nouvelle version
 
 En tant qu'utilisateur, je veux savoir qu'une nouvelle version est disponible et choisir quand l'appliquer afin de ne pas perdre une saisie en cours.

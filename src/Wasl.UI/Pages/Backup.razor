@@ -1,0 +1,221 @@
+@page "/plus/sauvegarde"
+@using Microsoft.AspNetCore.Components.Forms
+@inject IStringLocalizer<Strings> L
+@inject IBackupService BackupService
+@inject IFileSaver Files
+@inject TimeProvider Clock
+
+<PageTitle>@L["Backup_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Backup_Title"]</h1>
+    <p class="muted">@L["Backup_Intro"]</p>
+
+    @if (_message is not null)
+    {
+        <p class="notice notice--ok" role="status">@_message</p>
+    }
+
+    @if (_error is not null)
+    {
+        <p class="notice notice--error" role="alert">@_error</p>
+    }
+
+    <h2>@L["Backup_Export_Title"]</h2>
+    <p class="muted">@LastExportText()</p>
+    <p>
+        <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Backup_Export_Save"]</button>
+        @if (_canShare)
+        {
+            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="ShareAsync">@L["Backup_Export_Share"]</button>
+        }
+    </p>
+
+    <div class="field">
+        <label for="reminder-days">@L["Backup_Reminder_Label"]</label>
+        <input id="reminder-days" type="number" inputmode="numeric" min="0" max="365" step="1" value="@_reminderDays" @onchange="ReminderChangedAsync" />
+        <p class="muted">@L["Backup_Reminder_Hint"]</p>
+    </div>
+
+    <h2>@L["Backup_Import_Title"]</h2>
+    <p class="muted">@L["Backup_Import_Hint"]</p>
+    <div class="field">
+        <label for="backup-file">@L["Backup_Import_File"]</label>
+        <InputFile id="backup-file" accept=".json,application/json" OnChange="FileChosenAsync" disabled="@_busy" />
+    </div>
+
+    @if (_preview is not null)
+    {
+        @if (_preview.CanApply)
+        {
+            <div class="notice" role="status">
+                <p>@string.Format(L["Backup_Preview_Summary"].Value, _preview.ToAdd, _preview.ToUpdate, _preview.Skipped)</p>
+                @if (_preview.ExportedAt is { } exportedAt)
+                {
+                    <p class="muted">@string.Format(L["Backup_Preview_ExportedAt"].Value, LocalTime.Format(exportedAt, Clock.LocalTimeZone))</p>
+                }
+                <p class="muted">@L["Backup_Preview_NoDelete"]</p>
+            </div>
+            <p>
+                <button type="button" class="button" disabled="@(_busy || _preview.ToAdd + _preview.ToUpdate == 0)" @onclick="ApplyAsync">@L["Backup_Import_Apply"]</button>
+                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="CancelImport">@L["Backup_Import_Cancel"]</button>
+            </p>
+        }
+        else
+        {
+            <ul class="notice notice--error" role="alert">
+                @foreach (var issue in _preview.Issues)
+                {
+                    <li>@IssueText(issue)</li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    // Une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; au-delà, ce n'est pas un fichier Wasl.
+    private const long MaxFileBytes = 20 * 1024 * 1024;
+
+    private bool _busy;
+    private bool _canShare;
+    private int _reminderDays;
+    private BackupStatus? _status;
+    private ImportPreview? _preview;
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canShare = await Files.CanShareAsync();
+        await LoadStatusAsync();
+    }
+
+    private async Task LoadStatusAsync()
+    {
+        _status = await BackupService.GetStatusAsync();
+        _reminderDays = _status.ReminderDays;
+    }
+
+    private string LastExportText() => _status switch
+    {
+        null => string.Empty,
+        { LastExportAt: null } => L["Backup_Export_Never"].Value,
+        { LastExportAt: { } last } => string.Format(L["Backup_Export_Last"].Value, LocalTime.Format(last, Clock.LocalTimeZone)),
+    };
+
+    private Task SaveAsync() => ExportAsync(Files.SaveAsync);
+
+    private Task ShareAsync() => ExportAsync(Files.ShareAsync);
+
+    private async Task ExportAsync(Func<TextFile, CancellationToken, Task<FileSaveResult>> deliver)
+    {
+        _busy = true;
+        Clear();
+        try
+        {
+            var file = await BackupService.ExportAsync();
+            var result = await deliver(file, CancellationToken.None);
+            if (result == FileSaveResult.Cancelled)
+            {
+                return;
+            }
+
+            // La date d'export n'est enregistrée qu'une fois le fichier réellement remis.
+            await BackupService.MarkExportedAsync();
+            await LoadStatusAsync();
+            _message = result == FileSaveResult.Shared ? L["Backup_Export_Shared"].Value : L["Backup_Export_Saved"].Value;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _error = L["Backup_Export_Failed"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReminderChangedAsync(ChangeEventArgs args)
+    {
+        Clear();
+        if (!int.TryParse(args.Value?.ToString(), out var days) || days is < 0 or > 365)
+        {
+            _error = L["Backup_Reminder_Invalid"].Value;
+            return;
+        }
+
+        await BackupService.SetReminderDaysAsync(days);
+        await LoadStatusAsync();
+        _message = L["Backup_Reminder_Saved"].Value;
+    }
+
+    private async Task FileChosenAsync(InputFileChangeEventArgs args)
+    {
+        _busy = true;
+        Clear();
+        _preview = null;
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(MaxFileBytes));
+            var json = await reader.ReadToEndAsync();
+            _preview = await BackupService.PreviewImportAsync(json);
+        }
+        catch (IOException)
+        {
+            _error = L["Backup_Import_TooBig"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_preview is not { CanApply: true } preview)
+        {
+            return;
+        }
+
+        _busy = true;
+        Clear();
+        try
+        {
+            var result = await BackupService.ApplyImportAsync(preview);
+            _preview = null;
+            _message = string.Format(L["Backup_Import_Done"].Value, result.Added, result.Updated, result.Skipped);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _error = L["Backup_Import_Failed"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void CancelImport()
+    {
+        _preview = null;
+        Clear();
+    }
+
+    private void Clear()
+    {
+        _message = null;
+        _error = null;
+    }
+
+    private string IssueText(BackupIssue issue) => issue.Problem switch
+    {
+        BackupProblem.NotJson => L["Backup_Problem_NotJson"].Value,
+        BackupProblem.NotAWaslBackup => L["Backup_Problem_NotWasl"].Value,
+        BackupProblem.FormatTooNew => string.Format(L["Backup_Problem_FormatTooNew"].Value, issue.Detail),
+        BackupProblem.SchemaTooNew => string.Format(L["Backup_Problem_SchemaTooNew"].Value, issue.Detail),
+        BackupProblem.UnknownCollection => string.Format(L["Backup_Problem_UnknownCollection"].Value, issue.Detail),
+        BackupProblem.InvalidDocument => string.Format(L["Backup_Problem_InvalidDocument"].Value, issue.Detail),
+        _ => L["Backup_Problem_NotWasl"].Value,
+    };
+}

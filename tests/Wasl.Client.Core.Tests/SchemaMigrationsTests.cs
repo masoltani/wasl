@@ -52,6 +52,35 @@ public class SchemaMigrationsTests
     }
 
     [Fact]
+    public void Migration_2_is_frozen()
+    {
+        // Arrange
+        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 3.
+        var expected = """{"version":2,"description":"Collection des reglages locaux","operations":[{"kind":"createCollection","collection":"settings","property":null,"unique":false}]}""";
+
+        // Act
+        var actual = JsonSerializer.Serialize(SchemaMigrations.All[1], StorageJson.Options);
+
+        // Assert
+        actual.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Every_collection_is_classified_for_backup_exactly_once()
+    {
+        // Arrange
+        // Une collection oubliée ici ne serait jamais sauvegardée : ajouter chaque nouvelle collection à BackupFormat.
+        var collections = SchemaMigrations.Collections;
+
+        // Act
+        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.LocalOnlyCollections).ToList();
+
+        // Assert
+        classified.Should().BeEquivalentTo(collections);
+        classified.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public void Validate_rejects_an_empty_history()
     {
         // Arrange

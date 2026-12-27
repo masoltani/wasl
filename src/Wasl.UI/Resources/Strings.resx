@@ -196,4 +196,41 @@
   <data name="Spending_ByStore" xml:space="preserve"><value>Par enseigne</value></data>
   <data name="Spending_Empty" xml:space="preserve"><value>Aucun achat en {0}.</value></data>
   <data name="Spending_Empty_Hint" xml:space="preserve"><value>Les achats que tu saisis, avec ou sans ticket, apparaissent ici.</value></data>
+  <data name="Backup_Title" xml:space="preserve"><value>Sauvegarde</value></data>
+  <data name="Backup_Intro" xml:space="preserve"><value>Tes données sont rangées dans ce navigateur. Un fichier de sauvegarde te permet de les retrouver si le navigateur les efface ou si tu changes d'appareil.</value></data>
+  <data name="Backup_Export_Title" xml:space="preserve"><value>Enregistrer une sauvegarde</value></data>
+  <data name="Backup_Export_Save" xml:space="preserve"><value>Enregistrer le fichier</value></data>
+  <data name="Backup_Export_Share" xml:space="preserve"><value>Partager le fichier</value></data>
+  <data name="Backup_Export_Never" xml:space="preserve"><value>Aucune sauvegarde n'a encore été faite sur cet appareil.</value></data>
+  <data name="Backup_Export_Last" xml:space="preserve"><value>Dernière sauvegarde : {0}.</value></data>
+  <data name="Backup_Export_Saved" xml:space="preserve"><value>Sauvegarde enregistrée. Garde le fichier en lieu sûr (cloud, clé USB, e-mail).</value></data>
+  <data name="Backup_Export_Shared" xml:space="preserve"><value>Sauvegarde partagée.</value></data>
+  <data name="Backup_Export_Failed" xml:space="preserve"><value>La sauvegarde a échoué. Tes données n'ont pas changé ; réessaie.</value></data>
+  <data name="Backup_Reminder_Label" xml:space="preserve"><value>Me rappeler de sauvegarder après (jours)</value></data>
+  <data name="Backup_Reminder_Hint" xml:space="preserve"><value>0 désactive le rappel. Il apparaît sur l'accueil quand tu as des achats et aucune sauvegarde récente.</value></data>
+  <data name="Backup_Reminder_Saved" xml:space="preserve"><value>Rappel enregistré.</value></data>
+  <data name="Backup_Reminder_Invalid" xml:space="preserve"><value>Indique un nombre de jours entre 0 et 365.</value></data>
+  <data name="Backup_Import_Title" xml:space="preserve"><value>Restaurer une sauvegarde</value></data>
+  <data name="Backup_Import_Hint" xml:space="preserve"><value>Choisis un fichier de sauvegarde Wasl. Tu verras ce qu'il contient avant que quoi que ce soit change.</value></data>
+  <data name="Backup_Import_File" xml:space="preserve"><value>Fichier de sauvegarde</value></data>
+  <data name="Backup_Import_TooBig" xml:space="preserve"><value>Ce fichier est trop gros pour être une sauvegarde Wasl.</value></data>
+  <data name="Backup_Import_Apply" xml:space="preserve"><value>Fusionner avec mes données</value></data>
+  <data name="Backup_Import_Cancel" xml:space="preserve"><value>Annuler</value></data>
+  <data name="Backup_Import_Done" xml:space="preserve"><value>Import terminé : {0} ajouté(s), {1} mis à jour, {2} inchangé(s).</value></data>
+  <data name="Backup_Import_Failed" xml:space="preserve"><value>L'import a échoué en cours de route. Rien n'a été supprimé ; tu peux réessayer, les achats déjà importés ne seront pas dupliqués.</value></data>
+  <data name="Backup_Preview_Summary" xml:space="preserve"><value>Ce fichier ajoutera {0} achat(s) et mettra à jour {1} achat(s). {2} sont déjà à jour ici.</value></data>
+  <data name="Backup_Preview_ExportedAt" xml:space="preserve"><value>Sauvegarde faite le {0}.</value></data>
+  <data name="Backup_Preview_NoDelete" xml:space="preserve"><value>Rien n'est supprimé : pour un achat présent des deux côtés, la modification la plus récente est gardée.</value></data>
+  <data name="Backup_Problem_NotJson" xml:space="preserve"><value>Ce fichier n'est pas un fichier JSON lisible.</value></data>
+  <data name="Backup_Problem_NotWasl" xml:space="preserve"><value>Ce fichier n'est pas une sauvegarde Wasl.</value></data>
+  <data name="Backup_Problem_FormatTooNew" xml:space="preserve"><value>Cette sauvegarde utilise un format plus récent (version {0}). Mets Wasl à jour avant de l'importer.</value></data>
+  <data name="Backup_Problem_SchemaTooNew" xml:space="preserve"><value>Cette sauvegarde vient d'une version plus récente de Wasl (données version {0}). Mets Wasl à jour avant de l'importer.</value></data>
+  <data name="Backup_Problem_UnknownCollection" xml:space="preserve"><value>Le fichier contient des données que cette version ne connaît pas : {0}.</value></data>
+  <data name="Backup_Problem_InvalidDocument" xml:space="preserve"><value>Des éléments du fichier sont abîmés ou incomplets ({0}). Rien ne peut être importé.</value></data>
+  <data name="Backup_Banner_Since" xml:space="preserve"><value>Ta dernière sauvegarde date de {0} jour(s). Pense à en faire une.</value></data>
+  <data name="Backup_Banner_Never" xml:space="preserve"><value>Tu n'as encore jamais sauvegardé tes données. Pense à en faire une.</value></data>
+  <data name="Backup_Banner_Action" xml:space="preserve"><value>Sauvegarder</value></data>
+  <data name="Backup_Banner_Later" xml:space="preserve"><value>Plus tard</value></data>
+  <data name="More_Backup_Hint" xml:space="preserve"><value>Enregistre tes données dans un fichier, ou restaure-les.</value></data>
+  <data name="More_Backup_Link" xml:space="preserve"><value>Ouvrir la sauvegarde</value></data>
 </root>

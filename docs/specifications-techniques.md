@@ -471,3 +471,17 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Ce qui compte** : tous les achats actifs, saisis à la main ou scannés. Les notions de budget (foyer, personnel, hors budget) et de visibilité n'existent pas encore ; elles filtreront ce calcul quand le foyer arrivera (RG-17 et RG-18).
 - **Performance** : parcours de toute la collection en mémoire, comme l'historique. Un index sur la date (migration `addIndex`) viendra si le volume le demande.
 - **Interface** : page `/depenses`. Le nom du mois vient de `LocalTime.FormatMonth` (indépendant de la culture du navigateur). Le mois suivant est désactivé sur le mois courant.
+
+---
+
+## 20. Sauvegarde et restauration (US-009)
+
+- **Fichier** : JSON indenté `{ format: "wasl-backup", formatVersion, appVersion, schemaVersion, exportedAt, collections: { receipts: [...] } }`. Les documents sont ceux du stockage, tels quels (lignes et paiements inclus), triés par identifiant, **suppressions logiques comprises**. `formatVersion` change si la forme du fichier change ; `schemaVersion` est la version des migrations qui a produit les données.
+- **Classement des collections** : `BackupFormat.BackedUpCollections` (exportées) et `LocalOnlyCollections` (propres à l'appareil : `settings`, plus tard la clé d'IA). Un test exige que chaque collection créée par une migration soit dans l'une des deux, une seule fois.
+- **Réglages locaux** : entité `AppSettings` (un document, identifiant fixe, collection `settings`, migration 2) : dernier export, délai du rappel, report. Jamais exportée ni synchronisée.
+- **Aperçu puis application** : `PreviewImportAsync` lit le fichier sans rien écrire et renvoie les problèmes (`NotJson`, `NotAWaslBackup`, `FormatTooNew`, `SchemaTooNew`, `UnknownCollection`, `InvalidDocument`) ou les comptes (ajoutés, mis à jour, inchangés). Un seul document invalide refuse tout le fichier. `ApplyImportAsync` n'accepte qu'un aperçu sans problème, revérifie chaque document au moment d'écrire, ne supprime rien et peut être rejoué sans doublon.
+- **Règle de fusion** : par identifiant ; le document du fichier remplace le local seulement si son `updatedAt` est **strictement** plus récent. Égalité : le local reste. Un identifiant répété dans le fichier : la version la plus récente est gardée. Les identifiants doivent être des GUID en minuscules (forme de la clé de stockage).
+- **Limite connue** : la comparaison se fait sur l'horloge des appareils ; un appareil dont l'heure est fausse peut faire gagner une ancienne version. Acceptable pour un usage familial ; la synchronisation (US-031) pourra utiliser un autre critère.
+- **Fichier remis à l'utilisateur** : `IFileSaver` (`Wasl.Application`), implémenté pour le navigateur par `BrowserFileSaver` + `wasl-files.js` : téléchargement (Blob et lien temporaire) ou menu de partage (Web Share API avec fichier) si disponible, avec repli sur le téléchargement. Un partage annulé n'est pas compté comme un export.
+- **Rappel** : dû si le délai est > 0, s'il existe des documents à sauvegarder, si le délai est écoulé depuis le dernier export (ou depuis la création des réglages si aucun) et si le rappel n'est pas reporté. Affiché sur l'accueil.
+- **Tests** : `BackupServiceTests`, `BrowserFileSaverTests`, contrôles statiques de `wasl-files.js`, et dans un vrai navigateur `node tools/files-browser-test/run.mjs` (12 contrôles).

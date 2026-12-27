@@ -42,4 +42,21 @@ public class DependencyInjectionTests
         // Assert
         second.Should().BeSameAs(first);
     }
+
+    [Fact]
+    public async Task AddWaslClientCore_provides_the_backup_service()
+    {
+        // Arrange
+        var services = new ServiceCollection()
+            .AddWaslClientCore()
+            .AddRepository<AppSettings>();
+        services.AddSingleton<IDocumentStore>(new InMemoryDocumentStore());
+        await using var provider = services.BuildServiceProvider();
+
+        // Act
+        var backup = provider.GetRequiredService<IBackupService>();
+
+        // Assert
+        backup.Should().BeOfType<BackupService>();
+    }
 }
