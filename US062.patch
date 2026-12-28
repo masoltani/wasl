@@ -1,0 +1,2138 @@
+From 4e9e04a005ac80da4cbfc8af0c82e8014b9b7d12 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 07:42:18 +0000
+Subject: [PATCH] =?UTF-8?q?US-062=20:=20ajouter=20un=20achat=20simplement?=
+ =?UTF-8?q?=20(accueil,=20saisie=20rapide,=20d=C3=A9tail=20des=20articles)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Accueil de l'ajout, saisie rapide au pavé numérique, détail article par article
+avec suggestions issues de l'historique. US-063 (ligne en une phrase) ajoutée au backlog.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  11 +
+ docs/user-stories.md                          | 129 +++---
+ src/Wasl.Application/AmountEntry.cs           | 107 +++++
+ src/Wasl.Application/PurchaseService.cs       |  72 ++-
+ src/Wasl.Application/TextSearch.cs            |  84 ++++
+ src/Wasl.UI/Components/PurchaseForm.razor     |  27 +-
+ src/Wasl.UI/Components/ReceiptErrors.razor    |  34 ++
+ src/Wasl.UI/Pages/NewPurchase.razor           | 105 ++++-
+ src/Wasl.UI/Pages/NewPurchaseForm.razor       |  18 +
+ src/Wasl.UI/Pages/PurchaseDetail.razor        |   1 +
+ src/Wasl.UI/Pages/PurchaseItems.razor         | 429 ++++++++++++++++++
+ src/Wasl.UI/Pages/QuickPurchase.razor         | 167 +++++++
+ src/Wasl.UI/Resources/Strings.resx            |  51 ++-
+ src/Wasl.UI/wwwroot/css/app.css               | 260 +++++++++++
+ .../AmountEntryTests.cs                       | 163 +++++++
+ .../ItemSuggestionTests.cs                    | 171 +++++++
+ .../Wasl.Application.Tests/TextSearchTests.cs |  41 ++
+ 19 files changed, 1784 insertions(+), 89 deletions(-)
+ create mode 100644 src/Wasl.Application/AmountEntry.cs
+ create mode 100644 src/Wasl.Application/TextSearch.cs
+ create mode 100644 src/Wasl.UI/Components/ReceiptErrors.razor
+ create mode 100644 src/Wasl.UI/Pages/NewPurchaseForm.razor
+ create mode 100644 src/Wasl.UI/Pages/PurchaseItems.razor
+ create mode 100644 src/Wasl.UI/Pages/QuickPurchase.razor
+ create mode 100644 tests/Wasl.Application.Tests/AmountEntryTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/ItemSuggestionTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/TextSearchTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 27ed518..52c27b8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Ajouter un achat simplement (US-062) : un accueil de l'ajout, une saisie rapide (enseigne en un geste, montant au pavé numérique, date, moyen de paiement) et un détail article par article avec suggestions tirées de tes achats passés, écart avec le total toujours visible. Le formulaire complet reste disponible pour plusieurs moyens de paiement. Scanner et importer arrivent bientôt. `AmountEntry`, `TextSearch`, `PurchaseService.SuggestItemsAsync`.
+ - Mise à jour à la demande (US-010) : bannière « nouvelle version prête » avec Recharger ou Plus tard, activation de la nouvelle version seulement après accord (`SKIP_WAITING`), page « Nouveautés » alimentée par ce journal. `IUpdateNotifier`, `BrowserUpdateNotifier`, `ChangelogParser`, module `wasl-updates.js` (contrôle avec un vrai service worker : `tools/updates-browser-test/run.mjs`).
+ - Sauvegarde et restauration (US-009) : export JSON versionné (achats, lignes, paiements, suppressions), import avec aperçu et fusion par date de modification, jamais de suppression, rappel de sauvegarde réglable sur l'accueil, enregistrement ou partage selon l'appareil. `BackupService`, `IFileSaver`, module `wasl-files.js` (contrôle : `tools/files-browser-test/run.mjs`), migration 2 (collection locale `settings`).
+ - Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
+diff --git a/README.md b/README.md
+index f4f9ec9..b3b97ed 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-010). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-010 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 02233d9..2e5fe00 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -498,3 +498,14 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Journal des nouveautés** : `CHANGELOG.md` est embarqué dans `Wasl.UI` (ressource `CHANGELOG.md`), lu par `ChangelogParser` (format Keep a Changelog : `## [version] - date`, `### Rubrique`, puces). Écrire les puces du journal pour l'utilisateur, pas pour le développeur : c'est ce qu'il lit.
+ - **Tests** : `ChangelogParserTests`, `BrowserUpdateNotifierTests`, contrôles statiques (service worker, ressource embarquée, exports JS), et dans Chromium avec un vrai service worker `node tools/updates-browser-test/run.mjs` (13 contrôles : première installation silencieuse, version en attente, activation sur demande, rechargement, absence de service worker).
+ - **Non couvert** : le cache de `service-worker.published.js` n'est testé qu'à la main sur une publication ; à automatiser avec Playwright (hors ligne et installation).
++
++## 22. Ajout d'un achat (US-062)
++
++- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner et importer désactivés « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
++- **Principe** : pas de brouillon. La saisie rapide enregistre l'achat (`RecordAsync`, un seul paiement sans montant, qui reçoit le total) puis, au choix, ouvre le détail ; le détail relit l'achat et l'enregistre par `UpdateAsync` en conservant enseigne, date, total et paiements.
++- **`AmountEntry`** (`Wasl.Application`) : valeur immuable du pavé numérique. Deux décimales au plus, pas de zéro de tête, une seule virgule, refus au-delà de `Money.MaxTotalCents`. Le montant saisi reste en texte jusqu'au calcul des centimes : aucune erreur d'arrondi.
++- **`TextSearch`** : normalisation (minuscules, accents français retirés à la main, espaces réduits) sans `string.Normalize`, car la globalisation invariante de Blazor WASM peut ne pas le prendre en charge. `ContainsAllWords` : tous les mots de la requête, dans n'importe quel ordre.
++- **`PurchaseService.SuggestItemsAsync(requête, enseigne, max)`** : regroupe les lignes d'achats actifs par nom normalisé. Ordre : nom commençant par la requête, puis même enseigne, puis le plus acheté, puis le plus récent, puis le nom. Prix pris dans la même enseigne s'il y en a, sinon le plus récent ; titre-restaurant et garantie repris de la ligne la plus récente. Remplacé par le catalogue à partir de US-022.
++- **Détail des articles** : lignes compactes dépliables en place, zone d'ajout collante en bas (liste de suggestions dans la page, pas de fenêtre), un compteur écarte les réponses de suggestion arrivées dans le désordre, le focus revient sur le nom après chaque ajout.
++- **`ReceiptErrors`** : composant commun d'affichage des erreurs de validation (formulaire complet, achat sans ticket, saisie rapide, détail).
++- **Tests** : `AmountEntryTests`, `TextSearchTests`, `ItemSuggestionTests`. Les écrans Razor ne sont pas testés automatiquement (pas de bUnit dans la solution).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 0c6f417..fb634c0 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -70,65 +70,67 @@ Les rôles sont **contextuels**, pas des types de compte :
+ | 8 | US-008 | Voir mes dépenses du mois | S | Faible | Élevé | US-005 |
+ | 9 | US-009 | Sauvegarder et restaurer mes données | S | Moyenne | Élevé | US-005 |
+ | 10 | US-010 | Être prévenu d'une nouvelle version | S | Moyenne | Moyen | US-002 |
++| 11 | US-062 | Ajouter un achat simplement : accueil, saisie rapide, détail par article | M | Moyenne | Élevé | US-005, US-007 |
+ | **R1 — Scan et IA** | | | | | | |
+-| 11 | US-011 | Configurer mon IA et la tester | M | Moyenne | Élevé | US-003 |
+-| 12 | US-012 | Extraire les données d'un ticket (image) | M | Élevée | Élevé | US-011 |
+-| 13 | US-013 | [Enabler] Mesurer la qualité d'extraction (jalon de faisabilité) | S | Moyenne | Élevé | US-012 |
+-| 14 | US-014 | Créer un achat à partir de l'extraction | M | Moyenne | Élevé | US-007, US-012 |
+-| 15 | US-015 | Être averti quand le ticket est incohérent | S | Faible | Élevé | US-014 |
+-| 16 | US-016 | Repérer les lignes douteuses | S | Moyenne | Moyen | US-014 |
+-| 17 | US-017 | Prendre un ticket en photo | S | Moyenne | Élevé | US-012 |
+-| 18 | US-018 | Importer un PDF | M | Élevée | Moyen | US-012 |
+-| 19 | US-019 | Conserver l'original du ticket | S | Moyenne | Élevé | US-014 |
+-| 20 | US-020 | Éviter les doublons | S | Faible | Moyen | US-014 |
+-| 21 | US-021 | Scanner hors ligne, extraire plus tard | M | Élevée | Moyen | US-014, US-004 |
++| 12 | US-011 | Configurer mon IA et la tester | M | Moyenne | Élevé | US-003 |
++| 13 | US-012 | Extraire les données d'un ticket (image) | M | Élevée | Élevé | US-011 |
++| 14 | US-013 | [Enabler] Mesurer la qualité d'extraction (jalon de faisabilité) | S | Moyenne | Élevé | US-012 |
++| 15 | US-014 | Créer un achat à partir de l'extraction | M | Moyenne | Élevé | US-007, US-012 |
++| 16 | US-015 | Être averti quand le ticket est incohérent | S | Faible | Élevé | US-014 |
++| 17 | US-016 | Repérer les lignes douteuses | S | Moyenne | Moyen | US-014 |
++| 18 | US-017 | Prendre un ticket en photo | S | Moyenne | Élevé | US-012 |
++| 19 | US-018 | Importer un PDF | M | Élevée | Moyen | US-012 |
++| 20 | US-019 | Conserver l'original du ticket | S | Moyenne | Élevé | US-014 |
++| 21 | US-020 | Éviter les doublons | S | Faible | Moyen | US-014 |
++| 22 | US-021 | Scanner hors ligne, extraire plus tard | M | Élevée | Moyen | US-014, US-004 |
+ | **R2 — Catalogue des articles** | | | | | | |
+-| 22 | US-022 | Gérer le catalogue de produits | M | Moyenne | Élevé | US-004 |
+-| 23 | US-023 | Relier un article d'achat à un produit | S | Faible | Élevé | US-007, US-022 |
+-| 24 | US-024 | Reconnaître automatiquement les noms déjà vus | S | Faible | Élevé | US-023 |
+-| 25 | US-025 | Identifier les articles inconnus avec une proposition | M | Moyenne | Élevé | US-024 |
+-| 26 | US-026 | Obtenir un nom lisible proposé par l'IA | M | Moyenne | Moyen | US-025, US-011 |
+-| 27 | US-027 | Regrouper des produits par famille | S | Faible | Moyen | US-022 |
+-| 28 | US-028 | Fusionner deux produits en double | S | Moyenne | Moyen | US-022 |
+-| 29 | US-029 | Comparer au kilo, au litre ou à l'unité | M | Moyenne | Élevé | US-022 |
++| 23 | US-022 | Gérer le catalogue de produits | M | Moyenne | Élevé | US-004 |
++| 24 | US-023 | Relier un article d'achat à un produit | S | Faible | Élevé | US-007, US-022 |
++| 25 | US-024 | Reconnaître automatiquement les noms déjà vus | S | Faible | Élevé | US-023 |
++| 26 | US-063 | Saisir une ligne d'article en une phrase | S | Moyenne | Moyen | US-062, US-024 |
++| 27 | US-025 | Identifier les articles inconnus avec une proposition | M | Moyenne | Élevé | US-024 |
++| 28 | US-026 | Obtenir un nom lisible proposé par l'IA | M | Moyenne | Moyen | US-025, US-011 |
++| 29 | US-027 | Regrouper des produits par famille | S | Faible | Moyen | US-022 |
++| 30 | US-028 | Fusionner deux produits en double | S | Moyenne | Moyen | US-022 |
++| 31 | US-029 | Comparer au kilo, au litre ou à l'unité | M | Moyenne | Élevé | US-022 |
+ | **R3 — Statistiques** | | | | | | |
+-| 30 | US-030 | Statistiques d'une enseigne | S | Faible | Moyen | US-005 |
+-| 31 | US-031 | Fréquence d'achat d'un article | S | Faible | Moyen | US-024 |
+-| 32 | US-032 | Meilleurs prix d'un article | M | Moyenne | Élevé | US-029, US-024 |
+-| 33 | US-033 | Statistiques d'une famille | S | Faible | Moyen | US-027, US-031 |
+-| 34 | US-034 | Suivre mes titres-restaurant | S | Faible | Moyen | US-007 |
++| 32 | US-030 | Statistiques d'une enseigne | S | Faible | Moyen | US-005 |
++| 33 | US-031 | Fréquence d'achat d'un article | S | Faible | Moyen | US-024 |
++| 34 | US-032 | Meilleurs prix d'un article | M | Moyenne | Élevé | US-029, US-024 |
++| 35 | US-033 | Statistiques d'une famille | S | Faible | Moyen | US-027, US-031 |
++| 36 | US-034 | Suivre mes titres-restaurant | S | Faible | Moyen | US-007 |
+ | **R4 — Compte et synchronisation** | | | | | | |
+-| 35 | US-035 | Créer un compte et me connecter | M | Moyenne | Élevé | US-003 |
+-| 36 | US-036 | Synchroniser mes achats | L | Élevée | Élevé | US-035, US-005 |
+-| 37 | US-037 | Synchroniser mon catalogue | M | Élevée | Élevé | US-036, US-022 |
+-| 38 | US-038 | Synchroniser les originaux de tickets | M | Moyenne | Moyen | US-036, US-019 |
+-| 39 | US-039 | Voir l'état de la synchronisation | S | Faible | Moyen | US-036 |
+-| 40 | US-040 | Exporter et supprimer mes données en ligne | S | Moyenne | Moyen | US-036 |
++| 37 | US-035 | Créer un compte et me connecter | M | Moyenne | Élevé | US-003 |
++| 38 | US-036 | Synchroniser mes achats | L | Élevée | Élevé | US-035, US-005 |
++| 39 | US-037 | Synchroniser mon catalogue | M | Élevée | Élevé | US-036, US-022 |
++| 40 | US-038 | Synchroniser les originaux de tickets | M | Moyenne | Moyen | US-036, US-019 |
++| 41 | US-039 | Voir l'état de la synchronisation | S | Faible | Moyen | US-036 |
++| 42 | US-040 | Exporter et supprimer mes données en ligne | S | Moyenne | Moyen | US-036 |
+ | **R5 — Liste de courses** | | | | | | |
+-| 41 | US-041 | Régler mes enseignes (distance, exclusion) | S | Faible | Moyen | US-005 |
+-| 42 | US-042 | Constituer ma liste de courses | S | Faible | Élevé | US-022 |
+-| 43 | US-043 | Savoir où acheter chaque article et le gain | M | Élevée | Élevé | US-032, US-042 |
+-| 44 | US-044 | Orienter la recommandation avec mes critères | M | Élevée | Élevé | US-043, US-041 |
+-| 45 | US-045 | Transformer mes courses en achat | S | Faible | Moyen | US-042, US-005 |
++| 43 | US-041 | Régler mes enseignes (distance, exclusion) | S | Faible | Moyen | US-005 |
++| 44 | US-042 | Constituer ma liste de courses | S | Faible | Élevé | US-022 |
++| 45 | US-043 | Savoir où acheter chaque article et le gain | M | Élevée | Élevé | US-032, US-042 |
++| 46 | US-044 | Orienter la recommandation avec mes critères | M | Élevée | Élevé | US-043, US-041 |
++| 47 | US-045 | Transformer mes courses en achat | S | Faible | Moyen | US-042, US-005 |
+ | **R6 — Garanties et fidélité** | | | | | | |
+-| 46 | US-046 | Suivre mes garanties | S | Faible | Moyen | US-007 |
+-| 47 | US-047 | Retrouver la preuve d'achat d'une garantie | S | Faible | Moyen | US-019, US-046 |
+-| 48 | US-048 | Être rappelé avant la fin d'une garantie | M | Élevée | Faible | US-046 |
+-| 49 | US-049 | Suivre mes soldes de fidélité | S | Faible | Faible | US-007 |
++| 48 | US-046 | Suivre mes garanties | S | Faible | Moyen | US-007 |
++| 49 | US-047 | Retrouver la preuve d'achat d'une garantie | S | Faible | Moyen | US-019, US-046 |
++| 50 | US-048 | Être rappelé avant la fin d'une garantie | M | Élevée | Faible | US-046 |
++| 51 | US-049 | Suivre mes soldes de fidélité | S | Faible | Faible | US-007 |
+ | **R7 — Foyer, partage et catalogue commun** | | | | | | |
+-| 50 | US-050 | Profiter du catalogue commun | M | Élevée | Élevé | US-037 |
+-| 51 | US-051 | Proposer une correction du catalogue commun | M | Moyenne | Moyen | US-050 |
+-| 52 | US-052 | Modérer le catalogue commun | M | Moyenne | Moyen | US-051 |
+-| 53 | US-053 | Créer un foyer et inviter des membres | M | Moyenne | Élevé | US-035 |
+-| 54 | US-054 | Choisir la visibilité d'un achat | M | Élevée | Élevé | US-053, US-036 |
+-| 55 | US-055 | Imputer un achat au budget | S | Moyenne | Élevé | US-054 |
+-| 56 | US-056 | Voir les statistiques du foyer et les miennes | M | Moyenne | Élevé | US-055 |
+-| 57 | US-057 | Partager la liste de courses du foyer | M | Moyenne | Moyen | US-053, US-042, US-036 |
+-| 58 | US-058 | Quitter un foyer sans perdre mes données | S | Moyenne | Moyen | US-053 |
++| 52 | US-050 | Profiter du catalogue commun | M | Élevée | Élevé | US-037 |
++| 53 | US-051 | Proposer une correction du catalogue commun | M | Moyenne | Moyen | US-050 |
++| 54 | US-052 | Modérer le catalogue commun | M | Moyenne | Moyen | US-051 |
++| 55 | US-053 | Créer un foyer et inviter des membres | M | Moyenne | Élevé | US-035 |
++| 56 | US-054 | Choisir la visibilité d'un achat | M | Élevée | Élevé | US-053, US-036 |
++| 57 | US-055 | Imputer un achat au budget | S | Moyenne | Élevé | US-054 |
++| 58 | US-056 | Voir les statistiques du foyer et les miennes | M | Moyenne | Élevé | US-055 |
++| 59 | US-057 | Partager la liste de courses du foyer | M | Moyenne | Moyen | US-053, US-042, US-036 |
++| 60 | US-058 | Quitter un foyer sans perdre mes données | S | Moyenne | Moyen | US-053 |
+ | **R8 — Ouverture à d'autres utilisateurs** | | | | | | |
+-| 59 | US-059 | Inviter un ami à utiliser Wasl | S | Faible | Moyen | US-035 |
+-| 60 | US-060 | Limiter l'usage et le stockage par utilisateur | M | Moyenne | Moyen | US-036 |
+-| 61 | US-061 | Afficher les conditions d'utilisation et la confidentialité | S | Faible | Moyen | US-035 |
++| 61 | US-059 | Inviter un ami à utiliser Wasl | S | Faible | Moyen | US-035 |
++| 62 | US-060 | Limiter l'usage et le stockage par utilisateur | M | Moyenne | Moyen | US-036 |
++| 63 | US-061 | Afficher les conditions d'utilisation et la confidentialité | S | Faible | Moyen | US-035 |
+ 
+ ### Estimation par release
+ 
+@@ -136,18 +138,18 @@ Ordre de grandeur pour un seul développeur, en jours de travail (S = 1 à 2, M
+ 
+ | Release | US | Effort | Ce qu'on obtient |
+ |---|---|---|---|
+-| R0 | 10 | 14 à 26 j (dont 3 à 6 j déjà faits : US-001 à US-003) | Application installée, suivi de dépenses manuel, sauvegarde |
++| R0 | 11 | 17 à 31 j (dont 3 à 6 j déjà faits : US-001 à US-003) | Application installée, suivi de dépenses manuel, sauvegarde |
+ | R1 | 11 | 21 à 37 j | Du ticket à l'achat détaillé, sans saisie |
+-| R2 | 8 | 16 à 28 j | Noms lisibles, catalogue qui s'enrichit |
++| R2 | 9 | 17 à 30 j | Noms lisibles, catalogue qui s'enrichit |
+ | R3 | 5 | 7 à 13 j | Statistiques par enseigne, article, famille |
+ | R4 | 6 | 17 à 29 j | Compte, sauvegarde en ligne, plusieurs appareils |
+ | R5 | 5 | 9 à 16 j | Liste de courses et conseil d'achat |
+ | R6 | 4 | 6 à 11 j | Garanties et fidélité |
+ | R7 | 9 | 23 à 39 j | Foyer, partage, catalogue commun |
+ | R8 | 3 | 5 à 9 j | Ouverture à d'autres utilisateurs |
+-| **Total** | **61** | **118 à 208 j** | |
++| **Total** | **63** | **122 à 215 j** | |
+ 
+-Pour un usage personnel, **R0 à R3 suffisent** (environ 58 à 104 j) : suivi, scan, catalogue et statistiques, sans compte ni serveur. R4 devient utile dès qu'on veut plusieurs appareils ou une sauvegarde en ligne ; R7 et R8 ne concernent que le partage et l'ouverture.
++Pour un usage personnel, **R0 à R3 suffisent** (environ 62 à 111 j) : suivi, scan, catalogue et statistiques, sans compte ni serveur. R4 devient utile dès qu'on veut plusieurs appareils ou une sauvegarde en ligne ; R7 et R8 ne concernent que le partage et l'ouverture.
+ 
+ Cette estimation remplace celle du document d'analyse (43 à 65 j), qui comptait moins de fonctions et des US plus grosses.
+ 
+@@ -316,6 +318,22 @@ Critères d'acceptation :
+ 
+ Statut : **fait dans la solution fournie.** Choix : la bannière est en haut de tous les écrans, avec « Recharger » (active la nouvelle version, puis recharge) et « Plus tard » (valable pour la session) ; la première installation n'est jamais présentée comme une mise à jour ; une nouvelle version est cherchée à l'ouverture, au retour sur l'application et toutes les heures ; si une autre fenêtre active la mise à jour, celle-ci ne se recharge pas d'elle-même (elle garde sa saisie). Le journal (« Plus » > Nouveautés) lit le `CHANGELOG.md` embarqué dans l'application, donc disponible hors ligne ; les changements non livrés sont sous « En préparation ».
+ 
++### US-062 — Ajouter un achat simplement : accueil, saisie rapide, détail par article
++
++En tant qu'utilisateur, je veux ajouter un achat en quelques gestes (enseigne, montant), puis détailler les articles seulement si je le souhaite, afin que la saisie ne devienne pas une corvée.
++
++Priorité : S — Taille : M — Complexité : moyenne — Impact : élevé — Dépend de : US-005, US-007
++
++Critères d'acceptation :
++- « Ajouter » ouvre un accueil qui propose de saisir, de scanner ou d'importer un ticket, et d'ajouter un achat sans ticket.
++- La saisie rapide demande l'enseigne (les plus utilisées en un geste), le montant au pavé numérique, la date (aujourd'hui par défaut) et le moyen de paiement.
++- Je peux enregistrer tout de suite, ou enregistrer puis détailler les articles.
++- Dans le détail, chaque article est une ligne compacte que je déplie pour tout modifier (nom, quantité, prix, remise, titre-restaurant, garantie, gain de fidélité).
++- En tapant le nom d'un article, l'application propose les articles déjà achetés avec leur dernier prix (de préférence dans la même enseigne) ; choisir une suggestion préremplit la ligne ; le nom reste modifiable et aucune fenêtre ne s'ouvre à chaque ajout.
++- Le total des lignes et l'écart avec le total de l'achat restent visibles ; un écart n'empêche jamais d'enregistrer.
++
++Statut : **fait dans la solution fournie.** Choix : « Scanner » et « Importer » sont affichés mais désactivés (« Bientôt ») jusqu'aux US de scan, la saisie est donc l'action principale pour l'instant ; l'achat est enregistré par la saisie rapide **avant** le détail (pas de brouillon) et le détail modifie l'achat enregistré ; plusieurs moyens de paiement passent par le « formulaire complet » (`/achats/complet`) ; les suggestions viennent de l'historique des achats (accents et casse ignorés) en attendant le catalogue (US-022 et suivantes) ; un achat sans ticket est un achat sans moyen de paiement ni article.
++
+ ---
+ 
+ ## 4. R1 — Scan et IA
+@@ -471,6 +489,7 @@ Objectif : rendre lisibles les noms techniques (« LAIT XD2S » devient « Lait
+ | US-022 | Créer, modifier, rechercher des produits : nom lisible, marque, unité, contenance, éligibilité titre-restaurant et garantie par défaut | Recherche tolérante aux accents et à la casse. La suppression d'un produit utilisé est refusée ou demande un remplacement. |
+ | US-023 | Dans le détail d'un achat, relier une ligne à un produit, ou en créer un | La liaison crée un alias (enseigne + nom technique normalisé). Un achat sans lien reste valide. |
+ | US-024 | À l'extraction ou à la saisie, un nom déjà vu devient automatiquement lisible | Correspondance exacte sur (enseigne, nom normalisé). Le nom technique d'origine reste consultable. |
++| US-063 | Saisir une ligne d'article en une phrase (« 6 lait 1,09 ») | Quantité facultative au début, prix à la fin, nom au milieu ; aperçu modifiable ; rien n'est deviné si la phrase n'est pas comprise. Dépend de US-062 et US-024. |
+ | US-025 | File « à identifier » : articles non reconnus avec une proposition issue de la recherche floue locale | Je peux accepter, modifier ou rattacher à un produit existant. Ma confirmation s'applique aux lignes passées du même nom. |
+ | US-026 | Pour les articles sans proposition locale, un seul appel groupé à l'IA par ticket propose nom, marque, unité et famille | L'IA propose, je confirme : rien n'est enregistré sans ma validation. |
+ | US-027 | Familles de produits équivalents (lait Candia, Vivia, GrandLait) | Un produit appartient à une famille au plus. |
+diff --git a/src/Wasl.Application/AmountEntry.cs b/src/Wasl.Application/AmountEntry.cs
+new file mode 100644
+index 0000000..fb401dd
+--- /dev/null
++++ b/src/Wasl.Application/AmountEntry.cs
+@@ -0,0 +1,107 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>
++/// Montant en cours de frappe sur le pavé numérique (US-062). Valeur immuable : chaque touche renvoie un nouveau montant.
++/// Une touche refusée (troisième décimale, montant au-dessus du maximum, deuxième virgule) laisse le montant tel quel.
++/// </summary>
++public sealed record AmountEntry
++{
++    private readonly string _text;
++
++    private AmountEntry(string text) => _text = text;
++
++    /// <summary>Rien n'est encore tapé.</summary>
++    public static AmountEntry Empty { get; } = new(string.Empty);
++
++    /// <summary>Montant déjà connu, par exemple pour reprendre un achat existant.</summary>
++    public static AmountEntry FromCents(long cents)
++    {
++        if (cents <= 0)
++        {
++            return Empty;
++        }
++
++        var text = $"{cents / 100}";
++        var remainder = cents % 100;
++        return new AmountEntry(remainder == 0 ? text : $"{text},{remainder:00}".TrimEnd('0'));
++    }
++
++    /// <summary>Texte affiché, à la française : « 10,03 », « 0 » quand rien n'est tapé, « 12, » juste après la virgule.</summary>
++    public string Text => _text.Length == 0 ? "0" : _text;
++
++    /// <summary>Montant en centimes.</summary>
++    public long Cents
++    {
++        get
++        {
++            if (_text.Length == 0)
++            {
++                return 0;
++            }
++
++            var separator = _text.IndexOf(',');
++            var integerPart = separator < 0 ? _text : _text[..separator];
++            var decimalPart = separator < 0 ? string.Empty : _text[(separator + 1)..];
++            var euros = integerPart.Length == 0 ? 0 : long.Parse(integerPart, System.Globalization.CultureInfo.InvariantCulture);
++            var cents = decimalPart.Length == 0 ? 0 : long.Parse(decimalPart.PadRight(2, '0'), System.Globalization.CultureInfo.InvariantCulture);
++            return euros * 100 + cents;
++        }
++    }
++
++    public bool IsEmpty => Cents == 0;
++
++    /// <summary>Touche chiffre : '0' à '9'.</summary>
++    public AmountEntry Digit(char digit)
++    {
++        if (digit is < '0' or > '9')
++        {
++            return this;
++        }
++
++        var separator = _text.IndexOf(',');
++        string next;
++        if (separator >= 0)
++        {
++            if (_text.Length - separator - 1 >= 2)
++            {
++                return this;
++            }
++
++            next = _text + digit;
++        }
++        else if (_text == "0")
++        {
++            // Pas de zéro en tête : « 0 » puis « 5 » donne « 5 ».
++            next = digit.ToString();
++        }
++        else
++        {
++            next = _text + digit;
++        }
++
++        return With(next);
++    }
++
++    /// <summary>Touche virgule. Sans chiffre devant, elle écrit « 0, ».</summary>
++    public AmountEntry Comma()
++    {
++        if (_text.Contains(','))
++        {
++            return this;
++        }
++
++        return With(_text.Length == 0 ? "0," : _text + ",");
++    }
++
++    /// <summary>Touche effacer : enlève le dernier caractère tapé.</summary>
++    public AmountEntry Backspace() => _text.Length == 0 ? this : new AmountEntry(_text[..^1]);
++
++    // Un montant au-dessus du maximum accepté par l'application est refusé dès la frappe.
++    private AmountEntry With(string next)
++    {
++        var candidate = new AmountEntry(next);
++        return candidate.Cents > Money.MaxTotalCents ? this : candidate;
++    }
++}
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index f461aa0..f2256dc 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -62,7 +62,22 @@ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<Receip
+     public bool Succeeded => Receipt is not null;
+ }
+ 
+-/// <summary>Saisie, consultation, modification et suppression des achats (US-005 et US-006).</summary>
++/// <summary>Article déjà acheté, proposé pendant la saisie d'une ligne (US-062).</summary>
++/// <param name="Name">Nom tel qu'il a été écrit la dernière fois.</param>
++/// <param name="LastUnitPriceCents">Prix unitaire du dernier achat (ici si déjà acheté dans cette enseigne, sinon ailleurs).</param>
++/// <param name="LastStore">Enseigne de ce dernier achat.</param>
++/// <param name="SameStore">Le prix vient de l'enseigne en cours de saisie.</param>
++/// <param name="TimesBought">Nombre de lignes portant ce nom dans l'historique.</param>
++public sealed record ItemSuggestion(
++    string Name,
++    long LastUnitPriceCents,
++    string LastStore,
++    bool SameStore,
++    int TimesBought,
++    bool MealVoucherEligible,
++    bool TwoYearWarranty);
++
++/// <summary>Saisie, consultation, modification et suppression des achats (US-005, US-006 et US-062).</summary>
+ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
+ {
+     /// <summary>
+@@ -168,6 +183,61 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+         };
+     }
+ 
++    /// <summary>
++    /// Articles déjà saisis dont le nom contient tous les mots tapés (sans tenir compte des accents ni de la casse).
++    /// Ordre : nom qui commence par la recherche, puis article déjà acheté dans cette enseigne, puis le plus fréquent, puis le plus récent.
++    /// Une recherche vide ne propose rien. Les articles ne sont pas encore reliés à un catalogue (US-022) : deux écritures du même nom
++    /// à l'accent ou à la casse près sont un seul article.
++    /// </summary>
++    public async Task<IReadOnlyList<ItemSuggestion>> SuggestItemsAsync(
++        string? query, string? store = null, int maxResults = 5, CancellationToken cancellationToken = default)
++    {
++        var normalizedQuery = TextSearch.Normalize(query);
++        if (normalizedQuery.Length == 0 || maxResults <= 0)
++        {
++            return [];
++        }
++
++        var normalizedStore = TextSearch.Normalize(store);
++        var all = await receipts.ListAsync(cancellationToken);
++
++        return all
++            .SelectMany(receipt => receipt.Items.Select(item => new Line(receipt, item)))
++            .Where(line => !string.IsNullOrWhiteSpace(line.Item.Name) && TextSearch.ContainsAllWords(line.Item.Name, query))
++            .GroupBy(line => TextSearch.Normalize(line.Item.Name))
++            .Select(group =>
++            {
++                var recent = group.OrderByDescending(line => line.Receipt.PurchasedAt).ToList();
++                var here = normalizedStore.Length == 0
++                    ? null
++                    : recent.FirstOrDefault(line => TextSearch.Normalize(line.Receipt.StoreName) == normalizedStore);
++                var reference = here ?? recent[0];
++                return new
++                {
++                    Starts = group.Key.StartsWith(normalizedQuery, StringComparison.Ordinal),
++                    Last = recent[0].Receipt.PurchasedAt,
++                    Suggestion = new ItemSuggestion(
++                        reference.Item.Name,
++                        reference.Item.UnitPriceCents,
++                        reference.Receipt.StoreName,
++                        here is not null,
++                        group.Count(),
++                        recent[0].Item.MealVoucherEligible,
++                        recent[0].Item.TwoYearWarranty),
++                };
++            })
++            .OrderByDescending(entry => entry.Starts)
++            .ThenByDescending(entry => entry.Suggestion.SameStore)
++            .ThenByDescending(entry => entry.Suggestion.TimesBought)
++            .ThenByDescending(entry => entry.Last)
++            .ThenBy(entry => entry.Suggestion.Name, StringComparer.Ordinal)
++            .Take(maxResults)
++            .Select(entry => entry.Suggestion)
++            .ToList();
++    }
++
++    private sealed record Line(Receipt Receipt, ReceiptItem Item);
++
+     /// <summary>Enseignes déjà utilisées, les plus fréquentes d'abord, pour les suggestions du formulaire.</summary>
+     public async Task<IReadOnlyList<string>> KnownStoresAsync(CancellationToken cancellationToken = default)
+     {
+diff --git a/src/Wasl.Application/TextSearch.cs b/src/Wasl.Application/TextSearch.cs
+new file mode 100644
+index 0000000..c1a83ff
+--- /dev/null
++++ b/src/Wasl.Application/TextSearch.cs
+@@ -0,0 +1,84 @@
++using System.Text;
++
++namespace Wasl.Application;
++
++/// <summary>Comparaison de textes sans tenir compte de la casse ni des accents (« Pâtes » trouve « pates »).</summary>
++public static class TextSearch
++{
++    /// <summary>
++    /// Minuscules, accents français retirés, espaces réduits. Écrit à la main plutôt qu'avec la normalisation Unicode,
++    /// qui n'est pas garantie dans le navigateur selon la configuration des données de langue.
++    /// </summary>
++    public static string Normalize(string? text)
++    {
++        if (string.IsNullOrWhiteSpace(text))
++        {
++            return string.Empty;
++        }
++
++        var builder = new StringBuilder(text.Length);
++        var previousWasSpace = true;
++        foreach (var raw in text.Trim())
++        {
++            if (char.IsWhiteSpace(raw))
++            {
++                if (!previousWasSpace)
++                {
++                    builder.Append(' ');
++                    previousWasSpace = true;
++                }
++
++                continue;
++            }
++
++            previousWasSpace = false;
++            var character = char.ToLowerInvariant(raw);
++            switch (character)
++            {
++                case 'à' or 'á' or 'â' or 'ã' or 'ä' or 'å':
++                    builder.Append('a');
++                    break;
++                case 'ç':
++                    builder.Append('c');
++                    break;
++                case 'è' or 'é' or 'ê' or 'ë':
++                    builder.Append('e');
++                    break;
++                case 'ì' or 'í' or 'î' or 'ï':
++                    builder.Append('i');
++                    break;
++                case 'ñ':
++                    builder.Append('n');
++                    break;
++                case 'ò' or 'ó' or 'ô' or 'õ' or 'ö':
++                    builder.Append('o');
++                    break;
++                case 'ù' or 'ú' or 'û' or 'ü':
++                    builder.Append('u');
++                    break;
++                case 'ý' or 'ÿ':
++                    builder.Append('y');
++                    break;
++                case 'œ':
++                    builder.Append("oe");
++                    break;
++                case 'æ':
++                    builder.Append("ae");
++                    break;
++                default:
++                    builder.Append(character);
++                    break;
++            }
++        }
++
++        return builder.ToString();
++    }
++
++    /// <summary>Vrai si chaque mot de la recherche apparaît dans le texte (dans n'importe quel ordre).</summary>
++    public static bool ContainsAllWords(string? text, string? query)
++    {
++        var haystack = Normalize(text);
++        var words = Normalize(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
++        return words.Length > 0 && words.All(word => haystack.Contains(word, StringComparison.Ordinal));
++    }
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index d906a93..e026955 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -7,15 +7,7 @@
+     <p class="notice notice--ok" role="status">@_savedMessage</p>
+ }
+ 
+-@if (_errors.Count > 0)
+-{
+-    <ul class="notice notice--error" role="alert">
+-        @foreach (var error in _errors)
+-        {
+-            <li>@ErrorText(error)</li>
+-        }
+-    </ul>
+-}
++<ReceiptErrors Errors="_errors" />
+ 
+ <form class="form" @onsubmit="SaveAsync">
+     <div class="field">
+@@ -255,21 +247,4 @@
+             await Saved.InvokeAsync(receipt);
+         }
+     }
+-
+-    private string ErrorText(ReceiptError error) => error switch
+-    {
+-        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
+-        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
+-        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
+-        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
+-        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
+-        ReceiptError.ItemNameMissing => L["Purchase_Error_ItemNameMissing"].Value,
+-        ReceiptError.ItemQuantityNotPositive => L["Purchase_Error_ItemQuantityNotPositive"].Value,
+-        ReceiptError.ItemPriceMissing => L["Purchase_Error_ItemPriceMissing"].Value,
+-        ReceiptError.ItemPriceNegative => L["Purchase_Error_ItemPriceNegative"].Value,
+-        ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
+-        ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
+-        ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
+-        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
+-    };
+ }
+diff --git a/src/Wasl.UI/Components/ReceiptErrors.razor b/src/Wasl.UI/Components/ReceiptErrors.razor
+new file mode 100644
+index 0000000..8bbbfd7
+--- /dev/null
++++ b/src/Wasl.UI/Components/ReceiptErrors.razor
+@@ -0,0 +1,34 @@
++@inject IStringLocalizer<Strings> L
++
++@if (Errors.Count > 0)
++{
++    <ul class="notice notice--error" role="alert">
++        @foreach (var error in Errors)
++        {
++            <li>@ErrorText(error)</li>
++        }
++    </ul>
++}
++
++@code {
++    /// <summary>Raisons du refus d'un achat, telles que le service les renvoie.</summary>
++    [Parameter, EditorRequired]
++    public IReadOnlyList<ReceiptError> Errors { get; set; } = [];
++
++    private string ErrorText(ReceiptError error) => error switch
++    {
++        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
++        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
++        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
++        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
++        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
++        ReceiptError.ItemNameMissing => L["Purchase_Error_ItemNameMissing"].Value,
++        ReceiptError.ItemQuantityNotPositive => L["Purchase_Error_ItemQuantityNotPositive"].Value,
++        ReceiptError.ItemPriceMissing => L["Purchase_Error_ItemPriceMissing"].Value,
++        ReceiptError.ItemPriceNegative => L["Purchase_Error_ItemPriceNegative"].Value,
++        ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
++        ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
++        ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
++        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+index 02a66dc..55a2272 100644
+--- a/src/Wasl.UI/Pages/NewPurchase.razor
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -1,16 +1,111 @@
+ @page "/achats/nouveau"
+ @inject IStringLocalizer<Strings> L
+ @inject PurchaseService Purchases
++@inject TimeProvider Clock
+ 
+-<PageTitle>@L["Purchase_Title"] · @L["App_Name"]</PageTitle>
++<PageTitle>@L["Hub_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
+-    <h1>@L["Purchase_Title"]</h1>
+-    <p class="muted">@L["Purchase_NoReceipt"]</p>
++    <h1>@L["Hub_Title"]</h1>
++    <p class="muted">@L["Hub_Question"]</p>
+ 
+-    <PurchaseForm Submit="RecordAsync" />
++    <div class="tiles">
++        <a class="tile tile--primary" href="achats/rapide">
++            <strong>@L["Hub_Enter"]</strong>
++            <span>@L["Hub_Enter_Hint"]</span>
++        </a>
++        <div class="tile tile--disabled" aria-disabled="true">
++            <strong>@L["Hub_Scan"]</strong>
++            <span class="chip">@L["Hub_Soon"]</span>
++        </div>
++        <div class="tile tile--disabled" aria-disabled="true">
++            <strong>@L["Hub_Import"]</strong>
++            <span class="chip">@L["Hub_Soon"]</span>
++        </div>
++    </div>
++
++    <h2>@L["Hub_NoReceipt_Title"]</h2>
++    <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
++
++    @if (_savedMessage is not null)
++    {
++        <p class="notice notice--ok" role="status">@_savedMessage</p>
++    }
++
++    <ReceiptErrors Errors="_errors" />
++
++    <form class="form" @onsubmit="SaveAsync">
++        <div class="field">
++            <label for="hub-store">@L["Purchase_Store"]</label>
++            <input id="hub-store" type="text" list="hub-stores" autocomplete="off" maxlength="100" @bind="_store" />
++            <datalist id="hub-stores">
++                @foreach (var name in _knownStores)
++                {
++                    <option value="@name"></option>
++                }
++            </datalist>
++        </div>
++        <div class="field">
++            <label for="hub-amount">@L["Purchase_Amount"]</label>
++            <input id="hub-amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
++        </div>
++        <button type="submit" class="button button--secondary">@L["Hub_NoReceipt_Save"]</button>
++    </form>
++
++    @if (_recent.Count > 0)
++    {
++        <h2>@L["Hub_Recent"]</h2>
++        <ul class="list">
++            @foreach (var receipt in _recent)
++            {
++                <li>
++                    <a class="list__item" href="achats/@receipt.Id">
++                        <span class="list__main">@receipt.StoreName</span>
++                        <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
++                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone) · @(receipt.Source == ReceiptSource.Manual ? L["Hub_Recent_Manual"].Value : L["Hub_Recent_Scanned"].Value)</span>
++                    </a>
++                </li>
++            }
++        </ul>
++    }
++
++    <p><a href="achats/complet">@L["Hub_Full"]</a></p>
+ </section>
+ 
+ @code {
+-    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
++    private string? _store;
++    private decimal? _amount;
++    private IReadOnlyList<string> _knownStores = [];
++    private IReadOnlyList<Receipt> _recent = [];
++    private IReadOnlyList<ReceiptError> _errors = [];
++    private string? _savedMessage;
++
++    protected override async Task OnInitializedAsync()
++    {
++        await RefreshAsync();
++    }
++
++    private async Task RefreshAsync()
++    {
++        _knownStores = await Purchases.KnownStoresAsync();
++        _recent = (await Purchases.ListAsync()).Take(3).ToList();
++    }
++
++    private async Task SaveAsync()
++    {
++        _savedMessage = null;
++        var now = Clock.GetLocalNow().DateTime;
++        var when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
++
++        var result = await Purchases.RecordAsync(new RecordPurchaseCommand(_store, when, _amount, []));
++        _errors = result.Errors;
++
++        if (result.Receipt is { } receipt)
++        {
++            _savedMessage = string.Format(L["Hub_NoReceipt_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
++            _store = null;
++            _amount = null;
++            await RefreshAsync();
++        }
++    }
+ }
+diff --git a/src/Wasl.UI/Pages/NewPurchaseForm.razor b/src/Wasl.UI/Pages/NewPurchaseForm.razor
+new file mode 100644
+index 0000000..95392e0
+--- /dev/null
++++ b/src/Wasl.UI/Pages/NewPurchaseForm.razor
+@@ -0,0 +1,18 @@
++@page "/achats/complet"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++
++<PageTitle>@L["Full_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Full_Title"]</h1>
++    <p class="muted">@L["Purchase_NoReceipt"]</p>
++
++    <PurchaseForm Submit="RecordAsync" />
++
++    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
++</section>
++
++@code {
++    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
++}
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index 0ba8247..503bc8a 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -112,6 +112,7 @@
+         {
+             <p>
+                 <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
++                <a class="button button--secondary" href="achats/@Id/articles">@L["Detail_Lines"]</a>
+                 <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
+             </p>
+             <p><a href="achats">@L["Detail_BackToList"]</a></p>
+diff --git a/src/Wasl.UI/Pages/PurchaseItems.razor b/src/Wasl.UI/Pages/PurchaseItems.razor
+new file mode 100644
+index 0000000..28f1e0b
+--- /dev/null
++++ b/src/Wasl.UI/Pages/PurchaseItems.razor
+@@ -0,0 +1,429 @@
++@page "/achats/{Id:guid}/articles"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Lines_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page lines">
++    @if (_loading)
++    {
++        <h1>@L["Lines_Title"]</h1>
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_receipt is null)
++    {
++        <h1>@L["Lines_Title"]</h1>
++        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
++        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
++    }
++    else
++    {
++        <h1>@L["Lines_Title"]</h1>
++
++        <div class="lines__summary" role="status">
++            <span><strong>@_receipt.StoreName</strong> · @Money.Format(_receipt.TotalCents)</span>
++            <span class="chip @GapClass()">@GapText()</span>
++        </div>
++
++        <ReceiptErrors Errors="_errors" />
++
++        @if (_message is not null)
++        {
++            <p class="notice notice--error" role="alert">@_message</p>
++        }
++
++        @if (_rows.Count == 0)
++        {
++            <p class="muted">@L["Lines_Empty"]</p>
++        }
++
++        <ul class="plain line-cards">
++            @for (var index = 0; index < _rows.Count; index++)
++            {
++                var row = _rows[index];
++                var position = index;
++                var input = row.ToInput();
++                <li class="line-card" @key="row">
++                    @if (!ReferenceEquals(_open, row))
++                    {
++                        <button type="button" class="line-card__summary" aria-label="@string.Format(L["Lines_Edit"].Value, DisplayName(row))" @onclick="() => Open(row)">
++                            <span class="line-card__name">@DisplayName(row)</span>
++                            <span class="line-card__detail muted">
++                                @Money.FormatQuantity(row.Quantity ?? 0) × @Money.Format(row.UnitPrice is { } unit ? Money.ToCents(unit) : 0)
++                                @if (row.MealVoucher)
++                                {
++                                    <text> · @L["Lines_Voucher"]</text>
++                                }
++                                @if (row.Discount is { } discount and > 0)
++                                {
++                                    <text> · @string.Format(L["Lines_Discount"].Value, Money.Format(Money.ToCents(discount)))</text>
++                                }
++                            </span>
++                            <span class="line-card__total">@Money.Format(input.LineTotalCents ?? 0)</span>
++                        </button>
++                    }
++                    else
++                    {
++                        var nameId = $"line-name-{position}";
++                        var quantityId = $"line-quantity-{position}";
++                        var priceId = $"line-price-{position}";
++                        var discountId = $"line-discount-{position}";
++                        var loyaltyId = $"line-loyalty-{position}";
++                        <div class="line-card__edit">
++                            <div class="field">
++                                <label for="@nameId">@L["Item_Name"]</label>
++                                <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="row.Name" />
++                            </div>
++                            <div class="line-card__grid">
++                                <div class="field">
++                                    <label for="@quantityId">@L["Item_Quantity"]</label>
++                                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="row.Quantity" />
++                                </div>
++                                <div class="field">
++                                    <label for="@priceId">@L["Item_UnitPrice"]</label>
++                                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.UnitPrice" />
++                                </div>
++                            </div>
++                            <p class="line-card__sum"><span>@L["Lines_Total"]</span> <strong>@Money.Format(input.LineTotalCents ?? 0)</strong></p>
++                            <label class="check"><input type="checkbox" @bind="row.MealVoucher" /> @L["Item_MealVoucher"]</label>
++                            <label class="check"><input type="checkbox" @bind="row.Warranty" /> @L["Item_Warranty"]</label>
++                            <div class="line-card__grid">
++                                <div class="field">
++                                    <label for="@discountId">@L["Item_Discount"]</label>
++                                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Discount" />
++                                </div>
++                                <div class="field">
++                                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
++                                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Loyalty" />
++                                </div>
++                            </div>
++                            <p>
++                                <button type="button" class="button button--secondary" @onclick="() => Close()">@L["Lines_Close"]</button>
++                                <button type="button" class="button button--secondary" @onclick="() => Delete(row)">@L["Lines_Delete"]</button>
++                            </p>
++                        </div>
++                    }
++                </li>
++            }
++        </ul>
++
++        <p>
++            <button type="button" class="button" disabled="@_saving" @onclick="FinishAsync">@L["Lines_Done"]</button>
++            <a class="button button--secondary" href="achats/@Id">@L["Lines_Cancel"]</a>
++        </p>
++
++        @if (_open is null)
++        {
++            <form class="composer" @onsubmit="AddAsync">
++                @if (_suggestions.Count > 0 || _showNew)
++                {
++                    <ul class="plain suggestions" aria-label="@L["Lines_Suggest_Title"]">
++                        @foreach (var suggestion in _suggestions)
++                        {
++                            var chosen = suggestion;
++                            <li>
++                                <button type="button" @onclick="() => ChooseAsync(chosen)">
++                                    <strong>@chosen.Name</strong>
++                                    <span class="muted">@SuggestionHint(chosen)</span>
++                                </button>
++                            </li>
++                        }
++                        @if (_showNew)
++                        {
++                            <li>
++                                <button type="button" @onclick="ChooseNewAsync">
++                                    <strong>@string.Format(L["Lines_Suggest_New"].Value, _newName.Trim())</strong>
++                                </button>
++                            </li>
++                        }
++                    </ul>
++                }
++                <div class="composer__row">
++                    <label class="sr-only" for="new-name">@L["Lines_Name"]</label>
++                    <input id="new-name" @ref="_nameInput" type="text" autocomplete="off" maxlength="150"
++                           placeholder="@L["Lines_Name"]" @bind="_newName" @bind:event="oninput" @bind:after="UpdateSuggestionsAsync"
++                           @onkeydown="OnNameKey" />
++                </div>
++                <div class="composer__row">
++                    <label class="sr-only" for="new-quantity">@L["Item_Quantity"]</label>
++                    <input id="new-quantity" @ref="_quantityInput" type="number" inputmode="decimal" step="any" min="0"
++                           placeholder="@L["Item_Quantity"]" @bind="_newQuantity" />
++                    <label class="sr-only" for="new-price">@L["Item_UnitPrice"]</label>
++                    <input id="new-price" type="number" inputmode="decimal" step="0.01" min="0"
++                           placeholder="@L["Item_UnitPrice"]" @bind="_newPrice" />
++                    <button type="submit" class="button" aria-label="@L["Lines_AddLine"]">+</button>
++                </div>
++            </form>
++        }
++        else
++        {
++            <div class="composer">
++                <button type="button" class="button" @onclick="() => Close()">@L["Item_Add"]</button>
++            </div>
++        }
++    }
++</section>
++
++@code {
++    private sealed class Row
++    {
++        public string? Name { get; set; }
++
++        public decimal? Quantity { get; set; } = 1;
++
++        public decimal? UnitPrice { get; set; }
++
++        public decimal? Discount { get; set; }
++
++        public decimal? Loyalty { get; set; }
++
++        public bool MealVoucher { get; set; }
++
++        public bool Warranty { get; set; }
++
++        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
++    }
++
++    [Parameter]
++    public Guid Id { get; set; }
++
++    private Receipt? _receipt;
++    private bool _loading = true;
++    private bool _saving;
++    private readonly List<Row> _rows = [];
++    private Row? _open;
++    private IReadOnlyList<ReceiptError> _errors = [];
++    private string? _message;
++
++    private string _newName = string.Empty;
++    private decimal? _newQuantity = 1;
++    private decimal? _newPrice;
++    private bool _newVoucher;
++    private bool _newWarranty;
++    private IReadOnlyList<ItemSuggestion> _suggestions = [];
++    private bool _showNew;
++    private int _suggestToken;
++    private bool _focusName;
++    private bool _focusQuantity;
++    private ElementReference _nameInput;
++    private ElementReference _quantityInput;
++
++    protected override async Task OnParametersSetAsync()
++    {
++        _loading = true;
++        _rows.Clear();
++        _open = null;
++        _receipt = await Purchases.GetAsync(Id);
++        if (_receipt is not null)
++        {
++            _rows.AddRange(_receipt.Items.Select(item => new Row
++            {
++                Name = item.Name,
++                Quantity = item.Quantity,
++                UnitPrice = item.UnitPriceCents / 100m,
++                Discount = item.DiscountCents == 0 ? null : item.DiscountCents / 100m,
++                Loyalty = item.LoyaltyGainCents is { } gain ? gain / 100m : null,
++                MealVoucher = item.MealVoucherEligible,
++                Warranty = item.TwoYearWarranty,
++            }));
++        }
++
++        _loading = false;
++    }
++
++    protected override async Task OnAfterRenderAsync(bool firstRender)
++    {
++        if (_focusQuantity)
++        {
++            _focusQuantity = false;
++            await _quantityInput.FocusAsync();
++        }
++        else if (_focusName)
++        {
++            _focusName = false;
++            await _nameInput.FocusAsync();
++        }
++    }
++
++    private long LinesTotalCents() =>
++        _rows.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
++
++    private long GapCents() => (_receipt?.TotalCents ?? 0) - LinesTotalCents();
++
++    private string GapText()
++    {
++        if (_rows.Count == 0)
++        {
++            return L["Lines_None"].Value;
++        }
++
++        var gap = GapCents();
++        if (gap == 0)
++        {
++            return L["Lines_NoGap"].Value;
++        }
++
++        return gap > 0
++            ? string.Format(L["Lines_Rest"].Value, Money.Format(gap))
++            : string.Format(L["Lines_Over"].Value, Money.Format(-gap));
++    }
++
++    private string GapClass() => _rows.Count > 0 && GapCents() == 0 ? "chip--ok" : string.Empty;
++
++    private string DisplayName(Row row) =>
++        string.IsNullOrWhiteSpace(row.Name) ? L["Lines_Unnamed"].Value : row.Name.Trim();
++
++    private string SuggestionHint(ItemSuggestion suggestion) => suggestion.SameStore
++        ? string.Format(L["Lines_Suggest_Here"].Value, Money.Format(suggestion.LastUnitPriceCents))
++        : string.Format(L["Lines_Suggest_Elsewhere"].Value, Money.Format(suggestion.LastUnitPriceCents), suggestion.LastStore);
++
++    private void Open(Row row) => _open = row;
++
++    private void Close()
++    {
++        _open = null;
++        _focusName = true;
++    }
++
++    private void Delete(Row row)
++    {
++        _rows.Remove(row);
++        _open = null;
++    }
++
++    private async Task UpdateSuggestionsAsync()
++    {
++        var token = ++_suggestToken;
++        var query = _newName.Trim();
++        if (query.Length == 0)
++        {
++            _suggestions = [];
++            _showNew = false;
++            return;
++        }
++
++        var found = await Purchases.SuggestItemsAsync(query, _receipt?.StoreName, 4);
++        if (token != _suggestToken)
++        {
++            return;
++        }
++
++        _suggestions = found;
++        _showNew = true;
++    }
++
++    private void ClearSuggestions()
++    {
++        _suggestToken++;
++        _suggestions = [];
++        _showNew = false;
++    }
++
++    private Task ChooseAsync(ItemSuggestion suggestion)
++    {
++        _newName = suggestion.Name;
++        _newPrice = suggestion.LastUnitPriceCents / 100m;
++        _newVoucher = suggestion.MealVoucherEligible;
++        _newWarranty = suggestion.TwoYearWarranty;
++        ClearSuggestions();
++        _focusQuantity = true;
++        return Task.CompletedTask;
++    }
++
++    private Task ChooseNewAsync()
++    {
++        ClearSuggestions();
++        _focusQuantity = true;
++        return Task.CompletedTask;
++    }
++
++    private void OnNameKey(KeyboardEventArgs args)
++    {
++        if (args.Key == "Escape")
++        {
++            ClearSuggestions();
++        }
++    }
++
++    private bool PendingIsEmpty() =>
++        string.IsNullOrWhiteSpace(_newName) && _newPrice is null;
++
++    private bool PendingIsComplete() =>
++        !string.IsNullOrWhiteSpace(_newName) && _newPrice is not null && _newQuantity is > 0;
++
++    private void AddPending()
++    {
++        _rows.Add(new Row
++        {
++            Name = _newName.Trim(),
++            Quantity = _newQuantity,
++            UnitPrice = _newPrice,
++            MealVoucher = _newVoucher,
++            Warranty = _newWarranty,
++        });
++        _newName = string.Empty;
++        _newQuantity = 1;
++        _newPrice = null;
++        _newVoucher = false;
++        _newWarranty = false;
++        ClearSuggestions();
++        _focusName = true;
++    }
++
++    private Task AddAsync()
++    {
++        _message = null;
++        if (!PendingIsComplete())
++        {
++            _message = L["Lines_Add_Incomplete"].Value;
++            return Task.CompletedTask;
++        }
++
++        AddPending();
++        return Task.CompletedTask;
++    }
++
++    private async Task FinishAsync()
++    {
++        if (_receipt is null || _saving)
++        {
++            return;
++        }
++
++        _message = null;
++        if (_open is null && !PendingIsEmpty())
++        {
++            if (!PendingIsComplete())
++            {
++                _message = L["Lines_Add_Incomplete"].Value;
++                return;
++            }
++
++            AddPending();
++        }
++
++        _saving = true;
++        try
++        {
++            var command = new RecordPurchaseCommand(
++                _receipt.StoreName,
++                LocalTime.ToLocal(_receipt.PurchasedAt, Clock.LocalTimeZone),
++                _receipt.TotalCents / 100m,
++                _receipt.Payments.Select(payment => new PaymentInput(payment.Method, payment.AmountCents / 100m)).ToList(),
++                _rows.Select(row => row.ToInput()).ToList());
++
++            var result = await Purchases.UpdateAsync(Id, command);
++            _errors = result.Errors;
++            if (result.Receipt is not null)
++            {
++                Navigation.NavigateTo($"achats/{Id}");
++            }
++        }
++        finally
++        {
++            _saving = false;
++        }
++    }
++}
+diff --git a/src/Wasl.UI/Pages/QuickPurchase.razor b/src/Wasl.UI/Pages/QuickPurchase.razor
+new file mode 100644
+index 0000000..d127bc9
+--- /dev/null
++++ b/src/Wasl.UI/Pages/QuickPurchase.razor
+@@ -0,0 +1,167 @@
++@page "/achats/rapide"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject TimeProvider Clock
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Quick_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page quick">
++    <h1>@L["Quick_Title"]</h1>
++
++    <ReceiptErrors Errors="_errors" />
++
++    <div class="chips" role="group" aria-label="@L["Purchase_Store"]">
++        @foreach (var name in _topStores)
++        {
++            var store = name;
++            <button type="button" class="chip chip--choice" aria-pressed="@(IsStore(store) ? "true" : "false")" @onclick="() => ChooseStore(store)">@store</button>
++        }
++        <button type="button" class="chip chip--choice" aria-pressed="@(_otherStore ? "true" : "false")" @onclick="ChooseOther">@L["Quick_OtherStore"]</button>
++    </div>
++
++    @if (_otherStore)
++    {
++        <div class="field">
++            <label for="quick-store">@L["Purchase_Store"]</label>
++            <input id="quick-store" type="text" list="quick-stores" autocomplete="off" maxlength="100" @bind="_store" />
++            <datalist id="quick-stores">
++                @foreach (var name in _knownStores)
++                {
++                    <option value="@name"></option>
++                }
++            </datalist>
++        </div>
++    }
++
++    <p class="amount-display" role="status" aria-label="@L["Quick_AmountLabel"]">
++        <span class="amount-display__value @(_entry.IsEmpty ? "amount-display__value--empty" : "")">@_entry.Text</span>
++        <span class="amount-display__unit">€</span>
++    </p>
++
++    <p class="quick__when">
++        <button type="button" class="chip chip--choice" aria-expanded="@(_pickingDate ? "true" : "false")" @onclick="() => _pickingDate = !_pickingDate">@WhenLabel()</button>
++    </p>
++    @if (_pickingDate)
++    {
++        <div class="field">
++            <label for="quick-when">@L["Purchase_When"]</label>
++            <input id="quick-when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
++        </div>
++    }
++
++    <div class="segmented" role="group" aria-label="@L["Purchase_Payment_Method"]">
++        @foreach (var option in _methods)
++        {
++            var method = option;
++            <button type="button" aria-pressed="@(_method == method ? "true" : "false")" @onclick="() => _method = method">
++                <PaymentMethodLabel Method="method" />
++            </button>
++        }
++    </div>
++
++    <div class="keypad">
++        @foreach (var digit in "123456789")
++        {
++            var key = digit;
++            <button type="button" @onclick="() => Press(key)">@key</button>
++        }
++        <button type="button" aria-label="@L["Quick_Comma"]" @onclick="PressComma">,</button>
++        <button type="button" @onclick="() => Press('0')">0</button>
++        <button type="button" aria-label="@L["Quick_Backspace"]" @onclick="Backspace">⌫</button>
++    </div>
++
++    <p>
++        <button type="button" class="button" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(false)">@string.Format(L["Quick_Save"].Value, Money.Format(_entry.Cents))</button>
++        <button type="button" class="button button--secondary" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(true)">@L["Quick_Detail"]</button>
++    </p>
++    <p><a href="achats/complet">@L["Quick_Full"]</a></p>
++</section>
++
++@code {
++    private static readonly PaymentMethod[] _methods =
++        [PaymentMethod.Card, PaymentMethod.Cash, PaymentMethod.MealVoucher, PaymentMethod.Other];
++
++    private AmountEntry _entry = AmountEntry.Empty;
++    private string? _store;
++    private bool _otherStore;
++    private bool _pickingDate;
++    private DateTime _when;
++    private PaymentMethod _method = PaymentMethod.Card;
++    private IReadOnlyList<string> _knownStores = [];
++    private IReadOnlyList<string> _topStores = [];
++    private IReadOnlyList<ReceiptError> _errors = [];
++    private bool _saving;
++
++    protected override async Task OnInitializedAsync()
++    {
++        var now = Clock.GetLocalNow().DateTime;
++        _when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
++        _knownStores = await Purchases.KnownStoresAsync();
++        _topStores = _knownStores.Take(3).ToList();
++    }
++
++    private bool IsStore(string name) =>
++        !_otherStore && string.Equals(_store, name, StringComparison.OrdinalIgnoreCase);
++
++    private void ChooseStore(string name)
++    {
++        _otherStore = false;
++        _store = name;
++    }
++
++    private void ChooseOther()
++    {
++        _otherStore = true;
++        _store = null;
++    }
++
++    private void Press(char digit) => _entry = _entry.Digit(digit);
++
++    private void PressComma() => _entry = _entry.Comma();
++
++    private void Backspace() => _entry = _entry.Backspace();
++
++    private string WhenLabel()
++    {
++        var today = Clock.GetLocalNow().DateTime.Date;
++        var time = _when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
++        if (_when.Date == today)
++        {
++            return string.Format(L["Quick_Today"].Value, time);
++        }
++
++        if (_when.Date == today.AddDays(-1))
++        {
++            return string.Format(L["Quick_Yesterday"].Value, time);
++        }
++
++        return _when.ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
++    }
++
++    private async Task SaveAsync(bool thenDetail)
++    {
++        if (_saving)
++        {
++            return;
++        }
++
++        _saving = true;
++        try
++        {
++            var command = new RecordPurchaseCommand(
++                _store, _when, _entry.Cents / 100m, [new PaymentInput(_method, null)]);
++            var result = await Purchases.RecordAsync(command);
++            _errors = result.Errors;
++
++            if (result.Receipt is { } receipt)
++            {
++                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/articles" : $"achats/{receipt.Id}");
++            }
++        }
++        finally
++        {
++            _saving = false;
++        }
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index ee42488..4350ab6 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -93,7 +93,6 @@
+ 
+   <data name="Nav_Add" xml:space="preserve"><value>Ajouter</value></data>
+   <data name="Home_AddPurchase" xml:space="preserve"><value>Saisir un achat</value></data>
+-  <data name="Purchase_Title" xml:space="preserve"><value>Saisir un achat</value></data>
+   <data name="Purchase_NoReceipt" xml:space="preserve"><value>Achat saisi à la main, sans ticket : aucune photo n'est demandée.</value></data>
+   <data name="Purchase_Store" xml:space="preserve"><value>Enseigne</value></data>
+   <data name="Purchase_When" xml:space="preserve"><value>Date et heure</value></data>
+@@ -242,4 +241,54 @@
+   <data name="WhatsNew_Current" xml:space="preserve"><value>Version installée : {0}.</value></data>
+   <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
+   <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
++  <data name="Detail_BackToHub" xml:space="preserve"><value>Retour à l'ajout d'un achat</value></data>
++  <data name="Detail_Lines" xml:space="preserve"><value>Détailler les articles</value></data>
++  <data name="Full_Title" xml:space="preserve"><value>Formulaire complet</value></data>
++  <data name="Hub_Title" xml:space="preserve"><value>Ajouter un achat</value></data>
++  <data name="Hub_Question" xml:space="preserve"><value>Comment veux-tu l'ajouter ?</value></data>
++  <data name="Hub_Enter" xml:space="preserve"><value>Saisir un achat</value></data>
++  <data name="Hub_Enter_Hint" xml:space="preserve"><value>Enseigne, montant, puis les articles si tu veux</value></data>
++  <data name="Hub_Scan" xml:space="preserve"><value>Scanner un ticket</value></data>
++  <data name="Hub_Import" xml:space="preserve"><value>Importer un fichier</value></data>
++  <data name="Hub_Soon" xml:space="preserve"><value>Bientôt</value></data>
++  <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
++  <data name="Hub_NoReceipt_Hint" xml:space="preserve"><value>Note juste l'enseigne et le montant, tu pourras compléter plus tard.</value></data>
++  <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
++  <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
++  <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
++  <data name="Hub_Recent_Manual" xml:space="preserve"><value>saisi</value></data>
++  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>scanné</value></data>
++  <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
++  <data name="Quick_Title" xml:space="preserve"><value>Achat rapide</value></data>
++  <data name="Quick_OtherStore" xml:space="preserve"><value>Autre…</value></data>
++  <data name="Quick_AmountLabel" xml:space="preserve"><value>Montant de l'achat</value></data>
++  <data name="Quick_Today" xml:space="preserve"><value>Aujourd'hui, {0}</value></data>
++  <data name="Quick_Yesterday" xml:space="preserve"><value>Hier, {0}</value></data>
++  <data name="Quick_Save" xml:space="preserve"><value>Enregistrer {0}</value></data>
++  <data name="Quick_Detail" xml:space="preserve"><value>Enregistrer et détailler les articles</value></data>
++  <data name="Quick_Backspace" xml:space="preserve"><value>Effacer le dernier chiffre</value></data>
++  <data name="Quick_Comma" xml:space="preserve"><value>Virgule</value></data>
++  <data name="Quick_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Formulaire complet</value></data>
++  <data name="Lines_Title" xml:space="preserve"><value>Détail des articles</value></data>
++  <data name="Lines_Empty" xml:space="preserve"><value>Aucun article pour l'instant. Ajoute le premier ci-dessous.</value></data>
++  <data name="Lines_NoGap" xml:space="preserve"><value>✓ Aucun écart</value></data>
++  <data name="Lines_Rest" xml:space="preserve"><value>Reste {0}</value></data>
++  <data name="Lines_Over" xml:space="preserve"><value>Dépasse de {0}</value></data>
++  <data name="Lines_None" xml:space="preserve"><value>Aucun article</value></data>
++  <data name="Lines_Voucher" xml:space="preserve"><value>titre-resto</value></data>
++  <data name="Lines_Discount" xml:space="preserve"><value>remise {0}</value></data>
++  <data name="Lines_Unnamed" xml:space="preserve"><value>Article sans nom</value></data>
++  <data name="Lines_Edit" xml:space="preserve"><value>Modifier {0}</value></data>
++  <data name="Lines_Close" xml:space="preserve"><value>Fermer</value></data>
++  <data name="Lines_Delete" xml:space="preserve"><value>Supprimer</value></data>
++  <data name="Lines_Total" xml:space="preserve"><value>Total de la ligne</value></data>
++  <data name="Lines_Done" xml:space="preserve"><value>Terminer et enregistrer</value></data>
++  <data name="Lines_Cancel" xml:space="preserve"><value>Annuler</value></data>
++  <data name="Lines_Suggest_Title" xml:space="preserve"><value>Suggestions d'articles</value></data>
++  <data name="Lines_Suggest_Here" xml:space="preserve"><value>Dernier prix ici : {0}</value></data>
++  <data name="Lines_Suggest_Elsewhere" xml:space="preserve"><value>Dernier prix : {0} · {1}</value></data>
++  <data name="Lines_Suggest_New" xml:space="preserve"><value>Nouvel article « {0} »</value></data>
++  <data name="Lines_Name" xml:space="preserve"><value>Nom de l'article</value></data>
++  <data name="Lines_AddLine" xml:space="preserve"><value>Ajouter la ligne</value></data>
++  <data name="Lines_Add_Incomplete" xml:space="preserve"><value>Renseigne le nom et le prix de l'article.</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 255e9a3..cc0085f 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -412,3 +412,263 @@ button.button {
+ .changelog li {
+   margin-bottom: 6px;
+ }
++
++/* US-062 : ajout d'un achat (accueil, saisie rapide, détail des articles) */
++.chip {
++  display: inline-block;
++  padding: 4px 12px;
++  border-radius: 999px;
++  border: 1px solid var(--border);
++  background: var(--surface);
++  color: var(--muted);
++  font-size: 0.85rem;
++}
++
++.chip--ok {
++  color: var(--brand);
++  border-color: var(--brand);
++}
++
++.chip--choice {
++  min-height: 40px;
++  color: var(--text);
++  font: inherit;
++  cursor: pointer;
++}
++
++.chip--choice[aria-pressed="true"] {
++  background: var(--brand);
++  border-color: var(--brand);
++  color: var(--brand-contrast);
++}
++
++.chips {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin: 12px 0;
++}
++
++.tiles {
++  display: grid;
++  gap: 8px;
++  margin: 12px 0 24px;
++}
++
++.tile {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-height: 64px;
++  padding: 12px 16px;
++  border: 1px solid var(--border);
++  border-radius: 12px;
++  background: var(--surface);
++  color: var(--text);
++  text-decoration: none;
++}
++
++.tile--primary {
++  background: var(--brand);
++  border-color: var(--brand);
++  color: var(--brand-contrast);
++}
++
++.tile--disabled {
++  flex-direction: row;
++  align-items: center;
++  justify-content: space-between;
++  opacity: 0.6;
++}
++
++.amount-display {
++  display: flex;
++  align-items: baseline;
++  justify-content: center;
++  gap: 8px;
++  margin: 8px 0;
++}
++
++.amount-display__value {
++  font-size: 3rem;
++  font-weight: 700;
++  font-variant-numeric: tabular-nums;
++}
++
++.amount-display__value--empty,
++.amount-display__unit {
++  color: var(--muted);
++}
++
++.amount-display__unit {
++  font-size: 1.5rem;
++}
++
++.quick__when {
++  text-align: center;
++  margin: 0 0 12px;
++}
++
++.segmented {
++  display: grid;
++  grid-template-columns: repeat(4, 1fr);
++  border: 1px solid var(--border);
++  border-radius: 10px;
++  overflow: hidden;
++  margin-bottom: 12px;
++}
++
++.segmented button {
++  min-height: 44px;
++  border: 0;
++  background: var(--surface);
++  color: var(--text);
++  font: inherit;
++  font-size: 0.85rem;
++  cursor: pointer;
++}
++
++.segmented button[aria-pressed="true"] {
++  background: var(--brand);
++  color: var(--brand-contrast);
++}
++
++.keypad {
++  display: grid;
++  grid-template-columns: repeat(3, 1fr);
++  gap: 8px;
++  margin-bottom: 16px;
++}
++
++.keypad button {
++  min-height: 56px;
++  border: 1px solid var(--border);
++  border-radius: 10px;
++  background: var(--surface);
++  color: var(--text);
++  font: inherit;
++  font-size: 1.5rem;
++  cursor: pointer;
++}
++
++.keypad button:active {
++  background: var(--border);
++}
++
++.lines__summary {
++  position: sticky;
++  top: 0;
++  z-index: 5;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  padding: 8px 0;
++  background: var(--bg);
++  border-bottom: 1px solid var(--border);
++}
++
++.line-cards {
++  display: grid;
++  gap: 8px;
++  margin: 12px 0;
++}
++
++.line-card {
++  border: 1px solid var(--border);
++  border-radius: 10px;
++  background: var(--surface);
++}
++
++.line-card__summary {
++  display: grid;
++  grid-template-columns: 1fr auto;
++  width: 100%;
++  min-height: 56px;
++  padding: 8px 12px;
++  gap: 0 12px;
++  border: 0;
++  background: transparent;
++  color: var(--text);
++  font: inherit;
++  text-align: left;
++  cursor: pointer;
++}
++
++.line-card__name {
++  font-weight: 600;
++}
++
++.line-card__total {
++  grid-row: 1 / span 2;
++  grid-column: 2;
++  align-self: center;
++  font-variant-numeric: tabular-nums;
++  font-weight: 600;
++}
++
++.line-card__edit {
++  padding: 12px;
++}
++
++.line-card__grid {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++  gap: 8px;
++}
++
++.line-card__sum {
++  display: flex;
++  justify-content: space-between;
++}
++
++.composer {
++  position: sticky;
++  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
++  z-index: 5;
++  display: grid;
++  gap: 8px;
++  padding: 8px 0;
++  background: var(--bg);
++  border-top: 1px solid var(--border);
++}
++
++.composer__row {
++  display: flex;
++  gap: 8px;
++}
++
++.composer__row input {
++  flex: 1;
++  min-width: 0;
++  min-height: 44px;
++}
++
++.composer__row .button {
++  min-width: 48px;
++}
++
++.suggestions {
++  display: grid;
++  margin: 0;
++  border: 1px solid var(--border);
++  border-radius: 10px;
++  background: var(--surface);
++  overflow: hidden;
++}
++
++.suggestions button {
++  display: flex;
++  justify-content: space-between;
++  gap: 8px;
++  width: 100%;
++  min-height: 44px;
++  padding: 8px 12px;
++  border: 0;
++  border-bottom: 1px solid var(--border);
++  background: transparent;
++  color: var(--text);
++  font: inherit;
++  text-align: left;
++  cursor: pointer;
++}
+diff --git a/tests/Wasl.Application.Tests/AmountEntryTests.cs b/tests/Wasl.Application.Tests/AmountEntryTests.cs
+new file mode 100644
+index 0000000..d70c572
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/AmountEntryTests.cs
+@@ -0,0 +1,163 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class AmountEntryTests
++{
++    /// <summary>Joue une suite de touches : chiffres, « , » pour la virgule, « &lt; » pour effacer.</summary>
++    private static AmountEntry Type(string keys, AmountEntry? start = null)
++    {
++        var entry = start ?? AmountEntry.Empty;
++        foreach (var key in keys)
++        {
++            entry = key switch
++            {
++                ',' => entry.Comma(),
++                '<' => entry.Backspace(),
++                _ => entry.Digit(key),
++            };
++        }
++
++        return entry;
++    }
++
++    [Fact]
++    public void Empty_shows_zero_and_is_worth_nothing()
++    {
++        // Arrange
++        // Act
++        var entry = AmountEntry.Empty;
++
++        // Assert
++        entry.Text.Should().Be("0");
++        entry.Cents.Should().Be(0);
++        entry.IsEmpty.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData("1003", "1003", 1003)]
++    [InlineData("10,03", "10,03", 1003)]
++    [InlineData("10,5", "10,5", 1050)]
++    [InlineData("10,", "10,", 1000)]
++    [InlineData(",5", "0,5", 50)]
++    [InlineData(",", "0,", 0)]
++    [InlineData("0,05", "0,05", 5)]
++    public void Typing_builds_the_amount_in_cents(string keys, string expectedText, long expectedCents)
++    {
++        // Arrange
++        // Act
++        var entry = Type(keys);
++
++        // Assert
++        entry.Text.Should().Be(expectedText);
++        entry.Cents.Should().Be(expectedCents);
++    }
++
++    [Theory]
++    [InlineData("007", "7")]
++    [InlineData("00", "0")]
++    [InlineData("05", "5")]
++    public void Leading_zeros_are_not_kept(string keys, string expectedText)
++    {
++        // Arrange
++        // Act
++        var entry = Type(keys);
++
++        // Assert
++        entry.Text.Should().Be(expectedText);
++    }
++
++    [Fact]
++    public void A_third_decimal_is_refused()
++    {
++        // Arrange
++        var entry = Type("1,23");
++
++        // Act
++        var after = entry.Digit('4');
++
++        // Assert
++        after.Should().Be(entry);
++        after.Text.Should().Be("1,23");
++    }
++
++    [Fact]
++    public void A_second_comma_is_refused()
++    {
++        // Arrange
++        var entry = Type("1,2");
++
++        // Act
++        var after = entry.Comma();
++
++        // Assert
++        after.Text.Should().Be("1,2");
++    }
++
++    [Fact]
++    public void An_amount_above_the_maximum_is_refused_while_typing()
++    {
++        // Arrange
++        var maximum = Type("1000000");
++
++        // Act
++        var tooBig = maximum.Digit('1');
++        var withCents = Type(",01", maximum);
++
++        // Assert
++        maximum.Cents.Should().Be(Domain.Money.MaxTotalCents);
++        tooBig.Text.Should().Be("1000000");
++        withCents.Text.Should().Be("1000000,0");
++    }
++
++    [Fact]
++    public void Backspace_removes_the_last_key_down_to_empty()
++    {
++        // Arrange
++        var entry = Type("1,5");
++
++        // Act
++        var step1 = entry.Backspace();
++        var step2 = step1.Backspace();
++        var step3 = step2.Backspace();
++        var step4 = step3.Backspace();
++
++        // Assert
++        step1.Text.Should().Be("1,");
++        step2.Text.Should().Be("1");
++        step3.Text.Should().Be("0");
++        step3.IsEmpty.Should().BeTrue();
++        step4.Should().Be(AmountEntry.Empty);
++    }
++
++    [Fact]
++    public void A_key_that_is_not_a_digit_is_ignored()
++    {
++        // Arrange
++        var entry = Type("12");
++
++        // Act
++        var after = entry.Digit('x');
++
++        // Assert
++        after.Should().Be(entry);
++    }
++
++    [Theory]
++    [InlineData(1003, "10,03")]
++    [InlineData(1050, "10,5")]
++    [InlineData(1000, "10")]
++    [InlineData(5, "0,05")]
++    [InlineData(0, "0")]
++    [InlineData(-300, "0")]
++    public void FromCents_shows_the_known_amount_and_can_be_edited(long cents, string expectedText)
++    {
++        // Arrange
++        // Act
++        var entry = AmountEntry.FromCents(cents);
++
++        // Assert
++        entry.Text.Should().Be(expectedText);
++        entry.Cents.Should().Be(Math.Max(cents, 0));
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/ItemSuggestionTests.cs b/tests/Wasl.Application.Tests/ItemSuggestionTests.cs
+new file mode 100644
+index 0000000..8c653e1
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ItemSuggestionTests.cs
+@@ -0,0 +1,171 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class ItemSuggestionTests
++{
++    private sealed class ControlledTimeProvider(DateTimeOffset start, TimeZoneInfo zone) : TimeProvider
++    {
++        public override DateTimeOffset GetUtcNow() => start;
++
++        public override TimeZoneInfo LocalTimeZone => zone;
++    }
++
++    private static readonly TimeZoneInfo Paris = TimeZoneInfo.CreateCustomTimeZone("test-utc+1", TimeSpan.FromHours(1), "UTC+1", "UTC+1");
++    private static readonly DateTimeOffset Now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
++
++    private static PurchaseService CreateSut()
++    {
++        var clock = new ControlledTimeProvider(Now, Paris);
++        return new PurchaseService(new InMemoryRepository<Receipt>(clock), clock);
++    }
++
++    private static ItemInput Line(string name, decimal price, bool mealVoucher = false) =>
++        new(name, 1, price, MealVoucherEligible: mealVoucher);
++
++    private static async Task Add(PurchaseService service, string store, int day, ItemInput[] items)
++    {
++        var result = await service.RecordAsync(new RecordPurchaseCommand(store, new DateTime(2026, 12, day, 10, 0, 0), 50m, [], items));
++        result.Succeeded.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("   ")]
++    public async Task SuggestItemsAsync_proposes_nothing_for_an_empty_search(string? query)
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("Lait demi-écrémé 1 L", 1.09m)]);
++
++        // Act
++        var suggestions = await service.SuggestItemsAsync(query);
++
++        // Assert
++        suggestions.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_ignores_accents_and_case_and_needs_every_word()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("Pâtes coquillettes 500 g", 1.39m), Line("Lait demi-écrémé 1 L", 1.09m)]);
++
++        // Act
++        var pasta = await service.SuggestItemsAsync("PATE coq");
++        var none = await service.SuggestItemsAsync("pates lait");
++
++        // Assert
++        pasta.Select(s => s.Name).Should().Equal("Pâtes coquillettes 500 g");
++        none.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_gives_the_last_price_from_the_same_store_when_there_is_one()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("Lait demi-écrémé 1 L", 1.09m)]);
++        await Add(service, "Lidl", 22, [Line("Lait demi-écrémé 1 L", 0.99m)]);
++
++        // Act
++        var atCarrefour = (await service.SuggestItemsAsync("lait", "carrefour")).Single();
++        var atLidl = (await service.SuggestItemsAsync("lait", "Lidl")).Single();
++        var elsewhere = (await service.SuggestItemsAsync("lait", "Auchan")).Single();
++        var noStore = (await service.SuggestItemsAsync("lait")).Single();
++
++        // Assert
++        atCarrefour.Should().Match<ItemSuggestion>(s => s.LastUnitPriceCents == 109 && s.SameStore && s.LastStore == "Carrefour");
++        atLidl.Should().Match<ItemSuggestion>(s => s.LastUnitPriceCents == 99 && s.SameStore && s.LastStore == "Lidl");
++        elsewhere.Should().Match<ItemSuggestion>(s => s.LastUnitPriceCents == 99 && !s.SameStore && s.LastStore == "Lidl");
++        noStore.Should().Match<ItemSuggestion>(s => s.LastUnitPriceCents == 99 && !s.SameStore);
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_counts_the_same_article_written_with_other_accents_or_case()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("LAIT DEMI-ECREME 1 L", 1.09m)]);
++        await Add(service, "Carrefour", 21, [Line("Lait demi-écrémé 1 L", 1.10m)]);
++
++        // Act
++        var suggestions = await service.SuggestItemsAsync("lait");
++
++        // Assert
++        var suggestion = suggestions.Should().ContainSingle().Subject;
++        suggestion.TimesBought.Should().Be(2);
++        suggestion.Name.Should().Be("Lait demi-écrémé 1 L");
++        suggestion.LastUnitPriceCents.Should().Be(110);
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_takes_the_meal_voucher_flag_from_the_most_recent_purchase()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("Sandwich jambon", 3.50m)]);
++        await Add(service, "Carrefour", 22, [Line("Sandwich jambon", 3.60m, mealVoucher: true)]);
++
++        // Act
++        var suggestion = (await service.SuggestItemsAsync("sandwich")).Single();
++
++        // Assert
++        suggestion.MealVoucherEligible.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_puts_names_starting_with_the_search_first_then_the_same_store_then_the_most_bought()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Lidl", 18, [Line("Pain au beurre", 1m)]);
++        await Add(service, "Lidl", 19, [Line("Pain au beurre", 1m)]);
++        await Add(service, "Carrefour", 20, [Line("Beurre doux 250 g", 2m)]);
++        await Add(service, "Lidl", 21, [Line("Beurre salé 250 g", 2m)]);
++        await Add(service, "Lidl", 22, [Line("Beurre salé 250 g", 2m)]);
++
++        // Act
++        var atCarrefour = await service.SuggestItemsAsync("beurre", "Carrefour");
++        var atLidl = await service.SuggestItemsAsync("beurre", "Lidl");
++
++        // Assert
++        atCarrefour.Select(s => s.Name).Should().Equal("Beurre doux 250 g", "Beurre salé 250 g", "Pain au beurre");
++        atLidl.Select(s => s.Name).Should().Equal("Beurre salé 250 g", "Beurre doux 250 g", "Pain au beurre");
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_limits_the_number_of_results()
++    {
++        // Arrange
++        var service = CreateSut();
++        await Add(service, "Carrefour", 20, [Line("Pomme A", 1m), Line("Pomme B", 1m), Line("Pomme C", 1m)]);
++
++        // Act
++        var two = await service.SuggestItemsAsync("pomme", maxResults: 2);
++        var none = await service.SuggestItemsAsync("pomme", maxResults: 0);
++
++        // Assert
++        two.Should().HaveCount(2);
++        none.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task SuggestItemsAsync_ignores_deleted_purchases()
++    {
++        // Arrange
++        var service = CreateSut();
++        var result = await service.RecordAsync(new RecordPurchaseCommand("Carrefour", new DateTime(2026, 12, 20, 10, 0, 0), 5m, [], [Line("Lait", 1m)]));
++        await service.DeleteAsync(result.Receipt!.Id);
++
++        // Act
++        var suggestions = await service.SuggestItemsAsync("lait");
++
++        // Assert
++        suggestions.Should().BeEmpty();
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/TextSearchTests.cs b/tests/Wasl.Application.Tests/TextSearchTests.cs
+new file mode 100644
+index 0000000..d39a975
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/TextSearchTests.cs
+@@ -0,0 +1,41 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class TextSearchTests
++{
++    [Theory]
++    [InlineData("  PÂTES   Coquillettes ", "pates coquillettes")]
++    [InlineData("Lait demi-écrémé 1 L", "lait demi-ecreme 1 l")]
++    [InlineData("Œuf", "oeuf")]
++    [InlineData("Crème fraîche çà et là", "creme fraiche ca et la")]
++    [InlineData("   ", "")]
++    [InlineData(null, "")]
++    public void Normalize_lowers_case_removes_accents_and_collapses_spaces(string? input, string expected)
++    {
++        // Arrange
++        // Act
++        var result = TextSearch.Normalize(input);
++
++        // Assert
++        result.Should().Be(expected);
++    }
++
++    [Theory]
++    [InlineData("Pâtes coquillettes 500 g", "pate coq", true)]
++    [InlineData("Pâtes coquillettes 500 g", "500 PATES", true)]
++    [InlineData("Pâtes coquillettes 500 g", "spaghetti", false)]
++    [InlineData("Pâtes coquillettes 500 g", "pates spaghetti", false)]
++    [InlineData("Pâtes coquillettes 500 g", "", false)]
++    [InlineData("Pâtes coquillettes 500 g", null, false)]
++    [InlineData(null, "pates", false)]
++    public void ContainsAllWords_needs_every_word_of_the_query(string? text, string? query, bool expected)
++    {
++        // Arrange
++        // Act
++        var result = TextSearch.ContainsAllWords(text, query);
++
++        // Assert
++        result.Should().Be(expected);
++    }
++}
+-- 
+2.43.0
+

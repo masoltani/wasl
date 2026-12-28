@@ -1,16 +1,111 @@
 @page "/achats/nouveau"
 @inject IStringLocalizer<Strings> L
 @inject PurchaseService Purchases
+@inject TimeProvider Clock
 
-<PageTitle>@L["Purchase_Title"] · @L["App_Name"]</PageTitle>
+<PageTitle>@L["Hub_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
-    <h1>@L["Purchase_Title"]</h1>
-    <p class="muted">@L["Purchase_NoReceipt"]</p>
+    <h1>@L["Hub_Title"]</h1>
+    <p class="muted">@L["Hub_Question"]</p>
 
-    <PurchaseForm Submit="RecordAsync" />
+    <div class="tiles">
+        <a class="tile tile--primary" href="achats/rapide">
+            <strong>@L["Hub_Enter"]</strong>
+            <span>@L["Hub_Enter_Hint"]</span>
+        </a>
+        <div class="tile tile--disabled" aria-disabled="true">
+            <strong>@L["Hub_Scan"]</strong>
+            <span class="chip">@L["Hub_Soon"]</span>
+        </div>
+        <div class="tile tile--disabled" aria-disabled="true">
+            <strong>@L["Hub_Import"]</strong>
+            <span class="chip">@L["Hub_Soon"]</span>
+        </div>
+    </div>
+
+    <h2>@L["Hub_NoReceipt_Title"]</h2>
+    <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
+
+    @if (_savedMessage is not null)
+    {
+        <p class="notice notice--ok" role="status">@_savedMessage</p>
+    }
+
+    <ReceiptErrors Errors="_errors" />
+
+    <form class="form" @onsubmit="SaveAsync">
+        <div class="field">
+            <label for="hub-store">@L["Purchase_Store"]</label>
+            <input id="hub-store" type="text" list="hub-stores" autocomplete="off" maxlength="100" @bind="_store" />
+            <datalist id="hub-stores">
+                @foreach (var name in _knownStores)
+                {
+                    <option value="@name"></option>
+                }
+            </datalist>
+        </div>
+        <div class="field">
+            <label for="hub-amount">@L["Purchase_Amount"]</label>
+            <input id="hub-amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
+        </div>
+        <button type="submit" class="button button--secondary">@L["Hub_NoReceipt_Save"]</button>
+    </form>
+
+    @if (_recent.Count > 0)
+    {
+        <h2>@L["Hub_Recent"]</h2>
+        <ul class="list">
+            @foreach (var receipt in _recent)
+            {
+                <li>
+                    <a class="list__item" href="achats/@receipt.Id">
+                        <span class="list__main">@receipt.StoreName</span>
+                        <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
+                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone) · @(receipt.Source == ReceiptSource.Manual ? L["Hub_Recent_Manual"].Value : L["Hub_Recent_Scanned"].Value)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+
+    <p><a href="achats/complet">@L["Hub_Full"]</a></p>
 </section>
 
 @code {
-    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
+    private string? _store;
+    private decimal? _amount;
+    private IReadOnlyList<string> _knownStores = [];
+    private IReadOnlyList<Receipt> _recent = [];
+    private IReadOnlyList<ReceiptError> _errors = [];
+    private string? _savedMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _knownStores = await Purchases.KnownStoresAsync();
+        _recent = (await Purchases.ListAsync()).Take(3).ToList();
+    }
+
+    private async Task SaveAsync()
+    {
+        _savedMessage = null;
+        var now = Clock.GetLocalNow().DateTime;
+        var when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
+
+        var result = await Purchases.RecordAsync(new RecordPurchaseCommand(_store, when, _amount, []));
+        _errors = result.Errors;
+
+        if (result.Receipt is { } receipt)
+        {
+            _savedMessage = string.Format(L["Hub_NoReceipt_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
+            _store = null;
+            _amount = null;
+            await RefreshAsync();
+        }
+    }
 }

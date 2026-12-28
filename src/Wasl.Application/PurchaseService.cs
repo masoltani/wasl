@@ -62,7 +62,22 @@ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<Receip
     public bool Succeeded => Receipt is not null;
 }
 
-/// <summary>Saisie, consultation, modification et suppression des achats (US-005 et US-006).</summary>
+/// <summary>Article déjà acheté, proposé pendant la saisie d'une ligne (US-062).</summary>
+/// <param name="Name">Nom tel qu'il a été écrit la dernière fois.</param>
+/// <param name="LastUnitPriceCents">Prix unitaire du dernier achat (ici si déjà acheté dans cette enseigne, sinon ailleurs).</param>
+/// <param name="LastStore">Enseigne de ce dernier achat.</param>
+/// <param name="SameStore">Le prix vient de l'enseigne en cours de saisie.</param>
+/// <param name="TimesBought">Nombre de lignes portant ce nom dans l'historique.</param>
+public sealed record ItemSuggestion(
+    string Name,
+    long LastUnitPriceCents,
+    string LastStore,
+    bool SameStore,
+    int TimesBought,
+    bool MealVoucherEligible,
+    bool TwoYearWarranty);
+
+/// <summary>Saisie, consultation, modification et suppression des achats (US-005, US-006 et US-062).</summary>
 public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
 {
     /// <summary>
@@ -167,6 +182,61 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             Items = BuildItems(command.Items),
         };
     }
+
+    /// <summary>
+    /// Articles déjà saisis dont le nom contient tous les mots tapés (sans tenir compte des accents ni de la casse).
+    /// Ordre : nom qui commence par la recherche, puis article déjà acheté dans cette enseigne, puis le plus fréquent, puis le plus récent.
+    /// Une recherche vide ne propose rien. Les articles ne sont pas encore reliés à un catalogue (US-022) : deux écritures du même nom
+    /// à l'accent ou à la casse près sont un seul article.
+    /// </summary>
+    public async Task<IReadOnlyList<ItemSuggestion>> SuggestItemsAsync(
+        string? query, string? store = null, int maxResults = 5, CancellationToken cancellationToken = default)
+    {
+        var normalizedQuery = TextSearch.Normalize(query);
+        if (normalizedQuery.Length == 0 || maxResults <= 0)
+        {
+            return [];
+        }
+
+        var normalizedStore = TextSearch.Normalize(store);
+        var all = await receipts.ListAsync(cancellationToken);
+
+        return all
+            .SelectMany(receipt => receipt.Items.Select(item => new Line(receipt, item)))
+            .Where(line => !string.IsNullOrWhiteSpace(line.Item.Name) && TextSearch.ContainsAllWords(line.Item.Name, query))
+            .GroupBy(line => TextSearch.Normalize(line.Item.Name))
+            .Select(group =>
+            {
+                var recent = group.OrderByDescending(line => line.Receipt.PurchasedAt).ToList();
+                var here = normalizedStore.Length == 0
+                    ? null
+                    : recent.FirstOrDefault(line => TextSearch.Normalize(line.Receipt.StoreName) == normalizedStore);
+                var reference = here ?? recent[0];
+                return new
+                {
+                    Starts = group.Key.StartsWith(normalizedQuery, StringComparison.Ordinal),
+                    Last = recent[0].Receipt.PurchasedAt,
+                    Suggestion = new ItemSuggestion(
+                        reference.Item.Name,
+                        reference.Item.UnitPriceCents,
+                        reference.Receipt.StoreName,
+                        here is not null,
+                        group.Count(),
+                        recent[0].Item.MealVoucherEligible,
+                        recent[0].Item.TwoYearWarranty),
+                };
+            })
+            .OrderByDescending(entry => entry.Starts)
+            .ThenByDescending(entry => entry.Suggestion.SameStore)
+            .ThenByDescending(entry => entry.Suggestion.TimesBought)
+            .ThenByDescending(entry => entry.Last)
+            .ThenBy(entry => entry.Suggestion.Name, StringComparer.Ordinal)
+            .Take(maxResults)
+            .Select(entry => entry.Suggestion)
+            .ToList();
+    }
+
+    private sealed record Line(Receipt Receipt, ReceiptItem Item);
 
     /// <summary>Enseignes déjà utilisées, les plus fréquentes d'abord, pour les suggestions du formulaire.</summary>
     public async Task<IReadOnlyList<string>> KnownStoresAsync(CancellationToken cancellationToken = default)

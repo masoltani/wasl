@@ -70,65 +70,67 @@ Les rôles sont **contextuels**, pas des types de compte :
 | 8 | US-008 | Voir mes dépenses du mois | S | Faible | Élevé | US-005 |
 | 9 | US-009 | Sauvegarder et restaurer mes données | S | Moyenne | Élevé | US-005 |
 | 10 | US-010 | Être prévenu d'une nouvelle version | S | Moyenne | Moyen | US-002 |
+| 11 | US-062 | Ajouter un achat simplement : accueil, saisie rapide, détail par article | M | Moyenne | Élevé | US-005, US-007 |
 | **R1 — Scan et IA** | | | | | | |
-| 11 | US-011 | Configurer mon IA et la tester | M | Moyenne | Élevé | US-003 |
-| 12 | US-012 | Extraire les données d'un ticket (image) | M | Élevée | Élevé | US-011 |
-| 13 | US-013 | [Enabler] Mesurer la qualité d'extraction (jalon de faisabilité) | S | Moyenne | Élevé | US-012 |
-| 14 | US-014 | Créer un achat à partir de l'extraction | M | Moyenne | Élevé | US-007, US-012 |
-| 15 | US-015 | Être averti quand le ticket est incohérent | S | Faible | Élevé | US-014 |
-| 16 | US-016 | Repérer les lignes douteuses | S | Moyenne | Moyen | US-014 |
-| 17 | US-017 | Prendre un ticket en photo | S | Moyenne | Élevé | US-012 |
-| 18 | US-018 | Importer un PDF | M | Élevée | Moyen | US-012 |
-| 19 | US-019 | Conserver l'original du ticket | S | Moyenne | Élevé | US-014 |
-| 20 | US-020 | Éviter les doublons | S | Faible | Moyen | US-014 |
-| 21 | US-021 | Scanner hors ligne, extraire plus tard | M | Élevée | Moyen | US-014, US-004 |
+| 12 | US-011 | Configurer mon IA et la tester | M | Moyenne | Élevé | US-003 |
+| 13 | US-012 | Extraire les données d'un ticket (image) | M | Élevée | Élevé | US-011 |
+| 14 | US-013 | [Enabler] Mesurer la qualité d'extraction (jalon de faisabilité) | S | Moyenne | Élevé | US-012 |
+| 15 | US-014 | Créer un achat à partir de l'extraction | M | Moyenne | Élevé | US-007, US-012 |
+| 16 | US-015 | Être averti quand le ticket est incohérent | S | Faible | Élevé | US-014 |
+| 17 | US-016 | Repérer les lignes douteuses | S | Moyenne | Moyen | US-014 |
+| 18 | US-017 | Prendre un ticket en photo | S | Moyenne | Élevé | US-012 |
+| 19 | US-018 | Importer un PDF | M | Élevée | Moyen | US-012 |
+| 20 | US-019 | Conserver l'original du ticket | S | Moyenne | Élevé | US-014 |
+| 21 | US-020 | Éviter les doublons | S | Faible | Moyen | US-014 |
+| 22 | US-021 | Scanner hors ligne, extraire plus tard | M | Élevée | Moyen | US-014, US-004 |
 | **R2 — Catalogue des articles** | | | | | | |
-| 22 | US-022 | Gérer le catalogue de produits | M | Moyenne | Élevé | US-004 |
-| 23 | US-023 | Relier un article d'achat à un produit | S | Faible | Élevé | US-007, US-022 |
-| 24 | US-024 | Reconnaître automatiquement les noms déjà vus | S | Faible | Élevé | US-023 |
-| 25 | US-025 | Identifier les articles inconnus avec une proposition | M | Moyenne | Élevé | US-024 |
-| 26 | US-026 | Obtenir un nom lisible proposé par l'IA | M | Moyenne | Moyen | US-025, US-011 |
-| 27 | US-027 | Regrouper des produits par famille | S | Faible | Moyen | US-022 |
-| 28 | US-028 | Fusionner deux produits en double | S | Moyenne | Moyen | US-022 |
-| 29 | US-029 | Comparer au kilo, au litre ou à l'unité | M | Moyenne | Élevé | US-022 |
+| 23 | US-022 | Gérer le catalogue de produits | M | Moyenne | Élevé | US-004 |
+| 24 | US-023 | Relier un article d'achat à un produit | S | Faible | Élevé | US-007, US-022 |
+| 25 | US-024 | Reconnaître automatiquement les noms déjà vus | S | Faible | Élevé | US-023 |
+| 26 | US-063 | Saisir une ligne d'article en une phrase | S | Moyenne | Moyen | US-062, US-024 |
+| 27 | US-025 | Identifier les articles inconnus avec une proposition | M | Moyenne | Élevé | US-024 |
+| 28 | US-026 | Obtenir un nom lisible proposé par l'IA | M | Moyenne | Moyen | US-025, US-011 |
+| 29 | US-027 | Regrouper des produits par famille | S | Faible | Moyen | US-022 |
+| 30 | US-028 | Fusionner deux produits en double | S | Moyenne | Moyen | US-022 |
+| 31 | US-029 | Comparer au kilo, au litre ou à l'unité | M | Moyenne | Élevé | US-022 |
 | **R3 — Statistiques** | | | | | | |
-| 30 | US-030 | Statistiques d'une enseigne | S | Faible | Moyen | US-005 |
-| 31 | US-031 | Fréquence d'achat d'un article | S | Faible | Moyen | US-024 |
-| 32 | US-032 | Meilleurs prix d'un article | M | Moyenne | Élevé | US-029, US-024 |
-| 33 | US-033 | Statistiques d'une famille | S | Faible | Moyen | US-027, US-031 |
-| 34 | US-034 | Suivre mes titres-restaurant | S | Faible | Moyen | US-007 |
+| 32 | US-030 | Statistiques d'une enseigne | S | Faible | Moyen | US-005 |
+| 33 | US-031 | Fréquence d'achat d'un article | S | Faible | Moyen | US-024 |
+| 34 | US-032 | Meilleurs prix d'un article | M | Moyenne | Élevé | US-029, US-024 |
+| 35 | US-033 | Statistiques d'une famille | S | Faible | Moyen | US-027, US-031 |
+| 36 | US-034 | Suivre mes titres-restaurant | S | Faible | Moyen | US-007 |
 | **R4 — Compte et synchronisation** | | | | | | |
-| 35 | US-035 | Créer un compte et me connecter | M | Moyenne | Élevé | US-003 |
-| 36 | US-036 | Synchroniser mes achats | L | Élevée | Élevé | US-035, US-005 |
-| 37 | US-037 | Synchroniser mon catalogue | M | Élevée | Élevé | US-036, US-022 |
-| 38 | US-038 | Synchroniser les originaux de tickets | M | Moyenne | Moyen | US-036, US-019 |
-| 39 | US-039 | Voir l'état de la synchronisation | S | Faible | Moyen | US-036 |
-| 40 | US-040 | Exporter et supprimer mes données en ligne | S | Moyenne | Moyen | US-036 |
+| 37 | US-035 | Créer un compte et me connecter | M | Moyenne | Élevé | US-003 |
+| 38 | US-036 | Synchroniser mes achats | L | Élevée | Élevé | US-035, US-005 |
+| 39 | US-037 | Synchroniser mon catalogue | M | Élevée | Élevé | US-036, US-022 |
+| 40 | US-038 | Synchroniser les originaux de tickets | M | Moyenne | Moyen | US-036, US-019 |
+| 41 | US-039 | Voir l'état de la synchronisation | S | Faible | Moyen | US-036 |
+| 42 | US-040 | Exporter et supprimer mes données en ligne | S | Moyenne | Moyen | US-036 |
 | **R5 — Liste de courses** | | | | | | |
-| 41 | US-041 | Régler mes enseignes (distance, exclusion) | S | Faible | Moyen | US-005 |
-| 42 | US-042 | Constituer ma liste de courses | S | Faible | Élevé | US-022 |
-| 43 | US-043 | Savoir où acheter chaque article et le gain | M | Élevée | Élevé | US-032, US-042 |
-| 44 | US-044 | Orienter la recommandation avec mes critères | M | Élevée | Élevé | US-043, US-041 |
-| 45 | US-045 | Transformer mes courses en achat | S | Faible | Moyen | US-042, US-005 |
+| 43 | US-041 | Régler mes enseignes (distance, exclusion) | S | Faible | Moyen | US-005 |
+| 44 | US-042 | Constituer ma liste de courses | S | Faible | Élevé | US-022 |
+| 45 | US-043 | Savoir où acheter chaque article et le gain | M | Élevée | Élevé | US-032, US-042 |
+| 46 | US-044 | Orienter la recommandation avec mes critères | M | Élevée | Élevé | US-043, US-041 |
+| 47 | US-045 | Transformer mes courses en achat | S | Faible | Moyen | US-042, US-005 |
 | **R6 — Garanties et fidélité** | | | | | | |
-| 46 | US-046 | Suivre mes garanties | S | Faible | Moyen | US-007 |
-| 47 | US-047 | Retrouver la preuve d'achat d'une garantie | S | Faible | Moyen | US-019, US-046 |
-| 48 | US-048 | Être rappelé avant la fin d'une garantie | M | Élevée | Faible | US-046 |
-| 49 | US-049 | Suivre mes soldes de fidélité | S | Faible | Faible | US-007 |
+| 48 | US-046 | Suivre mes garanties | S | Faible | Moyen | US-007 |
+| 49 | US-047 | Retrouver la preuve d'achat d'une garantie | S | Faible | Moyen | US-019, US-046 |
+| 50 | US-048 | Être rappelé avant la fin d'une garantie | M | Élevée | Faible | US-046 |
+| 51 | US-049 | Suivre mes soldes de fidélité | S | Faible | Faible | US-007 |
 | **R7 — Foyer, partage et catalogue commun** | | | | | | |
-| 50 | US-050 | Profiter du catalogue commun | M | Élevée | Élevé | US-037 |
-| 51 | US-051 | Proposer une correction du catalogue commun | M | Moyenne | Moyen | US-050 |
-| 52 | US-052 | Modérer le catalogue commun | M | Moyenne | Moyen | US-051 |
-| 53 | US-053 | Créer un foyer et inviter des membres | M | Moyenne | Élevé | US-035 |
-| 54 | US-054 | Choisir la visibilité d'un achat | M | Élevée | Élevé | US-053, US-036 |
-| 55 | US-055 | Imputer un achat au budget | S | Moyenne | Élevé | US-054 |
-| 56 | US-056 | Voir les statistiques du foyer et les miennes | M | Moyenne | Élevé | US-055 |
-| 57 | US-057 | Partager la liste de courses du foyer | M | Moyenne | Moyen | US-053, US-042, US-036 |
-| 58 | US-058 | Quitter un foyer sans perdre mes données | S | Moyenne | Moyen | US-053 |
+| 52 | US-050 | Profiter du catalogue commun | M | Élevée | Élevé | US-037 |
+| 53 | US-051 | Proposer une correction du catalogue commun | M | Moyenne | Moyen | US-050 |
+| 54 | US-052 | Modérer le catalogue commun | M | Moyenne | Moyen | US-051 |
+| 55 | US-053 | Créer un foyer et inviter des membres | M | Moyenne | Élevé | US-035 |
+| 56 | US-054 | Choisir la visibilité d'un achat | M | Élevée | Élevé | US-053, US-036 |
+| 57 | US-055 | Imputer un achat au budget | S | Moyenne | Élevé | US-054 |
+| 58 | US-056 | Voir les statistiques du foyer et les miennes | M | Moyenne | Élevé | US-055 |
+| 59 | US-057 | Partager la liste de courses du foyer | M | Moyenne | Moyen | US-053, US-042, US-036 |
+| 60 | US-058 | Quitter un foyer sans perdre mes données | S | Moyenne | Moyen | US-053 |
 | **R8 — Ouverture à d'autres utilisateurs** | | | | | | |
-| 59 | US-059 | Inviter un ami à utiliser Wasl | S | Faible | Moyen | US-035 |
-| 60 | US-060 | Limiter l'usage et le stockage par utilisateur | M | Moyenne | Moyen | US-036 |
-| 61 | US-061 | Afficher les conditions d'utilisation et la confidentialité | S | Faible | Moyen | US-035 |
+| 61 | US-059 | Inviter un ami à utiliser Wasl | S | Faible | Moyen | US-035 |
+| 62 | US-060 | Limiter l'usage et le stockage par utilisateur | M | Moyenne | Moyen | US-036 |
+| 63 | US-061 | Afficher les conditions d'utilisation et la confidentialité | S | Faible | Moyen | US-035 |
 
 ### Estimation par release
 
@@ -136,18 +138,18 @@ Ordre de grandeur pour un seul développeur, en jours de travail (S = 1 à 2, M 
 
 | Release | US | Effort | Ce qu'on obtient |
 |---|---|---|---|
-| R0 | 10 | 14 à 26 j (dont 3 à 6 j déjà faits : US-001 à US-003) | Application installée, suivi de dépenses manuel, sauvegarde |
+| R0 | 11 | 17 à 31 j (dont 3 à 6 j déjà faits : US-001 à US-003) | Application installée, suivi de dépenses manuel, sauvegarde |
 | R1 | 11 | 21 à 37 j | Du ticket à l'achat détaillé, sans saisie |
-| R2 | 8 | 16 à 28 j | Noms lisibles, catalogue qui s'enrichit |
+| R2 | 9 | 17 à 30 j | Noms lisibles, catalogue qui s'enrichit |
 | R3 | 5 | 7 à 13 j | Statistiques par enseigne, article, famille |
 | R4 | 6 | 17 à 29 j | Compte, sauvegarde en ligne, plusieurs appareils |
 | R5 | 5 | 9 à 16 j | Liste de courses et conseil d'achat |
 | R6 | 4 | 6 à 11 j | Garanties et fidélité |
 | R7 | 9 | 23 à 39 j | Foyer, partage, catalogue commun |
 | R8 | 3 | 5 à 9 j | Ouverture à d'autres utilisateurs |
-| **Total** | **61** | **118 à 208 j** | |
+| **Total** | **63** | **122 à 215 j** | |
 
-Pour un usage personnel, **R0 à R3 suffisent** (environ 58 à 104 j) : suivi, scan, catalogue et statistiques, sans compte ni serveur. R4 devient utile dès qu'on veut plusieurs appareils ou une sauvegarde en ligne ; R7 et R8 ne concernent que le partage et l'ouverture.
+Pour un usage personnel, **R0 à R3 suffisent** (environ 62 à 111 j) : suivi, scan, catalogue et statistiques, sans compte ni serveur. R4 devient utile dès qu'on veut plusieurs appareils ou une sauvegarde en ligne ; R7 et R8 ne concernent que le partage et l'ouverture.
 
 Cette estimation remplace celle du document d'analyse (43 à 65 j), qui comptait moins de fonctions et des US plus grosses.
 
@@ -316,6 +318,22 @@ Critères d'acceptation :
 
 Statut : **fait dans la solution fournie.** Choix : la bannière est en haut de tous les écrans, avec « Recharger » (active la nouvelle version, puis recharge) et « Plus tard » (valable pour la session) ; la première installation n'est jamais présentée comme une mise à jour ; une nouvelle version est cherchée à l'ouverture, au retour sur l'application et toutes les heures ; si une autre fenêtre active la mise à jour, celle-ci ne se recharge pas d'elle-même (elle garde sa saisie). Le journal (« Plus » > Nouveautés) lit le `CHANGELOG.md` embarqué dans l'application, donc disponible hors ligne ; les changements non livrés sont sous « En préparation ».
 
+### US-062 — Ajouter un achat simplement : accueil, saisie rapide, détail par article
+
+En tant qu'utilisateur, je veux ajouter un achat en quelques gestes (enseigne, montant), puis détailler les articles seulement si je le souhaite, afin que la saisie ne devienne pas une corvée.
+
+Priorité : S — Taille : M — Complexité : moyenne — Impact : élevé — Dépend de : US-005, US-007
+
+Critères d'acceptation :
+- « Ajouter » ouvre un accueil qui propose de saisir, de scanner ou d'importer un ticket, et d'ajouter un achat sans ticket.
+- La saisie rapide demande l'enseigne (les plus utilisées en un geste), le montant au pavé numérique, la date (aujourd'hui par défaut) et le moyen de paiement.
+- Je peux enregistrer tout de suite, ou enregistrer puis détailler les articles.
+- Dans le détail, chaque article est une ligne compacte que je déplie pour tout modifier (nom, quantité, prix, remise, titre-restaurant, garantie, gain de fidélité).
+- En tapant le nom d'un article, l'application propose les articles déjà achetés avec leur dernier prix (de préférence dans la même enseigne) ; choisir une suggestion préremplit la ligne ; le nom reste modifiable et aucune fenêtre ne s'ouvre à chaque ajout.
+- Le total des lignes et l'écart avec le total de l'achat restent visibles ; un écart n'empêche jamais d'enregistrer.
+
+Statut : **fait dans la solution fournie.** Choix : « Scanner » et « Importer » sont affichés mais désactivés (« Bientôt ») jusqu'aux US de scan, la saisie est donc l'action principale pour l'instant ; l'achat est enregistré par la saisie rapide **avant** le détail (pas de brouillon) et le détail modifie l'achat enregistré ; plusieurs moyens de paiement passent par le « formulaire complet » (`/achats/complet`) ; les suggestions viennent de l'historique des achats (accents et casse ignorés) en attendant le catalogue (US-022 et suivantes) ; un achat sans ticket est un achat sans moyen de paiement ni article.
+
 ---
 
 ## 4. R1 — Scan et IA
@@ -471,6 +489,7 @@ Objectif : rendre lisibles les noms techniques (« LAIT XD2S » devient « Lait 
 | US-022 | Créer, modifier, rechercher des produits : nom lisible, marque, unité, contenance, éligibilité titre-restaurant et garantie par défaut | Recherche tolérante aux accents et à la casse. La suppression d'un produit utilisé est refusée ou demande un remplacement. |
 | US-023 | Dans le détail d'un achat, relier une ligne à un produit, ou en créer un | La liaison crée un alias (enseigne + nom technique normalisé). Un achat sans lien reste valide. |
 | US-024 | À l'extraction ou à la saisie, un nom déjà vu devient automatiquement lisible | Correspondance exacte sur (enseigne, nom normalisé). Le nom technique d'origine reste consultable. |
+| US-063 | Saisir une ligne d'article en une phrase (« 6 lait 1,09 ») | Quantité facultative au début, prix à la fin, nom au milieu ; aperçu modifiable ; rien n'est deviné si la phrase n'est pas comprise. Dépend de US-062 et US-024. |
 | US-025 | File « à identifier » : articles non reconnus avec une proposition issue de la recherche floue locale | Je peux accepter, modifier ou rattacher à un produit existant. Ma confirmation s'applique aux lignes passées du même nom. |
 | US-026 | Pour les articles sans proposition locale, un seul appel groupé à l'IA par ticket propose nom, marque, unité et famille | L'IA propose, je confirme : rien n'est enregistré sans ma validation. |
 | US-027 | Familles de produits équivalents (lait Candia, Vivia, GrandLait) | Un produit appartient à une famille au plus. |
