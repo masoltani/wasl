@@ -35,7 +35,7 @@ public class AmountEntryTests
     }
 
     [Theory]
-    [InlineData("1003", "1003", 1003)]
+    [InlineData("1003", "1003", 100300)]
     [InlineData("10,03", "10,03", 1003)]
     [InlineData("10,5", "10,5", 1050)]
     [InlineData("10,", "10,", 1000)]
