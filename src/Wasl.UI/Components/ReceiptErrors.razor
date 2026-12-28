@@ -1,0 +1,34 @@
+@inject IStringLocalizer<Strings> L
+
+@if (Errors.Count > 0)
+{
+    <ul class="notice notice--error" role="alert">
+        @foreach (var error in Errors)
+        {
+            <li>@ErrorText(error)</li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Raisons du refus d'un achat, telles que le service les renvoie.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ReceiptError> Errors { get; set; } = [];
+
+    private string ErrorText(ReceiptError error) => error switch
+    {
+        ReceiptError.StoreNameMissing => L["Purchase_Error_StoreNameMissing"].Value,
+        ReceiptError.DateInFuture => L["Purchase_Error_DateInFuture"].Value,
+        ReceiptError.TotalNotPositive => L["Purchase_Error_TotalNotPositive"].Value,
+        ReceiptError.TotalTooLarge => L["Purchase_Error_TotalTooLarge"].Value,
+        ReceiptError.PaymentNotPositive => L["Purchase_Error_PaymentNotPositive"].Value,
+        ReceiptError.ItemNameMissing => L["Purchase_Error_ItemNameMissing"].Value,
+        ReceiptError.ItemQuantityNotPositive => L["Purchase_Error_ItemQuantityNotPositive"].Value,
+        ReceiptError.ItemPriceMissing => L["Purchase_Error_ItemPriceMissing"].Value,
+        ReceiptError.ItemPriceNegative => L["Purchase_Error_ItemPriceNegative"].Value,
+        ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
+        ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
+        ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
+        _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
+    };
+}

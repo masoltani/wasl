@@ -1,0 +1,167 @@
+@page "/achats/rapide"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Quick_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page quick">
+    <h1>@L["Quick_Title"]</h1>
+
+    <ReceiptErrors Errors="_errors" />
+
+    <div class="chips" role="group" aria-label="@L["Purchase_Store"]">
+        @foreach (var name in _topStores)
+        {
+            var store = name;
+            <button type="button" class="chip chip--choice" aria-pressed="@(IsStore(store) ? "true" : "false")" @onclick="() => ChooseStore(store)">@store</button>
+        }
+        <button type="button" class="chip chip--choice" aria-pressed="@(_otherStore ? "true" : "false")" @onclick="ChooseOther">@L["Quick_OtherStore"]</button>
+    </div>
+
+    @if (_otherStore)
+    {
+        <div class="field">
+            <label for="quick-store">@L["Purchase_Store"]</label>
+            <input id="quick-store" type="text" list="quick-stores" autocomplete="off" maxlength="100" @bind="_store" />
+            <datalist id="quick-stores">
+                @foreach (var name in _knownStores)
+                {
+                    <option value="@name"></option>
+                }
+            </datalist>
+        </div>
+    }
+
+    <p class="amount-display" role="status" aria-label="@L["Quick_AmountLabel"]">
+        <span class="amount-display__value @(_entry.IsEmpty ? "amount-display__value--empty" : "")">@_entry.Text</span>
+        <span class="amount-display__unit">€</span>
+    </p>
+
+    <p class="quick__when">
+        <button type="button" class="chip chip--choice" aria-expanded="@(_pickingDate ? "true" : "false")" @onclick="() => _pickingDate = !_pickingDate">@WhenLabel()</button>
+    </p>
+    @if (_pickingDate)
+    {
+        <div class="field">
+            <label for="quick-when">@L["Purchase_When"]</label>
+            <input id="quick-when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
+        </div>
+    }
+
+    <div class="segmented" role="group" aria-label="@L["Purchase_Payment_Method"]">
+        @foreach (var option in _methods)
+        {
+            var method = option;
+            <button type="button" aria-pressed="@(_method == method ? "true" : "false")" @onclick="() => _method = method">
+                <PaymentMethodLabel Method="method" />
+            </button>
+        }
+    </div>
+
+    <div class="keypad">
+        @foreach (var digit in "123456789")
+        {
+            var key = digit;
+            <button type="button" @onclick="() => Press(key)">@key</button>
+        }
+        <button type="button" aria-label="@L["Quick_Comma"]" @onclick="PressComma">,</button>
+        <button type="button" @onclick="() => Press('0')">0</button>
+        <button type="button" aria-label="@L["Quick_Backspace"]" @onclick="Backspace">⌫</button>
+    </div>
+
+    <p>
+        <button type="button" class="button" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(false)">@string.Format(L["Quick_Save"].Value, Money.Format(_entry.Cents))</button>
+        <button type="button" class="button button--secondary" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(true)">@L["Quick_Detail"]</button>
+    </p>
+    <p><a href="achats/complet">@L["Quick_Full"]</a></p>
+</section>
+
+@code {
+    private static readonly PaymentMethod[] _methods =
+        [PaymentMethod.Card, PaymentMethod.Cash, PaymentMethod.MealVoucher, PaymentMethod.Other];
+
+    private AmountEntry _entry = AmountEntry.Empty;
+    private string? _store;
+    private bool _otherStore;
+    private bool _pickingDate;
+    private DateTime _when;
+    private PaymentMethod _method = PaymentMethod.Card;
+    private IReadOnlyList<string> _knownStores = [];
+    private IReadOnlyList<string> _topStores = [];
+    private IReadOnlyList<ReceiptError> _errors = [];
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Clock.GetLocalNow().DateTime;
+        _when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
+        _knownStores = await Purchases.KnownStoresAsync();
+        _topStores = _knownStores.Take(3).ToList();
+    }
+
+    private bool IsStore(string name) =>
+        !_otherStore && string.Equals(_store, name, StringComparison.OrdinalIgnoreCase);
+
+    private void ChooseStore(string name)
+    {
+        _otherStore = false;
+        _store = name;
+    }
+
+    private void ChooseOther()
+    {
+        _otherStore = true;
+        _store = null;
+    }
+
+    private void Press(char digit) => _entry = _entry.Digit(digit);
+
+    private void PressComma() => _entry = _entry.Comma();
+
+    private void Backspace() => _entry = _entry.Backspace();
+
+    private string WhenLabel()
+    {
+        var today = Clock.GetLocalNow().DateTime.Date;
+        var time = _when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        if (_when.Date == today)
+        {
+            return string.Format(L["Quick_Today"].Value, time);
+        }
+
+        if (_when.Date == today.AddDays(-1))
+        {
+            return string.Format(L["Quick_Yesterday"].Value, time);
+        }
+
+        return _when.ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private async Task SaveAsync(bool thenDetail)
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var command = new RecordPurchaseCommand(
+                _store, _when, _entry.Cents / 100m, [new PaymentInput(_method, null)]);
+            var result = await Purchases.RecordAsync(command);
+            _errors = result.Errors;
+
+            if (result.Receipt is { } receipt)
+            {
+                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/articles" : $"achats/{receipt.Id}");
+            }
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

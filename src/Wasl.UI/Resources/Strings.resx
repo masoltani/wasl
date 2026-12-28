@@ -93,7 +93,6 @@
 
   <data name="Nav_Add" xml:space="preserve"><value>Ajouter</value></data>
   <data name="Home_AddPurchase" xml:space="preserve"><value>Saisir un achat</value></data>
-  <data name="Purchase_Title" xml:space="preserve"><value>Saisir un achat</value></data>
   <data name="Purchase_NoReceipt" xml:space="preserve"><value>Achat saisi à la main, sans ticket : aucune photo n'est demandée.</value></data>
   <data name="Purchase_Store" xml:space="preserve"><value>Enseigne</value></data>
   <data name="Purchase_When" xml:space="preserve"><value>Date et heure</value></data>
@@ -242,4 +241,54 @@
   <data name="WhatsNew_Current" xml:space="preserve"><value>Version installée : {0}.</value></data>
   <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
   <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
+  <data name="Detail_BackToHub" xml:space="preserve"><value>Retour à l'ajout d'un achat</value></data>
+  <data name="Detail_Lines" xml:space="preserve"><value>Détailler les articles</value></data>
+  <data name="Full_Title" xml:space="preserve"><value>Formulaire complet</value></data>
+  <data name="Hub_Title" xml:space="preserve"><value>Ajouter un achat</value></data>
+  <data name="Hub_Question" xml:space="preserve"><value>Comment veux-tu l'ajouter ?</value></data>
+  <data name="Hub_Enter" xml:space="preserve"><value>Saisir un achat</value></data>
+  <data name="Hub_Enter_Hint" xml:space="preserve"><value>Enseigne, montant, puis les articles si tu veux</value></data>
+  <data name="Hub_Scan" xml:space="preserve"><value>Scanner un ticket</value></data>
+  <data name="Hub_Import" xml:space="preserve"><value>Importer un fichier</value></data>
+  <data name="Hub_Soon" xml:space="preserve"><value>Bientôt</value></data>
+  <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
+  <data name="Hub_NoReceipt_Hint" xml:space="preserve"><value>Note juste l'enseigne et le montant, tu pourras compléter plus tard.</value></data>
+  <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
+  <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
+  <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
+  <data name="Hub_Recent_Manual" xml:space="preserve"><value>saisi</value></data>
+  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>scanné</value></data>
+  <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
+  <data name="Quick_Title" xml:space="preserve"><value>Achat rapide</value></data>
+  <data name="Quick_OtherStore" xml:space="preserve"><value>Autre…</value></data>
+  <data name="Quick_AmountLabel" xml:space="preserve"><value>Montant de l'achat</value></data>
+  <data name="Quick_Today" xml:space="preserve"><value>Aujourd'hui, {0}</value></data>
+  <data name="Quick_Yesterday" xml:space="preserve"><value>Hier, {0}</value></data>
+  <data name="Quick_Save" xml:space="preserve"><value>Enregistrer {0}</value></data>
+  <data name="Quick_Detail" xml:space="preserve"><value>Enregistrer et détailler les articles</value></data>
+  <data name="Quick_Backspace" xml:space="preserve"><value>Effacer le dernier chiffre</value></data>
+  <data name="Quick_Comma" xml:space="preserve"><value>Virgule</value></data>
+  <data name="Quick_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Formulaire complet</value></data>
+  <data name="Lines_Title" xml:space="preserve"><value>Détail des articles</value></data>
+  <data name="Lines_Empty" xml:space="preserve"><value>Aucun article pour l'instant. Ajoute le premier ci-dessous.</value></data>
+  <data name="Lines_NoGap" xml:space="preserve"><value>✓ Aucun écart</value></data>
+  <data name="Lines_Rest" xml:space="preserve"><value>Reste {0}</value></data>
+  <data name="Lines_Over" xml:space="preserve"><value>Dépasse de {0}</value></data>
+  <data name="Lines_None" xml:space="preserve"><value>Aucun article</value></data>
+  <data name="Lines_Voucher" xml:space="preserve"><value>titre-resto</value></data>
+  <data name="Lines_Discount" xml:space="preserve"><value>remise {0}</value></data>
+  <data name="Lines_Unnamed" xml:space="preserve"><value>Article sans nom</value></data>
+  <data name="Lines_Edit" xml:space="preserve"><value>Modifier {0}</value></data>
+  <data name="Lines_Close" xml:space="preserve"><value>Fermer</value></data>
+  <data name="Lines_Delete" xml:space="preserve"><value>Supprimer</value></data>
+  <data name="Lines_Total" xml:space="preserve"><value>Total de la ligne</value></data>
+  <data name="Lines_Done" xml:space="preserve"><value>Terminer et enregistrer</value></data>
+  <data name="Lines_Cancel" xml:space="preserve"><value>Annuler</value></data>
+  <data name="Lines_Suggest_Title" xml:space="preserve"><value>Suggestions d'articles</value></data>
+  <data name="Lines_Suggest_Here" xml:space="preserve"><value>Dernier prix ici : {0}</value></data>
+  <data name="Lines_Suggest_Elsewhere" xml:space="preserve"><value>Dernier prix : {0} · {1}</value></data>
+  <data name="Lines_Suggest_New" xml:space="preserve"><value>Nouvel article « {0} »</value></data>
+  <data name="Lines_Name" xml:space="preserve"><value>Nom de l'article</value></data>
+  <data name="Lines_AddLine" xml:space="preserve"><value>Ajouter la ligne</value></data>
+  <data name="Lines_Add_Incomplete" xml:space="preserve"><value>Renseigne le nom et le prix de l'article.</value></data>
 </root>

@@ -1,0 +1,18 @@
+@page "/achats/complet"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+
+<PageTitle>@L["Full_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Full_Title"]</h1>
+    <p class="muted">@L["Purchase_NoReceipt"]</p>
+
+    <PurchaseForm Submit="RecordAsync" />
+
+    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+</section>
+
+@code {
+    private Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command) => Purchases.RecordAsync(command);
+}
