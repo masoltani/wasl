@@ -88,4 +88,17 @@ public class DependencyInjectionTests
         first.Should().BeOfType<BrowserUpdateNotifier>();
         second.Should().BeSameAs(first);
     }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_the_secret_cipher()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var cipher = provider.GetService<ISecretCipher>();
+
+        // Assert
+        cipher.Should().BeOfType<BrowserSecretCipher>();
+    }
 }

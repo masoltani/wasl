@@ -75,7 +75,7 @@ Règles de dépendance :
 | Projet | Contenu | Réutilisable par |
 |---|---|---|
 | `Wasl.Domain` | `Entity`, `AppInfo`, puis achats, lignes, produits, alias, familles, règles (cohérence, normalisation), algorithmes (rapprochement flou, optimiseur de courses) | Tous |
-| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
+| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretCipher` | Tous |
 | `Wasl.Client.Core` | `InMemoryRepository<T>`, `DocumentRepository<T>` et `IDocumentStore`, migrations du schéma (`SchemaMigrations`), puis file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
 | `Wasl.Client.Web` | `IndexedDbDocumentStore`, `IndexedDbConnection`, module `wasl-storage.js` | Web seulement |
 | `Wasl.UI` | Pages, composants, mise en page, ressources de traduction, CSS | Web, MAUI Blazor Hybrid |
@@ -89,7 +89,7 @@ Certains services dépendent de la plateforme. Ils sont définis comme interface
 | Interface | Web (PWA) | MAUI |
 |---|---|---|
 | `IDocumentStore` (stockage, sous `IRepository<T>`) | IndexedDB par interopérabilité JavaScript (`Wasl.Client.Web`) | SQLite |
-| `ISecretStore` (clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
+| `ISecretCipher` (chiffrement de la clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
 | `IFilePicker` | `<InputFile>` | `FilePicker` de MAUI |
 | `ICameraService` | `<InputFile capture="environment">` | `MediaPicker` de MAUI |
 | `IShareService` | API Web Share, repli par téléchargement | `Share` de MAUI |
@@ -509,3 +509,14 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Détail des articles** : lignes compactes dépliables en place, zone d'ajout collante en bas (liste de suggestions dans la page, pas de fenêtre), un compteur écarte les réponses de suggestion arrivées dans le désordre, le focus revient sur le nom après chaque ajout.
 - **`ReceiptErrors`** : composant commun d'affichage des erreurs de validation (formulaire complet, achat sans ticket, saisie rapide, détail).
 - **Tests** : `AmountEntryTests`, `TextSearchTests`, `ItemSuggestionTests`. Les écrans Razor ne sont pas testés automatiquement (pas de bUnit dans la solution).
+
+## 23. Configuration de l'IA (US-011)
+
+- **Réglages** : `AppSettings.Ai` (`AiSettings` : préréglage, protocole, adresse, modèle, trois capacités, clé chiffrée). Ils vivent dans la collection locale `settings` : jamais exportés ni synchronisés, donc la clé chiffrée ne quitte pas l'appareil. Pas de migration : les anciens documents reçoivent des valeurs par défaut.
+- **Protocoles** (`AiProtocol`) : `OpenAiCompatible` (`POST {adresse}/chat/completions`, `Authorization: Bearer`) et `AnthropicMessages` (`POST {adresse}/v1/messages`, `x-api-key`, `anthropic-version`, `anthropic-dangerous-direct-browser-access`). Les préréglages (`AiPresets`) ne contiennent que protocole et adresse, **aucun modèle**.
+- **Chiffrement** : contrat `ISecretCipher` (Application), implémenté pour le web par `BrowserSecretCipher` et `wasl-secrets.js` : PBKDF2-SHA-256 (600 000 itérations, sel de 16 octets) puis AES-256-GCM (vecteur de 12 octets), résultat JSON versionné. Un mauvais mot de passe, un contenu modifié ou une version inconnue donnent `null`, pas une exception. WebCrypto n'existe qu'en connexion sécurisée : sinon `SecretCipherException`. Le module n'a aucune dépendance, ne touche ni au réseau ni au stockage ni à la console (test statique). Un hôte MAUI fournira son propre `ISecretCipher` (`SecureStorage`).
+- **`AiConfigService`** : `SaveAsync` (valide l'adresse, le modèle, et la phrase secrète de 8 caractères au moins quand une clé est saisie ; une clé vide garde l'ancienne), `UnlockAsync`, `Lock`, `DeleteKeyAsync`, `TestAsync`. La clé déchiffrée reste en mémoire pour la session (US-012 la lira là). Elle n'est jamais renvoyée à l'interface.
+- **`AiConnectionTester`** : requête minimale, délai de 30 s, adresse https obligatoire (http seulement vers localhost). Résultat : `AiTestOutcome` et code HTTP, jamais de texte du fournisseur. Un appel qui n'aboutit pas est `Blocked` : réseau coupé **ou** CORS, indiscernables depuis un navigateur ; le relais prévu par l'ADR 0004 reste la réponse si un fournisseur refuse les appels directs. Le corps JSON est écrit avec `JsonObject` (sans réflexion, sûr après réduction du code à la publication). Le service worker ne touche jamais aux appels vers un autre domaine.
+- **Écran** : `/plus/ia` (`AiConfig.razor`), lien depuis « Plus ». Les champs de clé et de phrase secrète sont vidés après enregistrement.
+- **Tests** : `AiEndpointTests`, `AiConnectionTesterTests`, `AiConfigServiceTests`, `BrowserSecretCipherTests`, contrôles statiques du module, et dans Chromium `node tools/secrets-browser-test/run.mjs` (11 contrôles : aller-retour UTF-8, mauvaise phrase, contenu modifié, sel et vecteur aléatoires).
+- **Non couvert** : les appels réels vers les fournisseurs (clé et quota nécessaires) ; à vérifier à la main avec chaque préréglage, en particulier l'accès depuis un navigateur.

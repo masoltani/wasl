@@ -1,0 +1,1916 @@
+From 80f9bebf3d9c961c3aad932535fa2227ffb5461a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:40:27 +0000
+Subject: [PATCH] US-011 : configurer mon IA et la tester
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Réglages du fournisseur (protocole, adresse, modèle, capacités), clé d'API
+chiffrée par WebCrypto avec une phrase secrète, test de connexion explicite.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  15 +-
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/AiConfigService.cs       | 197 ++++++++++++
+ src/Wasl.Application/AiConnectionTester.cs    | 137 ++++++++
+ src/Wasl.Application/AiPresets.cs             |  53 +++
+ src/Wasl.Application/DependencyInjection.cs   |   4 +-
+ src/Wasl.Application/ISecretCipher.cs         |  18 ++
+ src/Wasl.Client.Web/BrowserSecretCipher.cs    |  56 ++++
+ src/Wasl.Client.Web/DependencyInjection.cs    |   3 +-
+ .../wwwroot/js/wasl-secrets.js                |  81 +++++
+ src/Wasl.Domain/AiProtocol.cs                 |  11 +
+ src/Wasl.Domain/AiSettings.cs                 |  35 ++
+ src/Wasl.Domain/AppSettings.cs                |   3 +
+ src/Wasl.UI/Pages/AiConfig.razor              | 276 ++++++++++++++++
+ src/Wasl.UI/Pages/More.razor                  |   4 +
+ src/Wasl.UI/Resources/Strings.resx            |  47 +++
+ .../AiConfigServiceTests.cs                   | 303 ++++++++++++++++++
+ .../AiConnectionTesterTests.cs                | 168 ++++++++++
+ .../Wasl.Application.Tests/AiEndpointTests.cs |  56 ++++
+ .../BrowserSecretCipherTests.cs               |  82 +++++
+ .../DependencyInjectionTests.cs               |  13 +
+ tests/Wasl.Web.Tests/StorageModuleTests.cs    |  30 ++
+ tools/secrets-browser-test/run.mjs            |  41 +++
+ 25 files changed, 1633 insertions(+), 5 deletions(-)
+ create mode 100644 src/Wasl.Application/AiConfigService.cs
+ create mode 100644 src/Wasl.Application/AiConnectionTester.cs
+ create mode 100644 src/Wasl.Application/AiPresets.cs
+ create mode 100644 src/Wasl.Application/ISecretCipher.cs
+ create mode 100644 src/Wasl.Client.Web/BrowserSecretCipher.cs
+ create mode 100644 src/Wasl.Client.Web/wwwroot/js/wasl-secrets.js
+ create mode 100644 src/Wasl.Domain/AiProtocol.cs
+ create mode 100644 src/Wasl.Domain/AiSettings.cs
+ create mode 100644 src/Wasl.UI/Pages/AiConfig.razor
+ create mode 100644 tests/Wasl.Application.Tests/AiConfigServiceTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/AiConnectionTesterTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/AiEndpointTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/BrowserSecretCipherTests.cs
+ create mode 100644 tools/secrets-browser-test/run.mjs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 52c27b8..6a88ac7 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Configurer mon IA (US-011) : « Plus » > Intelligence artificielle. Tu choisis ton fournisseur (préréglages ou adresse libre), ton modèle et ses capacités, et tu saisis ta clé : elle est chiffrée sur ton appareil avec une phrase secrète et ne s'affiche plus jamais. Un bouton teste la connexion et explique l'échec (clé refusée, quota, modèle introuvable, réseau ou accès navigateur refusé). Tu peux modifier ou supprimer la clé à tout moment. `AiConfigService`, `AiConnectionTester`, `BrowserSecretCipher`, module `wasl-secrets.js` (contrôle : `tools/secrets-browser-test/run.mjs`).
+ - Ajouter un achat simplement (US-062) : un accueil de l'ajout, une saisie rapide (enseigne en un geste, montant au pavé numérique, date, moyen de paiement) et un détail article par article avec suggestions tirées de tes achats passés, écart avec le total toujours visible. Le formulaire complet reste disponible pour plusieurs moyens de paiement. Scanner et importer arrivent bientôt. `AmountEntry`, `TextSearch`, `PurchaseService.SuggestItemsAsync`.
+ - Mise à jour à la demande (US-010) : bannière « nouvelle version prête » avec Recharger ou Plus tard, activation de la nouvelle version seulement après accord (`SKIP_WAITING`), page « Nouveautés » alimentée par ce journal. `IUpdateNotifier`, `BrowserUpdateNotifier`, `ChangelogParser`, module `wasl-updates.js` (contrôle avec un vrai service worker : `tools/updates-browser-test/run.mjs`).
+ - Sauvegarde et restauration (US-009) : export JSON versionné (achats, lignes, paiements, suppressions), import avec aperçu et fusion par date de modification, jamais de suppression, rappel de sauvegarde réglable sur l'accueil, enregistrement ou partage selon l'appareil. `BackupService`, `IFileSaver`, module `wasl-files.js` (contrôle : `tools/files-browser-test/run.mjs`), migration 2 (collection locale `settings`).
+diff --git a/README.md b/README.md
+index b3b97ed..d821def 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-010 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-011 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 2e5fe00..a4b0ceb 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -75,7 +75,7 @@ Règles de dépendance :
+ | Projet | Contenu | Réutilisable par |
+ |---|---|---|
+ | `Wasl.Domain` | `Entity`, `AppInfo`, puis achats, lignes, produits, alias, familles, règles (cohérence, normalisation), algorithmes (rapprochement flou, optimiseur de courses) | Tous |
+-| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretStore` | Tous |
++| `Wasl.Application` | `IRepository<T>`, `IStorageInitializer`, `StorageStatus`, puis cas d'usage (saisir un achat, valider un brouillon, calculer des statistiques), interfaces `IReceiptExtractor`, `ISyncRemote`, `ISecretCipher` | Tous |
+ | `Wasl.Client.Core` | `InMemoryRepository<T>`, `DocumentRepository<T>` et `IDocumentStore`, migrations du schéma (`SchemaMigrations`), puis file d'envoi, synchronisation, adaptateurs des fournisseurs d'IA | Web, Desktop, MAUI |
+ | `Wasl.Client.Web` | `IndexedDbDocumentStore`, `IndexedDbConnection`, module `wasl-storage.js` | Web seulement |
+ | `Wasl.UI` | Pages, composants, mise en page, ressources de traduction, CSS | Web, MAUI Blazor Hybrid |
+@@ -89,7 +89,7 @@ Certains services dépendent de la plateforme. Ils sont définis comme interface
+ | Interface | Web (PWA) | MAUI |
+ |---|---|---|
+ | `IDocumentStore` (stockage, sous `IRepository<T>`) | IndexedDB par interopérabilité JavaScript (`Wasl.Client.Web`) | SQLite |
+-| `ISecretStore` (clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
++| `ISecretCipher` (chiffrement de la clé d'IA) | WebCrypto, clé dérivée d'une phrase secrète | `SecureStorage` |
+ | `IFilePicker` | `<InputFile>` | `FilePicker` de MAUI |
+ | `ICameraService` | `<InputFile capture="environment">` | `MediaPicker` de MAUI |
+ | `IShareService` | API Web Share, repli par téléchargement | `Share` de MAUI |
+@@ -509,3 +509,14 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Détail des articles** : lignes compactes dépliables en place, zone d'ajout collante en bas (liste de suggestions dans la page, pas de fenêtre), un compteur écarte les réponses de suggestion arrivées dans le désordre, le focus revient sur le nom après chaque ajout.
+ - **`ReceiptErrors`** : composant commun d'affichage des erreurs de validation (formulaire complet, achat sans ticket, saisie rapide, détail).
+ - **Tests** : `AmountEntryTests`, `TextSearchTests`, `ItemSuggestionTests`. Les écrans Razor ne sont pas testés automatiquement (pas de bUnit dans la solution).
++
++## 23. Configuration de l'IA (US-011)
++
++- **Réglages** : `AppSettings.Ai` (`AiSettings` : préréglage, protocole, adresse, modèle, trois capacités, clé chiffrée). Ils vivent dans la collection locale `settings` : jamais exportés ni synchronisés, donc la clé chiffrée ne quitte pas l'appareil. Pas de migration : les anciens documents reçoivent des valeurs par défaut.
++- **Protocoles** (`AiProtocol`) : `OpenAiCompatible` (`POST {adresse}/chat/completions`, `Authorization: Bearer`) et `AnthropicMessages` (`POST {adresse}/v1/messages`, `x-api-key`, `anthropic-version`, `anthropic-dangerous-direct-browser-access`). Les préréglages (`AiPresets`) ne contiennent que protocole et adresse, **aucun modèle**.
++- **Chiffrement** : contrat `ISecretCipher` (Application), implémenté pour le web par `BrowserSecretCipher` et `wasl-secrets.js` : PBKDF2-SHA-256 (600 000 itérations, sel de 16 octets) puis AES-256-GCM (vecteur de 12 octets), résultat JSON versionné. Un mauvais mot de passe, un contenu modifié ou une version inconnue donnent `null`, pas une exception. WebCrypto n'existe qu'en connexion sécurisée : sinon `SecretCipherException`. Le module n'a aucune dépendance, ne touche ni au réseau ni au stockage ni à la console (test statique). Un hôte MAUI fournira son propre `ISecretCipher` (`SecureStorage`).
++- **`AiConfigService`** : `SaveAsync` (valide l'adresse, le modèle, et la phrase secrète de 8 caractères au moins quand une clé est saisie ; une clé vide garde l'ancienne), `UnlockAsync`, `Lock`, `DeleteKeyAsync`, `TestAsync`. La clé déchiffrée reste en mémoire pour la session (US-012 la lira là). Elle n'est jamais renvoyée à l'interface.
++- **`AiConnectionTester`** : requête minimale, délai de 30 s, adresse https obligatoire (http seulement vers localhost). Résultat : `AiTestOutcome` et code HTTP, jamais de texte du fournisseur. Un appel qui n'aboutit pas est `Blocked` : réseau coupé **ou** CORS, indiscernables depuis un navigateur ; le relais prévu par l'ADR 0004 reste la réponse si un fournisseur refuse les appels directs. Le corps JSON est écrit avec `JsonObject` (sans réflexion, sûr après réduction du code à la publication). Le service worker ne touche jamais aux appels vers un autre domaine.
++- **Écran** : `/plus/ia` (`AiConfig.razor`), lien depuis « Plus ». Les champs de clé et de phrase secrète sont vidés après enregistrement.
++- **Tests** : `AiEndpointTests`, `AiConnectionTesterTests`, `AiConfigServiceTests`, `BrowserSecretCipherTests`, contrôles statiques du module, et dans Chromium `node tools/secrets-browser-test/run.mjs` (11 contrôles : aller-retour UTF-8, mauvaise phrase, contenu modifié, sel et vecteur aléatoires).
++- **Non couvert** : les appels réels vers les fournisseurs (clé et quota nécessaires) ; à vérifier à la main avec chaque préréglage, en particulier l'accès depuis un navigateur.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index fb634c0..7e834b3 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -354,6 +354,8 @@ Critères d'acceptation :
+ - Je peux modifier ou supprimer la clé à tout moment.
+ - La clé n'est jamais écrite dans les journaux ni envoyée à un autre service que le fournisseur choisi.
+ 
++Statut : **fait dans la solution fournie.** Choix : « Plus » > Intelligence artificielle ; deux protocoles couvrent les fournisseurs courants (compatible OpenAI, et Anthropic), avec des préréglages (OpenAI, Anthropic, Google Gemini, Mistral, OpenRouter, Ollama sur l'appareil) qui remplissent seulement le protocole et l'adresse : **aucun nom de modèle n'est préenregistré**, ils changent trop vite. La clé est chiffrée (PBKDF2 puis AES-GCM, WebCrypto) avec une phrase secrète d'au moins 8 caractères, que l'application ne garde nulle part ; une fois saisie ou déverrouillée, la clé reste en mémoire jusqu'au rechargement. Elle n'est jamais réaffichée. Les réglages (dont la clé chiffrée) restent dans les réglages locaux, donc hors sauvegarde et hors synchronisation. Le test envoie une requête minimale et distingue : clé refusée, quota, adresse ou modèle introuvable, requête refusée, panne du fournisseur, délai dépassé, et « pas de réponse » (réseau coupé **ou** refus du fournisseur pour un appel depuis un navigateur : le navigateur ne permet pas de les distinguer). L'adresse doit être en https (ou http vers localhost) pour que la clé ne parte jamais en clair. Le test peut se faire avant d'enregistrer.
++
+ ### US-012 — Extraire les données d'un ticket (image)
+ 
+ En tant qu'utilisateur, je veux importer l'image d'un ticket et obtenir ses données afin de voir ce que l'IA lit.
+diff --git a/src/Wasl.Application/AiConfigService.cs b/src/Wasl.Application/AiConfigService.cs
+new file mode 100644
+index 0000000..ba062aa
+--- /dev/null
++++ b/src/Wasl.Application/AiConfigService.cs
+@@ -0,0 +1,197 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Saisie du formulaire de configuration de l'IA. Les champs de clé et de phrase secrète vides valent « inchangé ».</summary>
++public sealed record AiConfigInput(
++    string? PresetId,
++    AiProtocol Protocol,
++    string? Endpoint,
++    string? Model,
++    bool ReadsImages,
++    bool ReadsPdf,
++    bool StructuredOutput,
++    string? ApiKey,
++    string? Passphrase);
++
++public enum AiConfigError
++{
++    EndpointInvalid,
++    ModelMissing,
++
++    /// <summary>Une clé est saisie sans phrase secrète d'au moins <see cref="AiConfigService.MinPassphraseLength"/> caractères.</summary>
++    PassphraseTooShort,
++}
++
++public sealed record AiConfigSaveResult(IReadOnlyList<AiConfigError> Errors)
++{
++    public bool Saved => Errors.Count == 0;
++}
++
++/// <summary>
++/// Réglages de l'IA et clé d'API (US-011). La clé est chiffrée avec une phrase secrète avant d'être écrite, et déchiffrée
++/// seulement à la demande ; une fois déchiffrée (ou saisie), elle reste en mémoire jusqu'au rechargement de l'application.
++/// Elle n'est jamais écrite ailleurs ni envoyée à un autre service que le fournisseur choisi.
++/// </summary>
++public sealed class AiConfigService(
++    IRepository<AppSettings> settings,
++    ISecretCipher cipher,
++    AiConnectionTester tester)
++{
++    public const int MinPassphraseLength = 8;
++
++    private string? _sessionKey;
++
++    /// <summary>La clé est disponible en mémoire pour cette session.</summary>
++    public bool IsUnlocked => _sessionKey is not null;
++
++    /// <summary>Copie des réglages actuels (jamais la clé en clair).</summary>
++    public async Task<AiSettings> GetAsync(CancellationToken cancellationToken = default) =>
++        (await LoadAsync(cancellationToken)).Ai.Copy();
++
++    public async Task<bool> HasKeyAsync(CancellationToken cancellationToken = default) =>
++        (await LoadAsync(cancellationToken)).Ai.EncryptedKey is not null;
++
++    public async Task<AiConfigSaveResult> SaveAsync(AiConfigInput input, CancellationToken cancellationToken = default)
++    {
++        var errors = new List<AiConfigError>();
++        if (!AiEndpoint.IsAcceptable(input.Endpoint))
++        {
++            errors.Add(AiConfigError.EndpointInvalid);
++        }
++
++        if (string.IsNullOrWhiteSpace(input.Model))
++        {
++            errors.Add(AiConfigError.ModelMissing);
++        }
++
++        var newKey = string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey.Trim();
++        if (newKey is not null && (input.Passphrase is null || input.Passphrase.Length < MinPassphraseLength))
++        {
++            errors.Add(AiConfigError.PassphraseTooShort);
++        }
++
++        if (errors.Count > 0)
++        {
++            return new AiConfigSaveResult(errors);
++        }
++
++        var encrypted = newKey is null ? null : await cipher.EncryptAsync(input.Passphrase!, newKey, cancellationToken);
++
++        var current = await LoadAsync(cancellationToken);
++        current.Ai = new AiSettings
++        {
++            PresetId = input.PresetId,
++            Protocol = input.Protocol,
++            Endpoint = input.Endpoint!.Trim(),
++            Model = input.Model!.Trim(),
++            ReadsImages = input.ReadsImages,
++            ReadsPdf = input.ReadsPdf,
++            StructuredOutput = input.StructuredOutput,
++            EncryptedKey = encrypted ?? current.Ai.EncryptedKey,
++        };
++        await settings.UpdateAsync(current, cancellationToken);
++
++        if (newKey is not null)
++        {
++            _sessionKey = newKey;
++        }
++
++        return new AiConfigSaveResult([]);
++    }
++
++    /// <summary>Déchiffre la clé enregistrée. Faux si la phrase secrète est mauvaise ou s'il n'y a pas de clé.</summary>
++    public async Task<bool> UnlockAsync(string? passphrase, CancellationToken cancellationToken = default)
++    {
++        var encrypted = (await LoadAsync(cancellationToken)).Ai.EncryptedKey;
++        if (encrypted is null || string.IsNullOrEmpty(passphrase))
++        {
++            return false;
++        }
++
++        var key = await cipher.DecryptAsync(passphrase, encrypted, cancellationToken);
++        if (key is null)
++        {
++            return false;
++        }
++
++        _sessionKey = key;
++        return true;
++    }
++
++    /// <summary>Oublie la clé en mémoire ; la version chiffrée reste enregistrée.</summary>
++    public void Lock() => _sessionKey = null;
++
++    /// <summary>Supprime la clé enregistrée et celle de la mémoire. Les autres réglages restent.</summary>
++    public async Task DeleteKeyAsync(CancellationToken cancellationToken = default)
++    {
++        var current = await LoadAsync(cancellationToken);
++        current.Ai.EncryptedKey = null;
++        await settings.UpdateAsync(current, cancellationToken);
++        _sessionKey = null;
++    }
++
++    /// <summary>
++    /// Teste les réglages saisis (même non enregistrés). La clé vient, dans l'ordre : du champ saisi, de la mémoire,
++    /// puis de la clé enregistrée si la phrase secrète est saisie.
++    /// </summary>
++    public async Task<AiTestResult> TestAsync(AiConfigInput input, CancellationToken cancellationToken = default)
++    {
++        if (!AiEndpoint.IsAcceptable(input.Endpoint))
++        {
++            return new AiTestResult(AiTestOutcome.InvalidEndpoint);
++        }
++
++        if (string.IsNullOrWhiteSpace(input.Model))
++        {
++            return new AiTestResult(AiTestOutcome.ModelMissing);
++        }
++
++        var key = string.IsNullOrWhiteSpace(input.ApiKey) ? _sessionKey : input.ApiKey.Trim();
++        if (key is null)
++        {
++            var encrypted = (await LoadAsync(cancellationToken)).Ai.EncryptedKey;
++            if (encrypted is null || string.IsNullOrEmpty(input.Passphrase))
++            {
++                return new AiTestResult(AiTestOutcome.NoKey);
++            }
++
++            key = await cipher.DecryptAsync(input.Passphrase, encrypted, cancellationToken);
++            if (key is null)
++            {
++                return new AiTestResult(AiTestOutcome.WrongPassphrase);
++            }
++
++            _sessionKey = key;
++        }
++
++        var tested = new AiSettings
++        {
++            Protocol = input.Protocol,
++            Endpoint = input.Endpoint!.Trim(),
++            Model = input.Model!.Trim(),
++        };
++        return await tester.TestAsync(tested, key, cancellationToken);
++    }
++
++    private async Task<AppSettings> LoadAsync(CancellationToken cancellationToken)
++    {
++        var existing = await settings.GetAsync(AppSettings.SingletonId, cancellationToken);
++        if (existing is not null)
++        {
++            return existing;
++        }
++
++        try
++        {
++            var created = new AppSettings();
++            await settings.AddAsync(created, cancellationToken);
++            return created;
++        }
++        catch (InvalidOperationException)
++        {
++            return await settings.GetAsync(AppSettings.SingletonId, cancellationToken)
++                ?? throw new InvalidOperationException("Réglages locaux illisibles.");
++        }
++    }
++}
+diff --git a/src/Wasl.Application/AiConnectionTester.cs b/src/Wasl.Application/AiConnectionTester.cs
+new file mode 100644
+index 0000000..bf72063
+--- /dev/null
++++ b/src/Wasl.Application/AiConnectionTester.cs
+@@ -0,0 +1,137 @@
++using System.Net;
++using System.Text;
++using System.Text.Json.Nodes;
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Résultat d'un test de connexion à l'IA. Jamais de texte venant du fournisseur ni de la clé.</summary>
++public enum AiTestOutcome
++{
++    Success,
++    InvalidEndpoint,
++    ModelMissing,
++    NoKey,
++    WrongPassphrase,
++
++    /// <summary>Clé refusée (401 ou 403).</summary>
++    KeyRejected,
++
++    /// <summary>Quota ou débit dépassé (429), ou paiement requis (402).</summary>
++    QuotaOrRateLimit,
++
++    /// <summary>Adresse ou modèle inconnu (404).</summary>
++    NotFound,
++
++    /// <summary>Requête refusée (400 ou 422) : en général le nom du modèle ou ses options.</summary>
++    BadRequest,
++
++    ServerError,
++
++    /// <summary>Pas de réponse : réseau coupé, ou le fournisseur refuse les appels depuis un navigateur (CORS). Le navigateur ne permet pas de distinguer les deux.</summary>
++    Blocked,
++
++    Timeout,
++
++    /// <summary>Autre code de réponse.</summary>
++    Unexpected,
++}
++
++public sealed record AiTestResult(AiTestOutcome Outcome, int? HttpStatus = null)
++{
++    public bool IsSuccess => Outcome == AiTestOutcome.Success;
++}
++
++/// <summary>Envoie une requête minimale au fournisseur pour vérifier l'adresse, le modèle et la clé.</summary>
++public sealed class AiConnectionTester(HttpClient http, TimeSpan? timeout = null)
++{
++    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
++
++    public async Task<AiTestResult> TestAsync(AiSettings settings, string apiKey, CancellationToken cancellationToken = default)
++    {
++        if (!AiEndpoint.IsAcceptable(settings.Endpoint))
++        {
++            return new AiTestResult(AiTestOutcome.InvalidEndpoint);
++        }
++
++        if (string.IsNullOrWhiteSpace(settings.Model))
++        {
++            return new AiTestResult(AiTestOutcome.ModelMissing);
++        }
++
++        if (string.IsNullOrWhiteSpace(apiKey))
++        {
++            return new AiTestResult(AiTestOutcome.NoKey);
++        }
++
++        using var request = BuildRequest(settings, apiKey.Trim());
++        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
++        limit.CancelAfter(timeout ?? DefaultTimeout);
++
++        try
++        {
++            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
++            return new AiTestResult(Classify(response.StatusCode), (int)response.StatusCode);
++        }
++        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
++        {
++            return new AiTestResult(AiTestOutcome.Timeout);
++        }
++        catch (HttpRequestException)
++        {
++            return new AiTestResult(AiTestOutcome.Blocked);
++        }
++    }
++
++    internal static HttpRequestMessage BuildRequest(AiSettings settings, string apiKey)
++    {
++        var baseUrl = settings.Endpoint!.Trim().TrimEnd('/');
++        var model = settings.Model!.Trim();
++
++        if (settings.Protocol == AiProtocol.AnthropicMessages)
++        {
++            var anthropic = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/messages")
++            {
++                Content = Json(new JsonObject
++                {
++                    ["model"] = model,
++                    ["max_tokens"] = 16,
++                    ["messages"] = Messages(),
++                }),
++            };
++            anthropic.Headers.TryAddWithoutValidation("x-api-key", apiKey);
++            anthropic.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
++            anthropic.Headers.TryAddWithoutValidation("anthropic-dangerous-direct-browser-access", "true");
++            return anthropic;
++        }
++
++        var openAi = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
++        {
++            Content = Json(new JsonObject
++            {
++                ["model"] = model,
++                ["messages"] = Messages(),
++            }),
++        };
++        openAi.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
++        return openAi;
++    }
++
++    internal static AiTestOutcome Classify(HttpStatusCode status) => (int)status switch
++    {
++        >= 200 and < 300 => AiTestOutcome.Success,
++        401 or 403 => AiTestOutcome.KeyRejected,
++        402 or 429 => AiTestOutcome.QuotaOrRateLimit,
++        404 => AiTestOutcome.NotFound,
++        400 or 422 => AiTestOutcome.BadRequest,
++        >= 500 => AiTestOutcome.ServerError,
++        _ => AiTestOutcome.Unexpected,
++    };
++
++    private static JsonArray Messages() =>
++        [new JsonObject { ["role"] = "user", ["content"] = "Réponds seulement : ok" }];
++
++    // JsonObject s'écrit sans réflexion : sûr même quand l'application est réduite à la publication.
++    private static StringContent Json(JsonObject body) =>
++        new(body.ToJsonString(), Encoding.UTF8, "application/json");
++}
+diff --git a/src/Wasl.Application/AiPresets.cs b/src/Wasl.Application/AiPresets.cs
+new file mode 100644
+index 0000000..d4c444a
+--- /dev/null
++++ b/src/Wasl.Application/AiPresets.cs
+@@ -0,0 +1,53 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Préréglage de fournisseur : pré-remplit le protocole et l'adresse. Le modèle reste au choix de l'utilisateur.</summary>
++public sealed record AiPreset(string Id, string Name, AiProtocol Protocol, string Endpoint);
++
++/// <summary>
++/// Fournisseurs courants, proposés sans être imposés. Aucun nom de modèle n'est enregistré ici : ils changent
++/// trop souvent. L'utilisateur peut toujours choisir « Personnalisé » et tout saisir.
++/// </summary>
++public static class AiPresets
++{
++    public const string CustomId = "custom";
++
++    public static IReadOnlyList<AiPreset> All { get; } =
++    [
++        new("openai", "OpenAI", AiProtocol.OpenAiCompatible, "https://api.openai.com/v1"),
++        new("anthropic", "Anthropic", AiProtocol.AnthropicMessages, "https://api.anthropic.com"),
++        new("gemini", "Google Gemini", AiProtocol.OpenAiCompatible, "https://generativelanguage.googleapis.com/v1beta/openai"),
++        new("mistral", "Mistral", AiProtocol.OpenAiCompatible, "https://api.mistral.ai/v1"),
++        new("openrouter", "OpenRouter", AiProtocol.OpenAiCompatible, "https://openrouter.ai/api/v1"),
++        new("ollama", "Ollama (sur cet appareil)", AiProtocol.OpenAiCompatible, "http://localhost:11434/v1"),
++    ];
++
++    public static AiPreset? Find(string? id) => All.FirstOrDefault(preset => preset.Id == id);
++}
++
++/// <summary>Contrôle de l'adresse de l'API : la clé ne part jamais en clair sur le réseau.</summary>
++public static class AiEndpoint
++{
++    /// <summary>Adresse https, ou http vers cet appareil (localhost) pour un modèle local.</summary>
++    public static bool IsAcceptable(string? endpoint)
++    {
++        if (string.IsNullOrWhiteSpace(endpoint) || !Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out var uri))
++        {
++            return false;
++        }
++
++        if (!string.IsNullOrEmpty(uri.UserInfo))
++        {
++            return false;
++        }
++
++        if (uri.Scheme == Uri.UriSchemeHttps)
++        {
++            return true;
++        }
++
++        return uri.Scheme == Uri.UriSchemeHttp
++            && (uri.Host is "localhost" or "127.0.0.1" or "[::1]" or "::1");
++    }
++}
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index ef2a2c3..27e5ac5 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -6,12 +6,14 @@ public static class DependencyInjection
+ {
+     /// <summary>
+     /// Enregistre les services de la couche application. Elle attend de l'hôte un <see cref="TimeProvider"/>
+-    /// (fourni par <c>AddWaslClientCore</c>) et un <c>IRepository&lt;Receipt&gt;</c>.
++    /// (fourni par <c>AddWaslClientCore</c>) et un <c>IRepository&lt;Receipt&gt;</c>, un <c>IRepository&lt;AppSettings&gt;</c> et un <see cref="ISecretCipher"/> (fourni par l'hôte).
+     /// </summary>
+     public static IServiceCollection AddWaslApplication(this IServiceCollection services)
+     {
+         services.AddSingleton<PurchaseService>();
+         services.AddSingleton<SpendingService>();
++        services.AddSingleton(provider => new AiConnectionTester(provider.GetService<HttpClient>() ?? new HttpClient()));
++        services.AddSingleton<AiConfigService>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Application/ISecretCipher.cs b/src/Wasl.Application/ISecretCipher.cs
+new file mode 100644
+index 0000000..9f8a884
+--- /dev/null
++++ b/src/Wasl.Application/ISecretCipher.cs
+@@ -0,0 +1,18 @@
++namespace Wasl.Application;
++
++/// <summary>Le chiffrement n'a pas pu se faire (par exemple WebCrypto indisponible hors connexion sécurisée).</summary>
++public sealed class SecretCipherException(string message, Exception? inner = null) : Exception(message, inner);
++
++/// <summary>
++/// Chiffre un secret (la clé d'IA) avec une phrase secrète. Fourni par l'hôte : WebCrypto sur le web,
++/// <c>SecureStorage</c> sur MAUI. Le résultat est un texte opaque que seul <see cref="DecryptAsync"/> sait relire.
++/// </summary>
++public interface ISecretCipher
++{
++    /// <exception cref="SecretCipherException">Chiffrement indisponible.</exception>
++    Task<string> EncryptAsync(string passphrase, string plaintext, CancellationToken cancellationToken = default);
++
++    /// <summary>Texte d'origine, ou null si la phrase secrète est mauvaise ou si le contenu est illisible.</summary>
++    /// <exception cref="SecretCipherException">Chiffrement indisponible.</exception>
++    Task<string?> DecryptAsync(string passphrase, string encrypted, CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Client.Web/BrowserSecretCipher.cs b/src/Wasl.Client.Web/BrowserSecretCipher.cs
+new file mode 100644
+index 0000000..ddf77ad
+--- /dev/null
++++ b/src/Wasl.Client.Web/BrowserSecretCipher.cs
+@@ -0,0 +1,56 @@
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web;
++
++/// <summary>Chiffre la clé d'IA avec WebCrypto (module <c>wasl-secrets.js</c>) : PBKDF2 pour la phrase secrète, AES-GCM pour le contenu.</summary>
++internal sealed class BrowserSecretCipher(IJSRuntime js) : ISecretCipher, IAsyncDisposable
++{
++    internal const string ModulePath = "./_content/Wasl.Client.Web/js/wasl-secrets.js";
++
++    private IJSObjectReference? _module;
++
++    public async Task<string> EncryptAsync(string passphrase, string plaintext, CancellationToken cancellationToken = default)
++    {
++        try
++        {
++            var module = await GetModuleAsync(cancellationToken);
++            return await module.InvokeAsync<string>("encrypt", cancellationToken, passphrase, plaintext);
++        }
++        catch (JSException exception)
++        {
++            throw new SecretCipherException("Le chiffrement est indisponible sur cet appareil.", exception);
++        }
++    }
++
++    public async Task<string?> DecryptAsync(string passphrase, string encrypted, CancellationToken cancellationToken = default)
++    {
++        try
++        {
++            var module = await GetModuleAsync(cancellationToken);
++            return await module.InvokeAsync<string?>("decrypt", cancellationToken, passphrase, encrypted);
++        }
++        catch (JSException exception)
++        {
++            throw new SecretCipherException("Le chiffrement est indisponible sur cet appareil.", exception);
++        }
++    }
++
++    private async Task<IJSObjectReference> GetModuleAsync(CancellationToken cancellationToken) =>
++        _module ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
++
++    public async ValueTask DisposeAsync()
++    {
++        if (_module is not null)
++        {
++            try
++            {
++                await _module.DisposeAsync();
++            }
++            catch (JSDisconnectedException)
++            {
++                // Le navigateur est déjà fermé : rien à libérer.
++            }
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Web/DependencyInjection.cs b/src/Wasl.Client.Web/DependencyInjection.cs
+index 40a9434..a16461c 100644
+--- a/src/Wasl.Client.Web/DependencyInjection.cs
++++ b/src/Wasl.Client.Web/DependencyInjection.cs
+@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
+ public static class DependencyInjection
+ {
+     /// <summary>
+-    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage) et la détection des mises à jour de la PWA.
++    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage), la détection des mises à jour de la PWA et le chiffrement de la clé d'IA (WebCrypto).
+     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
+     /// </summary>
+     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
+@@ -18,6 +18,7 @@ public static class DependencyInjection
+         services.TryAddSingleton<IDocumentStore, IndexedDbDocumentStore>();
+         services.TryAddSingleton<IFileSaver, BrowserFileSaver>();
+         services.TryAddSingleton<IUpdateNotifier, BrowserUpdateNotifier>();
++        services.TryAddSingleton<ISecretCipher, BrowserSecretCipher>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Client.Web/wwwroot/js/wasl-secrets.js b/src/Wasl.Client.Web/wwwroot/js/wasl-secrets.js
+new file mode 100644
+index 0000000..f884deb
+--- /dev/null
++++ b/src/Wasl.Client.Web/wwwroot/js/wasl-secrets.js
+@@ -0,0 +1,81 @@
++// Chiffrement d'un secret (la clé d'IA) avec une phrase secrète, par WebCrypto. Aucune dépendance externe.
++// PBKDF2-SHA-256 (sel aléatoire) pour dériver la clé, AES-256-GCM (vecteur aléatoire) pour chiffrer.
++// Chargé à la demande par BrowserSecretCipher.cs. Le résultat est un texte JSON opaque, versionné.
++
++const VERSION = 1;
++const ITERATIONS = 600000;
++const encoder = new TextEncoder();
++const decoder = new TextDecoder();
++
++function subtle() {
++  const api = globalThis.crypto && globalThis.crypto.subtle;
++  if (!api) {
++    // WebCrypto n'existe qu'en connexion sécurisée (https ou localhost).
++    throw new Error("WebCrypto indisponible");
++  }
++
++  return api;
++}
++
++function toBase64(bytes) {
++  let binary = "";
++  for (let i = 0; i < bytes.length; i++) {
++    binary += String.fromCharCode(bytes[i]);
++  }
++
++  return btoa(binary);
++}
++
++function fromBase64(text) {
++  const binary = atob(text);
++  const bytes = new Uint8Array(binary.length);
++  for (let i = 0; i < binary.length; i++) {
++    bytes[i] = binary.charCodeAt(i);
++  }
++
++  return bytes;
++}
++
++async function deriveKey(passphrase, salt, iterations) {
++  const material = await subtle().importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
++  return subtle().deriveKey(
++    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
++    material,
++    { name: "AES-GCM", length: 256 },
++    false,
++    ["encrypt", "decrypt"]);
++}
++
++/** Chiffre le texte. Renvoie un texte JSON opaque (version, itérations, sel, vecteur, données en base64). */
++export async function encrypt(passphrase, plaintext) {
++  const salt = crypto.getRandomValues(new Uint8Array(16));
++  const iv = crypto.getRandomValues(new Uint8Array(12));
++  const key = await deriveKey(passphrase, salt, ITERATIONS);
++  const data = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv }, key, encoder.encode(plaintext)));
++  return JSON.stringify({ v: VERSION, i: ITERATIONS, s: toBase64(salt), n: toBase64(iv), d: toBase64(data) });
++}
++
++/** Déchiffre. Renvoie le texte, ou null si la phrase secrète est mauvaise ou si le contenu est illisible. */
++export async function decrypt(passphrase, encrypted) {
++  let blob;
++  try {
++    blob = JSON.parse(encrypted);
++    if (blob.v !== VERSION || !Number.isInteger(blob.i) || blob.i < 1 || blob.i > 10000000) {
++      return null;
++    }
++  } catch {
++    return null;
++  }
++
++  try {
++    const key = await deriveKey(passphrase, fromBase64(blob.s), blob.i);
++    const data = await subtle().decrypt({ name: "AES-GCM", iv: fromBase64(blob.n) }, key, fromBase64(blob.d));
++    return decoder.decode(data);
++  } catch (error) {
++    if (error && error.message === "WebCrypto indisponible") {
++      throw error;
++    }
++
++    return null;
++  }
++}
+diff --git a/src/Wasl.Domain/AiProtocol.cs b/src/Wasl.Domain/AiProtocol.cs
+new file mode 100644
+index 0000000..e55b16b
+--- /dev/null
++++ b/src/Wasl.Domain/AiProtocol.cs
+@@ -0,0 +1,11 @@
++namespace Wasl.Domain;
++
++/// <summary>Façon de parler au fournisseur d'IA. Deux protocoles couvrent la plupart des services.</summary>
++public enum AiProtocol
++{
++    /// <summary>API « chat completions » compatible OpenAI (OpenAI, Mistral, Gemini, OpenRouter, Ollama…). Clé en <c>Authorization: Bearer</c>.</summary>
++    OpenAiCompatible,
++
++    /// <summary>API « messages » d'Anthropic. Clé en <c>x-api-key</c>.</summary>
++    AnthropicMessages,
++}
+diff --git a/src/Wasl.Domain/AiSettings.cs b/src/Wasl.Domain/AiSettings.cs
+new file mode 100644
+index 0000000..b935499
+--- /dev/null
++++ b/src/Wasl.Domain/AiSettings.cs
+@@ -0,0 +1,35 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Réglages de l'IA choisie par l'utilisateur (US-011). Aucun fournisseur ni modèle n'est imposé.
++/// Vit dans <see cref="AppSettings"/> : propre à l'appareil, jamais exporté ni synchronisé.
++/// </summary>
++public sealed class AiSettings
++{
++    /// <summary>Préréglage choisi (« openai », « custom »…), pour réafficher le formulaire. Vide : aucun.</summary>
++    public string? PresetId { get; set; }
++
++    public AiProtocol Protocol { get; set; } = AiProtocol.OpenAiCompatible;
++
++    /// <summary>Adresse de base de l'API (https, ou http vers cet appareil pour un modèle local).</summary>
++    public string? Endpoint { get; set; }
++
++    public string? Model { get; set; }
++
++    /// <summary>Le modèle sait lire des images.</summary>
++    public bool ReadsImages { get; set; }
++
++    /// <summary>Le modèle sait lire des PDF.</summary>
++    public bool ReadsPdf { get; set; }
++
++    /// <summary>Le modèle sait répondre selon un schéma JSON imposé.</summary>
++    public bool StructuredOutput { get; set; }
++
++    /// <summary>
++    /// Clé d'API chiffrée (texte opaque produit par le chiffrement de l'hôte). Jamais la clé en clair.
++    /// Null : aucune clé enregistrée.
++    /// </summary>
++    public string? EncryptedKey { get; set; }
++
++    public AiSettings Copy() => (AiSettings)MemberwiseClone();
++}
+diff --git a/src/Wasl.Domain/AppSettings.cs b/src/Wasl.Domain/AppSettings.cs
+index dc58ff3..3cf0c33 100644
+--- a/src/Wasl.Domain/AppSettings.cs
++++ b/src/Wasl.Domain/AppSettings.cs
+@@ -22,4 +22,7 @@ public sealed class AppSettings : Entity
+ 
+     /// <summary>Le rappel est reporté jusqu'à cette date (bouton « Plus tard »).</summary>
+     public DateTimeOffset? ReminderSnoozedUntil { get; set; }
++
++    /// <summary>IA choisie pour lire les tickets (US-011). La clé y est chiffrée ; ce document n'est jamais exporté.</summary>
++    public AiSettings Ai { get; set; } = new();
+ }
+diff --git a/src/Wasl.UI/Pages/AiConfig.razor b/src/Wasl.UI/Pages/AiConfig.razor
+new file mode 100644
+index 0000000..ac99c07
+--- /dev/null
++++ b/src/Wasl.UI/Pages/AiConfig.razor
+@@ -0,0 +1,276 @@
++@page "/plus/ia"
++@inject IStringLocalizer<Strings> L
++@inject AiConfigService Config
++
++<PageTitle>@L["Ai_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Ai_Title"]</h1>
++    <p class="muted">@L["Ai_Intro"]</p>
++    <p class="notice">@L["Ai_Privacy"]</p>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else
++    {
++        @if (_message is not null)
++        {
++            <p class="notice notice--ok" role="status">@_message</p>
++        }
++
++        @if (_errors.Count > 0)
++        {
++            <ul class="notice notice--error" role="alert">
++                @foreach (var error in _errors)
++                {
++                    <li>@ErrorText(error)</li>
++                }
++            </ul>
++        }
++
++        @if (_problem is not null)
++        {
++            <p class="notice notice--error" role="alert">@_problem</p>
++        }
++
++        <form class="form" @onsubmit="SaveAsync">
++            <div class="field">
++                <label for="ai-preset">@L["Ai_Preset"]</label>
++                <select id="ai-preset" @bind="_presetId" @bind:after="PresetChanged">
++                    @foreach (var preset in AiPresets.All)
++                    {
++                        <option value="@preset.Id">@preset.Name</option>
++                    }
++                    <option value="@AiPresets.CustomId">@L["Ai_Preset_Custom"]</option>
++                </select>
++            </div>
++
++            <div class="field">
++                <label for="ai-protocol">@L["Ai_Protocol"]</label>
++                <select id="ai-protocol" @bind="_protocol">
++                    <option value="@AiProtocol.OpenAiCompatible">@L["Ai_Protocol_OpenAi"]</option>
++                    <option value="@AiProtocol.AnthropicMessages">@L["Ai_Protocol_Anthropic"]</option>
++                </select>
++            </div>
++
++            <div class="field">
++                <label for="ai-endpoint">@L["Ai_Endpoint"]</label>
++                <input id="ai-endpoint" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" @bind="_endpoint" />
++            </div>
++
++            <div class="field">
++                <label for="ai-model">@L["Ai_Model"]</label>
++                <input id="ai-model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="150" @bind="_model" />
++            </div>
++
++            <fieldset class="field">
++                <legend>@L["Ai_Capabilities"]</legend>
++                <label class="check"><input type="checkbox" @bind="_readsImages" /> @L["Ai_Cap_Images"]</label>
++                <label class="check"><input type="checkbox" @bind="_readsPdf" /> @L["Ai_Cap_Pdf"]</label>
++                <label class="check"><input type="checkbox" @bind="_structured" /> @L["Ai_Cap_Structured"]</label>
++            </fieldset>
++
++            <div class="field">
++                <label for="ai-key">@L["Ai_Key"]</label>
++                <input id="ai-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" @bind="_apiKey" />
++                <p class="muted">@KeyStatus()</p>
++            </div>
++
++            <div class="field">
++                <label for="ai-passphrase">@L["Ai_Passphrase"]</label>
++                <input id="ai-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
++                <p class="muted">@string.Format(L["Ai_Passphrase_Hint"].Value, AiConfigService.MinPassphraseLength)</p>
++            </div>
++
++            <p>
++                <button type="submit" class="button" disabled="@_busy">@L["Ai_Save"]</button>
++                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="TestAsync">@(_testing ? L["Ai_Testing"].Value : L["Ai_Test"].Value)</button>
++            </p>
++        </form>
++
++        @if (_hasKey)
++        {
++            @if (_confirmingDelete)
++            {
++                <div class="notice notice--error" role="alertdialog" aria-labelledby="ai-delete-title">
++                    <p id="ai-delete-title">@L["Ai_DeleteKey_Confirm"]</p>
++                    <button type="button" class="button" @onclick="DeleteKeyAsync">@L["Ai_DeleteKey_Yes"]</button>
++                    <button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = false">@L["Ai_DeleteKey_No"]</button>
++                </div>
++            }
++            else
++            {
++                <p><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></p>
++            }
++        }
++
++        <p><a href="plus">@L["Detail_BackToMore"]</a></p>
++    }
++</section>
++
++@code {
++    private string _presetId = AiPresets.CustomId;
++    private AiProtocol _protocol = AiProtocol.OpenAiCompatible;
++    private string? _endpoint;
++    private string? _model;
++    private bool _readsImages;
++    private bool _readsPdf;
++    private bool _structured;
++    private string? _apiKey;
++    private string? _passphrase;
++
++    private bool _loading = true;
++    private bool _hasKey;
++    private bool _busy;
++    private bool _testing;
++    private bool _confirmingDelete;
++    private string? _message;
++    private string? _problem;
++    private IReadOnlyList<AiConfigError> _errors = [];
++
++    protected override async Task OnInitializedAsync()
++    {
++        var saved = await Config.GetAsync();
++        _presetId = saved.PresetId ?? AiPresets.CustomId;
++        _protocol = saved.Protocol;
++        _endpoint = saved.Endpoint;
++        _model = saved.Model;
++        _readsImages = saved.ReadsImages;
++        _readsPdf = saved.ReadsPdf;
++        _structured = saved.StructuredOutput;
++        _hasKey = saved.EncryptedKey is not null;
++        _loading = false;
++    }
++
++    private void PresetChanged()
++    {
++        if (AiPresets.Find(_presetId) is { } preset)
++        {
++            _protocol = preset.Protocol;
++            _endpoint = preset.Endpoint;
++        }
++    }
++
++    private AiConfigInput BuildInput() =>
++        new(_presetId, _protocol, _endpoint, _model, _readsImages, _readsPdf, _structured, _apiKey, _passphrase);
++
++    private string KeyStatus()
++    {
++        if (!_hasKey)
++        {
++            return L["Ai_Key_Hint_None"].Value;
++        }
++
++        return Config.IsUnlocked ? L["Ai_Key_Unlocked"].Value : L["Ai_Key_Hint_Saved"].Value;
++    }
++
++    private string ErrorText(AiConfigError error) => error switch
++    {
++        AiConfigError.EndpointInvalid => L["Ai_Result_InvalidEndpoint"].Value,
++        AiConfigError.ModelMissing => L["Ai_Result_ModelMissing"].Value,
++        _ => string.Format(L["Ai_Error_Passphrase"].Value, AiConfigService.MinPassphraseLength),
++    };
++
++    private string ResultText(AiTestResult result)
++    {
++        var status = result.HttpStatus?.ToString() ?? string.Empty;
++        return result.Outcome switch
++        {
++            AiTestOutcome.Success => L["Ai_Result_Success"].Value,
++            AiTestOutcome.InvalidEndpoint => L["Ai_Result_InvalidEndpoint"].Value,
++            AiTestOutcome.ModelMissing => L["Ai_Result_ModelMissing"].Value,
++            AiTestOutcome.NoKey => L["Ai_Result_NoKey"].Value,
++            AiTestOutcome.WrongPassphrase => L["Ai_Result_WrongPassphrase"].Value,
++            AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, status),
++            AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, status),
++            AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, status),
++            AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, status),
++            AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, status),
++            AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
++            AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
++            _ => string.Format(L["Ai_Result_Unexpected"].Value, status),
++        };
++    }
++
++    private void ClearMessages()
++    {
++        _message = null;
++        _problem = null;
++        _errors = [];
++    }
++
++    private async Task SaveAsync()
++    {
++        if (_busy)
++        {
++            return;
++        }
++
++        ClearMessages();
++        _busy = true;
++        try
++        {
++            var result = await Config.SaveAsync(BuildInput());
++            _errors = result.Errors;
++            if (result.Saved)
++            {
++                _hasKey = await Config.HasKeyAsync();
++                _apiKey = null;
++                _passphrase = null;
++                _message = L["Ai_Saved"].Value;
++            }
++        }
++        catch (SecretCipherException)
++        {
++            _problem = L["Ai_Error_Cipher"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task TestAsync()
++    {
++        if (_busy)
++        {
++            return;
++        }
++
++        ClearMessages();
++        _busy = true;
++        _testing = true;
++        try
++        {
++            var result = await Config.TestAsync(BuildInput());
++            if (result.IsSuccess)
++            {
++                _message = ResultText(result);
++            }
++            else
++            {
++                _problem = ResultText(result);
++            }
++        }
++        catch (SecretCipherException)
++        {
++            _problem = L["Ai_Error_Cipher"].Value;
++        }
++        finally
++        {
++            _testing = false;
++            _busy = false;
++        }
++    }
++
++    private async Task DeleteKeyAsync()
++    {
++        ClearMessages();
++        await Config.DeleteKeyAsync();
++        _hasKey = false;
++        _confirmingDelete = false;
++        _message = L["Ai_KeyDeleted"].Value;
++    }
++}
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index d2ac0a9..2750882 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -21,6 +21,10 @@
+     <p class="muted">@L["More_Backup_Hint"]</p>
+     <p><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></p>
+ 
++    <h2>@L["Ai_Title"]</h2>
++    <p class="muted">@L["More_Ai_Hint"]</p>
++    <p><a class="button" href="plus/ia">@L["More_Ai_Link"]</a></p>
++
+     <h2>@L["Storage_Title"]</h2>
+     <dl class="facts">
+         <dt>@L["Storage_Persistence"]</dt>
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 4350ab6..15b92dd 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -291,4 +291,51 @@
+   <data name="Lines_Name" xml:space="preserve"><value>Nom de l'article</value></data>
+   <data name="Lines_AddLine" xml:space="preserve"><value>Ajouter la ligne</value></data>
+   <data name="Lines_Add_Incomplete" xml:space="preserve"><value>Renseigne le nom et le prix de l'article.</value></data>
++  <data name="Detail_BackToMore" xml:space="preserve"><value>Retour à « Plus »</value></data>
++  <data name="More_Ai_Hint" xml:space="preserve"><value>Ton fournisseur d'IA, ton modèle et ta clé pour lire les tickets.</value></data>
++  <data name="More_Ai_Link" xml:space="preserve"><value>Configurer mon IA</value></data>
++  <data name="Ai_Title" xml:space="preserve"><value>Intelligence artificielle</value></data>
++  <data name="Ai_Intro" xml:space="preserve"><value>Choisis l'IA qui lira tes tickets, avec ta propre clé. Aucun fournisseur ni modèle n'est imposé.</value></data>
++  <data name="Ai_Privacy" xml:space="preserve"><value>Les tickets que tu enverras à l'IA partent chez le fournisseur choisi, avec ta clé. Ta clé reste chiffrée sur cet appareil : elle n'est ni exportée, ni envoyée ailleurs.</value></data>
++  <data name="Ai_Preset" xml:space="preserve"><value>Fournisseur</value></data>
++  <data name="Ai_Preset_Custom" xml:space="preserve"><value>Personnalisé</value></data>
++  <data name="Ai_Protocol" xml:space="preserve"><value>Protocole</value></data>
++  <data name="Ai_Protocol_OpenAi" xml:space="preserve"><value>Compatible OpenAI</value></data>
++  <data name="Ai_Protocol_Anthropic" xml:space="preserve"><value>Anthropic (messages)</value></data>
++  <data name="Ai_Endpoint" xml:space="preserve"><value>Adresse de l'API</value></data>
++  <data name="Ai_Model" xml:space="preserve"><value>Nom du modèle</value></data>
++  <data name="Ai_Capabilities" xml:space="preserve"><value>Capacités du modèle</value></data>
++  <data name="Ai_Cap_Images" xml:space="preserve"><value>Lit les images</value></data>
++  <data name="Ai_Cap_Pdf" xml:space="preserve"><value>Lit les PDF</value></data>
++  <data name="Ai_Cap_Structured" xml:space="preserve"><value>Répond selon un schéma JSON</value></data>
++  <data name="Ai_Key" xml:space="preserve"><value>Clé d'API</value></data>
++  <data name="Ai_Key_Hint_None" xml:space="preserve"><value>Aucune clé enregistrée.</value></data>
++  <data name="Ai_Key_Hint_Saved" xml:space="preserve"><value>Une clé est enregistrée, chiffrée sur cet appareil. Laisse ce champ vide pour la garder.</value></data>
++  <data name="Ai_Key_Unlocked" xml:space="preserve"><value>Une clé est enregistrée et déverrouillée pour cette session.</value></data>
++  <data name="Ai_Passphrase" xml:space="preserve"><value>Phrase secrète</value></data>
++  <data name="Ai_Passphrase_Hint" xml:space="preserve"><value>Elle chiffre ta clé sur cet appareil ({0} caractères au minimum). Elle n'est enregistrée nulle part : si tu l'oublies, saisis ta clé de nouveau.</value></data>
++  <data name="Ai_Save" xml:space="preserve"><value>Enregistrer</value></data>
++  <data name="Ai_Test" xml:space="preserve"><value>Tester la connexion</value></data>
++  <data name="Ai_Testing" xml:space="preserve"><value>Test en cours…</value></data>
++  <data name="Ai_DeleteKey" xml:space="preserve"><value>Supprimer la clé</value></data>
++  <data name="Ai_DeleteKey_Confirm" xml:space="preserve"><value>Supprimer la clé enregistrée ? Les autres réglages restent.</value></data>
++  <data name="Ai_DeleteKey_Yes" xml:space="preserve"><value>Oui, supprimer</value></data>
++  <data name="Ai_DeleteKey_No" xml:space="preserve"><value>Non</value></data>
++  <data name="Ai_Saved" xml:space="preserve"><value>Réglages enregistrés.</value></data>
++  <data name="Ai_KeyDeleted" xml:space="preserve"><value>Clé supprimée.</value></data>
++  <data name="Ai_Error_Passphrase" xml:space="preserve"><value>Pour enregistrer une clé, la phrase secrète doit faire au moins {0} caractères.</value></data>
++  <data name="Ai_Error_Cipher" xml:space="preserve"><value>Le chiffrement n'est pas disponible ici : il demande une connexion sécurisée (https).</value></data>
++  <data name="Ai_Result_Success" xml:space="preserve"><value>Connexion réussie : la clé et le modèle fonctionnent.</value></data>
++  <data name="Ai_Result_InvalidEndpoint" xml:space="preserve"><value>L'adresse doit commencer par https:// (ou http://localhost pour un modèle sur cet appareil).</value></data>
++  <data name="Ai_Result_ModelMissing" xml:space="preserve"><value>Indique le nom du modèle.</value></data>
++  <data name="Ai_Result_NoKey" xml:space="preserve"><value>Saisis ta clé, ou ta phrase secrète pour utiliser la clé enregistrée.</value></data>
++  <data name="Ai_Result_WrongPassphrase" xml:space="preserve"><value>Phrase secrète incorrecte.</value></data>
++  <data name="Ai_Result_KeyRejected" xml:space="preserve"><value>Le fournisseur refuse la clé (code {0}). Vérifie qu'elle est valide et qu'elle donne accès à ce modèle.</value></data>
++  <data name="Ai_Result_QuotaOrRateLimit" xml:space="preserve"><value>Quota ou débit dépassé chez le fournisseur (code {0}). Vérifie ton forfait ou réessaie plus tard.</value></data>
++  <data name="Ai_Result_NotFound" xml:space="preserve"><value>Adresse ou modèle introuvable (code {0}). Vérifie l'adresse et le nom du modèle.</value></data>
++  <data name="Ai_Result_BadRequest" xml:space="preserve"><value>Le fournisseur refuse la requête (code {0}). Vérifie le nom du modèle.</value></data>
++  <data name="Ai_Result_ServerError" xml:space="preserve"><value>Le fournisseur rencontre un problème (code {0}). Réessaie plus tard.</value></data>
++  <data name="Ai_Result_Blocked" xml:space="preserve"><value>Pas de réponse : soit le réseau est coupé, soit le fournisseur refuse les appels depuis un navigateur. Vérifie ta connexion, puis l'adresse.</value></data>
++  <data name="Ai_Result_Timeout" xml:space="preserve"><value>Le fournisseur n'a pas répondu à temps.</value></data>
++  <data name="Ai_Result_Unexpected" xml:space="preserve"><value>Réponse inattendue du fournisseur (code {0}).</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/AiConfigServiceTests.cs b/tests/Wasl.Application.Tests/AiConfigServiceTests.cs
+new file mode 100644
+index 0000000..5cee192
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/AiConfigServiceTests.cs
+@@ -0,0 +1,303 @@
++using System.Net;
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class AiConfigServiceTests
++{
++    /// <summary>Faux chiffrement réversible : assez pour vérifier que seul le texte chiffré est écrit.</summary>
++    private sealed class FakeCipher : ISecretCipher
++    {
++        public Task<string> EncryptAsync(string passphrase, string plaintext, CancellationToken cancellationToken = default) =>
++            Task.FromResult($"enc[{passphrase}]{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(plaintext))}");
++
++        public Task<string?> DecryptAsync(string passphrase, string encrypted, CancellationToken cancellationToken = default)
++        {
++            var prefix = $"enc[{passphrase}]";
++            return Task.FromResult(encrypted.StartsWith(prefix, StringComparison.Ordinal)
++                ? System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encrypted[prefix.Length..]))
++                : null);
++        }
++    }
++
++    private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
++    {
++        public List<string?> Keys { get; } = [];
++
++        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
++        {
++            Keys.Add(request.Headers.TryGetValues("Authorization", out var values) ? values.Single() : null);
++            return Task.FromResult(new HttpResponseMessage(status));
++        }
++    }
++
++    private sealed record Sut(AiConfigService Service, InMemoryRepository<AppSettings> Settings, RecordingHandler Handler);
++
++    private static Sut Create(HttpStatusCode status = HttpStatusCode.OK)
++    {
++        var settings = new InMemoryRepository<AppSettings>(TimeProvider.System);
++        var handler = new RecordingHandler(status);
++        var service = new AiConfigService(settings, new FakeCipher(), new AiConnectionTester(new HttpClient(handler)));
++        return new Sut(service, settings, handler);
++    }
++
++    private static AiConfigInput Input(string? key = "cle-secrete", string? passphrase = "phrase-secrete", string? model = "mon-modele", string? endpoint = "https://api.example.com/v1") =>
++        new("custom", AiProtocol.OpenAiCompatible, endpoint, model, true, false, true, key, passphrase);
++
++    [Fact]
++    public async Task SaveAsync_stores_the_settings_and_only_the_encrypted_key()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var result = await sut.Service.SaveAsync(Input());
++
++        // Assert
++        result.Saved.Should().BeTrue();
++        var stored = (await sut.Settings.GetAsync(AppSettings.SingletonId))!.Ai;
++        stored.Endpoint.Should().Be("https://api.example.com/v1");
++        stored.Model.Should().Be("mon-modele");
++        stored.ReadsImages.Should().BeTrue();
++        stored.ReadsPdf.Should().BeFalse();
++        stored.StructuredOutput.Should().BeTrue();
++        stored.EncryptedKey.Should().NotBeNull().And.NotContain("cle-secrete");
++        (await sut.Service.HasKeyAsync()).Should().BeTrue();
++        sut.Service.IsUnlocked.Should().BeTrue("la clé vient d'être saisie");
++    }
++
++    [Fact]
++    public async Task SaveAsync_refuses_a_bad_endpoint_a_missing_model_and_a_short_passphrase()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var result = await sut.Service.SaveAsync(Input(passphrase: "court", model: " ", endpoint: "http://exemple.org"));
++
++        // Assert
++        result.Errors.Should().Equal(AiConfigError.EndpointInvalid, AiConfigError.ModelMissing, AiConfigError.PassphraseTooShort);
++        (await sut.Service.HasKeyAsync()).Should().BeFalse();
++        (await sut.Settings.GetAsync(AppSettings.SingletonId))?.Ai.Endpoint.Should().BeNull("rien n'est écrit en cas de refus");
++    }
++
++    [Fact]
++    public async Task SaveAsync_keeps_the_stored_key_when_none_is_typed()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input());
++        var before = (await sut.Service.GetAsync()).EncryptedKey;
++
++        // Act
++        var result = await sut.Service.SaveAsync(Input(key: null, passphrase: null, model: "autre-modele"));
++
++        // Assert
++        result.Saved.Should().BeTrue();
++        var after = await sut.Service.GetAsync();
++        after.EncryptedKey.Should().Be(before);
++        after.Model.Should().Be("autre-modele");
++    }
++
++    [Fact]
++    public async Task SaveAsync_without_any_key_is_allowed()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var result = await sut.Service.SaveAsync(Input(key: null, passphrase: null));
++
++        // Assert
++        result.Saved.Should().BeTrue();
++        (await sut.Service.HasKeyAsync()).Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task SaveAsync_keeps_the_other_local_settings()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Settings.AddAsync(new AppSettings { BackupReminderDays = 12 });
++
++        // Act
++        await sut.Service.SaveAsync(Input());
++
++        // Assert
++        (await sut.Settings.GetAsync(AppSettings.SingletonId))!.BackupReminderDays.Should().Be(12);
++    }
++
++    [Fact]
++    public async Task GetAsync_returns_a_copy()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input());
++
++        // Act
++        var copy = await sut.Service.GetAsync();
++        copy.Model = "modifié sans enregistrer";
++
++        // Assert
++        (await sut.Service.GetAsync()).Model.Should().Be("mon-modele");
++    }
++
++    [Fact]
++    public async Task UnlockAsync_accepts_the_right_passphrase_only()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input());
++        sut.Service.Lock();
++
++        // Act
++        var wrong = await sut.Service.UnlockAsync("mauvaise phrase");
++        var lockedAfterWrong = !sut.Service.IsUnlocked;
++        var right = await sut.Service.UnlockAsync("phrase-secrete");
++
++        // Assert
++        wrong.Should().BeFalse();
++        lockedAfterWrong.Should().BeTrue();
++        right.Should().BeTrue();
++        sut.Service.IsUnlocked.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task UnlockAsync_is_false_when_no_key_is_stored()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var unlocked = await sut.Service.UnlockAsync("phrase-secrete");
++
++        // Assert
++        unlocked.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task DeleteKeyAsync_removes_the_key_but_keeps_the_other_settings()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input());
++
++        // Act
++        await sut.Service.DeleteKeyAsync();
++
++        // Assert
++        (await sut.Service.HasKeyAsync()).Should().BeFalse();
++        sut.Service.IsUnlocked.Should().BeFalse();
++        (await sut.Service.GetAsync()).Model.Should().Be("mon-modele");
++    }
++
++    [Fact]
++    public async Task TestAsync_uses_the_key_typed_in_the_form_without_saving_anything()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var result = await sut.Service.TestAsync(Input(key: "cle-saisie"));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        sut.Handler.Keys.Should().Equal("Bearer cle-saisie");
++        (await sut.Service.HasKeyAsync()).Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task TestAsync_uses_the_unlocked_key_when_the_field_is_empty()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input(key: "cle-en-memoire"));
++
++        // Act
++        var result = await sut.Service.TestAsync(Input(key: null, passphrase: null));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        sut.Handler.Keys.Should().Equal("Bearer cle-en-memoire");
++    }
++
++    [Fact]
++    public async Task TestAsync_unlocks_the_stored_key_with_the_passphrase()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input(key: "cle-enregistree"));
++        sut.Service.Lock();
++
++        // Act
++        var result = await sut.Service.TestAsync(Input(key: null, passphrase: "phrase-secrete"));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        sut.Handler.Keys.Should().Equal("Bearer cle-enregistree");
++        sut.Service.IsUnlocked.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task TestAsync_reports_a_wrong_passphrase_without_calling_the_provider()
++    {
++        // Arrange
++        var sut = Create();
++        await sut.Service.SaveAsync(Input());
++        sut.Service.Lock();
++
++        // Act
++        var result = await sut.Service.TestAsync(Input(key: null, passphrase: "mauvaise phrase"));
++
++        // Assert
++        result.Outcome.Should().Be(AiTestOutcome.WrongPassphrase);
++        sut.Handler.Keys.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task TestAsync_reports_a_missing_key()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var noKeyAnywhere = await sut.Service.TestAsync(Input(key: null, passphrase: null));
++        await sut.Service.SaveAsync(Input());
++        sut.Service.Lock();
++        var lockedNoPassphrase = await sut.Service.TestAsync(Input(key: null, passphrase: null));
++
++        // Assert
++        noKeyAnywhere.Outcome.Should().Be(AiTestOutcome.NoKey);
++        lockedNoPassphrase.Outcome.Should().Be(AiTestOutcome.NoKey);
++        sut.Handler.Keys.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task TestAsync_passes_the_provider_failure_on()
++    {
++        // Arrange
++        var sut = Create(HttpStatusCode.Unauthorized);
++
++        // Act
++        var result = await sut.Service.TestAsync(Input());
++
++        // Assert
++        result.Outcome.Should().Be(AiTestOutcome.KeyRejected);
++    }
++
++    [Fact]
++    public async Task TestAsync_refuses_a_bad_endpoint_before_any_call()
++    {
++        // Arrange
++        var sut = Create();
++
++        // Act
++        var result = await sut.Service.TestAsync(Input(endpoint: "http://exemple.org"));
++
++        // Assert
++        result.Outcome.Should().Be(AiTestOutcome.InvalidEndpoint);
++        sut.Handler.Keys.Should().BeEmpty();
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/AiConnectionTesterTests.cs b/tests/Wasl.Application.Tests/AiConnectionTesterTests.cs
+new file mode 100644
+index 0000000..925f4e3
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/AiConnectionTesterTests.cs
+@@ -0,0 +1,168 @@
++using System.Net;
++using AwesomeAssertions;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class AiConnectionTesterTests
++{
++    private sealed class FakeHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
++    {
++        public HttpRequestMessage? Request { get; private set; }
++
++        public string? Body { get; private set; }
++
++        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
++        {
++            Request = request;
++            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
++            return await respond(request, cancellationToken);
++        }
++    }
++
++    private static FakeHandler Replying(HttpStatusCode status) =>
++        new((_, _) => Task.FromResult(new HttpResponseMessage(status)));
++
++    private static AiSettings OpenAi(string endpoint = "https://api.example.com/v1/") => new()
++    {
++        Protocol = AiProtocol.OpenAiCompatible,
++        Endpoint = endpoint,
++        Model = "mon-modele",
++    };
++
++    [Fact]
++    public async Task TestAsync_sends_a_chat_completions_request_with_the_bearer_key()
++    {
++        // Arrange
++        var handler = Replying(HttpStatusCode.OK);
++        var sut = new AiConnectionTester(new HttpClient(handler));
++
++        // Act
++        var result = await sut.TestAsync(OpenAi(), " cle-secrete ");
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        result.HttpStatus.Should().Be(200);
++        handler.Request!.Method.Should().Be(HttpMethod.Post);
++        handler.Request.RequestUri!.ToString().Should().Be("https://api.example.com/v1/chat/completions");
++        handler.Request.Headers.GetValues("Authorization").Should().Equal("Bearer cle-secrete");
++        handler.Body.Should().Contain("\"model\":\"mon-modele\"").And.Contain("\"messages\"");
++    }
++
++    [Fact]
++    public async Task TestAsync_sends_an_anthropic_messages_request_with_the_api_key_header()
++    {
++        // Arrange
++        var handler = Replying(HttpStatusCode.OK);
++        var sut = new AiConnectionTester(new HttpClient(handler));
++        var settings = new AiSettings { Protocol = AiProtocol.AnthropicMessages, Endpoint = "https://api.anthropic.com", Model = "m" };
++
++        // Act
++        var result = await sut.TestAsync(settings, "cle-secrete");
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        handler.Request!.RequestUri!.ToString().Should().Be("https://api.anthropic.com/v1/messages");
++        handler.Request.Headers.GetValues("x-api-key").Should().Equal("cle-secrete");
++        handler.Request.Headers.GetValues("anthropic-version").Should().ContainSingle();
++        handler.Request.Headers.GetValues("anthropic-dangerous-direct-browser-access").Should().Equal("true");
++        handler.Request.Headers.Contains("Authorization").Should().BeFalse();
++        handler.Body.Should().Contain("\"max_tokens\"");
++    }
++
++    [Theory]
++    [InlineData(HttpStatusCode.Unauthorized, AiTestOutcome.KeyRejected)]
++    [InlineData(HttpStatusCode.Forbidden, AiTestOutcome.KeyRejected)]
++    [InlineData(HttpStatusCode.TooManyRequests, AiTestOutcome.QuotaOrRateLimit)]
++    [InlineData(HttpStatusCode.PaymentRequired, AiTestOutcome.QuotaOrRateLimit)]
++    [InlineData(HttpStatusCode.NotFound, AiTestOutcome.NotFound)]
++    [InlineData(HttpStatusCode.BadRequest, AiTestOutcome.BadRequest)]
++    [InlineData(HttpStatusCode.UnprocessableEntity, AiTestOutcome.BadRequest)]
++    [InlineData(HttpStatusCode.InternalServerError, AiTestOutcome.ServerError)]
++    [InlineData(HttpStatusCode.ServiceUnavailable, AiTestOutcome.ServerError)]
++    [InlineData(HttpStatusCode.Conflict, AiTestOutcome.Unexpected)]
++    public async Task TestAsync_explains_the_failure_from_the_status_code(HttpStatusCode status, AiTestOutcome expected)
++    {
++        // Arrange
++        var sut = new AiConnectionTester(new HttpClient(Replying(status)));
++
++        // Act
++        var result = await sut.TestAsync(OpenAi(), "cle");
++
++        // Assert
++        result.Outcome.Should().Be(expected);
++        result.HttpStatus.Should().Be((int)status);
++        result.IsSuccess.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task TestAsync_reports_a_blocked_call_when_the_network_fails()
++    {
++        // Arrange
++        var handler = new FakeHandler((_, _) => throw new HttpRequestException("Failed to fetch"));
++        var sut = new AiConnectionTester(new HttpClient(handler));
++
++        // Act
++        var result = await sut.TestAsync(OpenAi(), "cle");
++
++        // Assert
++        result.Outcome.Should().Be(AiTestOutcome.Blocked);
++        result.HttpStatus.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task TestAsync_reports_a_timeout_when_the_provider_does_not_answer()
++    {
++        // Arrange
++        var handler = new FakeHandler(async (_, token) =>
++        {
++            await Task.Delay(Timeout.Infinite, token);
++            return new HttpResponseMessage(HttpStatusCode.OK);
++        });
++        var sut = new AiConnectionTester(new HttpClient(handler), TimeSpan.FromMilliseconds(50));
++
++        // Act
++        var result = await sut.TestAsync(OpenAi(), "cle");
++
++        // Assert
++        result.Outcome.Should().Be(AiTestOutcome.Timeout);
++    }
++
++    [Fact]
++    public async Task TestAsync_lets_the_caller_cancel()
++    {
++        // Arrange
++        var handler = new FakeHandler(async (_, token) =>
++        {
++            await Task.Delay(Timeout.Infinite, token);
++            return new HttpResponseMessage(HttpStatusCode.OK);
++        });
++        var sut = new AiConnectionTester(new HttpClient(handler));
++        using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
++
++        // Act
++        var act = () => sut.TestAsync(OpenAi(), "cle", source.Token);
++
++        // Assert
++        await act.Should().ThrowAsync<OperationCanceledException>();
++    }
++
++    [Fact]
++    public async Task TestAsync_sends_nothing_when_the_settings_are_unusable()
++    {
++        // Arrange
++        var handler = Replying(HttpStatusCode.OK);
++        var sut = new AiConnectionTester(new HttpClient(handler));
++
++        // Act
++        var badEndpoint = await sut.TestAsync(OpenAi("http://exemple.org/v1"), "cle");
++        var noModel = await sut.TestAsync(new AiSettings { Endpoint = "https://api.example.com/v1" }, "cle");
++        var noKey = await sut.TestAsync(OpenAi(), "  ");
++
++        // Assert
++        badEndpoint.Outcome.Should().Be(AiTestOutcome.InvalidEndpoint);
++        noModel.Outcome.Should().Be(AiTestOutcome.ModelMissing);
++        noKey.Outcome.Should().Be(AiTestOutcome.NoKey);
++        handler.Request.Should().BeNull();
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/AiEndpointTests.cs b/tests/Wasl.Application.Tests/AiEndpointTests.cs
+new file mode 100644
+index 0000000..0d48f38
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/AiEndpointTests.cs
+@@ -0,0 +1,56 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class AiEndpointTests
++{
++    [Theory]
++    [InlineData("https://api.openai.com/v1")]
++    [InlineData("  https://api.anthropic.com  ")]
++    [InlineData("http://localhost:11434/v1")]
++    [InlineData("http://127.0.0.1:8080")]
++    public void IsAcceptable_accepts_https_and_local_http(string endpoint)
++    {
++        // Arrange
++
++        // Act
++        var acceptable = AiEndpoint.IsAcceptable(endpoint);
++
++        // Assert
++        acceptable.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("   ")]
++    [InlineData("api.openai.com/v1")]
++    [InlineData("http://api.example.com/v1")]
++    [InlineData("ftp://example.com")]
++    [InlineData("https://user:secret@example.com")]
++    public void IsAcceptable_refuses_other_addresses(string? endpoint)
++    {
++        // Arrange
++
++        // Act
++        var acceptable = AiEndpoint.IsAcceptable(endpoint);
++
++        // Assert
++        acceptable.Should().BeFalse("la clé ne doit pas partir en clair sur le réseau");
++    }
++
++    [Fact]
++    public void Presets_have_unique_ids_acceptable_endpoints_and_no_model()
++    {
++        // Arrange
++
++        // Act
++        var presets = AiPresets.All;
++
++        // Assert
++        presets.Select(preset => preset.Id).Should().OnlyHaveUniqueItems().And.NotContain(AiPresets.CustomId);
++        presets.Should().OnlyContain(preset => AiEndpoint.IsAcceptable(preset.Endpoint));
++        AiPresets.Find("openai").Should().NotBeNull();
++        AiPresets.Find("inconnu").Should().BeNull();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/BrowserSecretCipherTests.cs b/tests/Wasl.Client.Web.Tests/BrowserSecretCipherTests.cs
+new file mode 100644
+index 0000000..83aae0c
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/BrowserSecretCipherTests.cs
+@@ -0,0 +1,82 @@
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web.Tests;
++
++public class BrowserSecretCipherTests
++{
++    private static (BrowserSecretCipher Cipher, FakeJsRuntime Runtime, FakeJsModule Module) CreateSut()
++    {
++        var module = new FakeJsModule();
++        var runtime = new FakeJsRuntime(module);
++        return (new BrowserSecretCipher(runtime), runtime, module);
++    }
++
++    [Fact]
++    public async Task EncryptAsync_calls_the_secrets_module()
++    {
++        // Arrange
++        var (cipher, runtime, module) = CreateSut();
++        module.Handlers["encrypt"] = _ => "{\"v\":1}";
++
++        // Act
++        var result = await cipher.EncryptAsync("phrase", "secret");
++
++        // Assert
++        result.Should().Be("{\"v\":1}");
++        runtime.Imports.Should().Equal("./_content/Wasl.Client.Web/js/wasl-secrets.js");
++        var call = module.Calls.Single();
++        call.Function.Should().Be("encrypt");
++        call.Args.Should().Equal("phrase", "secret");
++    }
++
++    [Fact]
++    public async Task DecryptAsync_returns_the_text_or_null()
++    {
++        // Arrange
++        var (cipher, _, module) = CreateSut();
++        module.Handlers["decrypt"] = args => (string)args[0]! == "bonne" ? "secret" : null;
++
++        // Act
++        var right = await cipher.DecryptAsync("bonne", "blob");
++        var wrong = await cipher.DecryptAsync("mauvaise", "blob");
++
++        // Assert
++        right.Should().Be("secret");
++        wrong.Should().BeNull();
++        module.Calls.Select(call => call.Function).Should().OnlyContain(name => name == "decrypt");
++    }
++
++    [Fact]
++    public async Task The_module_is_imported_once()
++    {
++        // Arrange
++        var (cipher, runtime, module) = CreateSut();
++        module.Handlers["encrypt"] = _ => "x";
++
++        // Act
++        await cipher.EncryptAsync("p", "a");
++        await cipher.EncryptAsync("p", "b");
++
++        // Assert
++        runtime.Imports.Should().HaveCount(1);
++    }
++
++    [Fact]
++    public async Task A_javascript_failure_becomes_a_cipher_exception()
++    {
++        // Arrange
++        var (cipher, _, module) = CreateSut();
++        module.Handlers["encrypt"] = _ => throw new JSException("WebCrypto indisponible");
++        module.Handlers["decrypt"] = _ => throw new JSException("WebCrypto indisponible");
++
++        // Act
++        var encrypt = () => cipher.EncryptAsync("p", "a");
++        var decrypt = () => cipher.DecryptAsync("p", "a");
++
++        // Assert
++        await encrypt.Should().ThrowAsync<SecretCipherException>();
++        await decrypt.Should().ThrowAsync<SecretCipherException>();
++    }
++}
+diff --git a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+index 31ae1f6..7180990 100644
+--- a/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
++++ b/tests/Wasl.Client.Web.Tests/DependencyInjectionTests.cs
+@@ -88,4 +88,17 @@ public class DependencyInjectionTests
+         first.Should().BeOfType<BrowserUpdateNotifier>();
+         second.Should().BeSameAs(first);
+     }
++
++    [Fact]
++    public async Task AddWaslBrowserStorage_provides_the_secret_cipher()
++    {
++        // Arrange
++        await using var provider = BuildProvider();
++
++        // Act
++        var cipher = provider.GetService<ISecretCipher>();
++
++        // Assert
++        cipher.Should().BeOfType<BrowserSecretCipher>();
++    }
+ }
+diff --git a/tests/Wasl.Web.Tests/StorageModuleTests.cs b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+index 8a01f3d..5955dd2 100644
+--- a/tests/Wasl.Web.Tests/StorageModuleTests.cs
++++ b/tests/Wasl.Web.Tests/StorageModuleTests.cs
+@@ -73,4 +73,34 @@ public class StorageModuleTests
+         // Assert
+         exported.Should().BeTrue($"BrowserUpdateNotifier appelle « {function} »");
+     }
++
++    [Theory]
++    [InlineData("encrypt")]
++    [InlineData("decrypt")]
++    public void The_secrets_module_exports_the_function_called_from_csharp(string function)
++    {
++        // Arrange
++        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-secrets.js"));
++
++        // Act
++        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
++
++        // Assert
++        exported.Should().BeTrue($"BrowserSecretCipher appelle « {function} »");
++    }
++
++    [Fact]
++    public void The_secrets_module_has_no_external_dependency_and_no_network_call()
++    {
++        // Arrange
++        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-secrets.js"));
++
++        // Act
++        var forbidden = new[] { "import ", "require(", "fetch(", "XMLHttpRequest", "localStorage", "console." }
++            .Where(source.Contains)
++            .ToList();
++
++        // Assert
++        forbidden.Should().BeEmpty("le module chiffre seulement : il ne lit pas le réseau et n'écrit ni journal ni stockage");
++    }
+ }
+diff --git a/tools/secrets-browser-test/run.mjs b/tools/secrets-browser-test/run.mjs
+new file mode 100644
+index 0000000..4dd9a16
+--- /dev/null
++++ b/tools/secrets-browser-test/run.mjs
+@@ -0,0 +1,41 @@
++// Vérifie le module wasl-secrets.js dans un vrai navigateur. Hors CI : demande Playwright (Apache-2.0, outil de dev).
++// Usage : npm i -g playwright && npx playwright install chromium && node tools/secrets-browser-test/run.mjs
++import { createRequire } from 'module';
++const require = createRequire('/usr/lib/node_modules/');
++let chromium;
++try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('playwright')); }
++import http from 'http'; import fs from 'fs'; import path from 'path';
++const dir = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src/Wasl.Client.Web/wwwroot/js');
++const server = http.createServer((q, r) => {
++  if (q.url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>h</title>'); return; }
++  fs.readFile(path.join(dir, q.url.split('?')[0]), (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': 'text/javascript' }); r.end(d); } });
++}).listen(0);
++const browser = await chromium.launch();
++const page = await browser.newPage();
++page.on('console', m => console.log('  [console]', m.text()));
++await page.goto(`http://localhost:${server.address().port}/`);
++const results = await page.evaluate(async () => {
++  const out = []; const check = (n, ok, extra) => out.push({ n, ok: !!ok, extra });
++  const mod = await import('/wasl-secrets.js');
++  const key = 'sk-test-é€-1234567890';
++  const blob = await mod.encrypt('phrase secrète 123', key);
++  check('encrypt returns a JSON text', typeof blob === 'string' && JSON.parse(blob).v === 1);
++  check('the plain key does not appear in the blob', !blob.includes('sk-test') && !blob.includes(btoa('sk-test-')));
++  check('decrypt with the right passphrase gives the key back (UTF-8)', (await mod.decrypt('phrase secrète 123', blob)) === key);
++  check('decrypt with a wrong passphrase gives null', (await mod.decrypt('autre phrase 123', blob)) === null);
++  const other = await mod.encrypt('phrase secrète 123', key);
++  check('two encryptions of the same secret differ (random salt and iv)', other !== blob);
++  check('both still decrypt', (await mod.decrypt('phrase secrète 123', other)) === key);
++  check('garbage text gives null', (await mod.decrypt('x', 'pas du json')) === null);
++  check('unknown version gives null', (await mod.decrypt('x', JSON.stringify({ v: 2, i: 1, s: '', n: '', d: '' }))) === null);
++  const parsed = JSON.parse(blob);
++  parsed.d = parsed.d.slice(0, -4) + (parsed.d.endsWith('AAAA') ? 'BBBB' : 'AAAA');
++  check('tampered data gives null', (await mod.decrypt('phrase secrète 123', JSON.stringify(parsed))) === null);
++  check('absurd iteration count gives null', (await mod.decrypt('x', JSON.stringify({ ...JSON.parse(blob), i: 999999999 }))) === null);
++  check('empty secret round-trips', (await mod.decrypt('phrase secrète 123', await mod.encrypt('phrase secrète 123', ''))) === '');
++  return out;
++});
++let failed = 0;
++for (const r of results) { if (!r.ok) failed++; console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.n}${r.ok ? '' : ' ' + (r.extra ?? '')}`); }
++console.log(failed ? `${failed} échec(s)` : `${results.length} vérifications réussies`);
++await browser.close(); server.close(); process.exit(failed ? 1 : 0);
+-- 
+2.43.0
+

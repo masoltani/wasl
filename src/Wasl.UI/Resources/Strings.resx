@@ -291,4 +291,51 @@
   <data name="Lines_Name" xml:space="preserve"><value>Nom de l'article</value></data>
   <data name="Lines_AddLine" xml:space="preserve"><value>Ajouter la ligne</value></data>
   <data name="Lines_Add_Incomplete" xml:space="preserve"><value>Renseigne le nom et le prix de l'article.</value></data>
+  <data name="Detail_BackToMore" xml:space="preserve"><value>Retour à « Plus »</value></data>
+  <data name="More_Ai_Hint" xml:space="preserve"><value>Ton fournisseur d'IA, ton modèle et ta clé pour lire les tickets.</value></data>
+  <data name="More_Ai_Link" xml:space="preserve"><value>Configurer mon IA</value></data>
+  <data name="Ai_Title" xml:space="preserve"><value>Intelligence artificielle</value></data>
+  <data name="Ai_Intro" xml:space="preserve"><value>Choisis l'IA qui lira tes tickets, avec ta propre clé. Aucun fournisseur ni modèle n'est imposé.</value></data>
+  <data name="Ai_Privacy" xml:space="preserve"><value>Les tickets que tu enverras à l'IA partent chez le fournisseur choisi, avec ta clé. Ta clé reste chiffrée sur cet appareil : elle n'est ni exportée, ni envoyée ailleurs.</value></data>
+  <data name="Ai_Preset" xml:space="preserve"><value>Fournisseur</value></data>
+  <data name="Ai_Preset_Custom" xml:space="preserve"><value>Personnalisé</value></data>
+  <data name="Ai_Protocol" xml:space="preserve"><value>Protocole</value></data>
+  <data name="Ai_Protocol_OpenAi" xml:space="preserve"><value>Compatible OpenAI</value></data>
+  <data name="Ai_Protocol_Anthropic" xml:space="preserve"><value>Anthropic (messages)</value></data>
+  <data name="Ai_Endpoint" xml:space="preserve"><value>Adresse de l'API</value></data>
+  <data name="Ai_Model" xml:space="preserve"><value>Nom du modèle</value></data>
+  <data name="Ai_Capabilities" xml:space="preserve"><value>Capacités du modèle</value></data>
+  <data name="Ai_Cap_Images" xml:space="preserve"><value>Lit les images</value></data>
+  <data name="Ai_Cap_Pdf" xml:space="preserve"><value>Lit les PDF</value></data>
+  <data name="Ai_Cap_Structured" xml:space="preserve"><value>Répond selon un schéma JSON</value></data>
+  <data name="Ai_Key" xml:space="preserve"><value>Clé d'API</value></data>
+  <data name="Ai_Key_Hint_None" xml:space="preserve"><value>Aucune clé enregistrée.</value></data>
+  <data name="Ai_Key_Hint_Saved" xml:space="preserve"><value>Une clé est enregistrée, chiffrée sur cet appareil. Laisse ce champ vide pour la garder.</value></data>
+  <data name="Ai_Key_Unlocked" xml:space="preserve"><value>Une clé est enregistrée et déverrouillée pour cette session.</value></data>
+  <data name="Ai_Passphrase" xml:space="preserve"><value>Phrase secrète</value></data>
+  <data name="Ai_Passphrase_Hint" xml:space="preserve"><value>Elle chiffre ta clé sur cet appareil ({0} caractères au minimum). Elle n'est enregistrée nulle part : si tu l'oublies, saisis ta clé de nouveau.</value></data>
+  <data name="Ai_Save" xml:space="preserve"><value>Enregistrer</value></data>
+  <data name="Ai_Test" xml:space="preserve"><value>Tester la connexion</value></data>
+  <data name="Ai_Testing" xml:space="preserve"><value>Test en cours…</value></data>
+  <data name="Ai_DeleteKey" xml:space="preserve"><value>Supprimer la clé</value></data>
+  <data name="Ai_DeleteKey_Confirm" xml:space="preserve"><value>Supprimer la clé enregistrée ? Les autres réglages restent.</value></data>
+  <data name="Ai_DeleteKey_Yes" xml:space="preserve"><value>Oui, supprimer</value></data>
+  <data name="Ai_DeleteKey_No" xml:space="preserve"><value>Non</value></data>
+  <data name="Ai_Saved" xml:space="preserve"><value>Réglages enregistrés.</value></data>
+  <data name="Ai_KeyDeleted" xml:space="preserve"><value>Clé supprimée.</value></data>
+  <data name="Ai_Error_Passphrase" xml:space="preserve"><value>Pour enregistrer une clé, la phrase secrète doit faire au moins {0} caractères.</value></data>
+  <data name="Ai_Error_Cipher" xml:space="preserve"><value>Le chiffrement n'est pas disponible ici : il demande une connexion sécurisée (https).</value></data>
+  <data name="Ai_Result_Success" xml:space="preserve"><value>Connexion réussie : la clé et le modèle fonctionnent.</value></data>
+  <data name="Ai_Result_InvalidEndpoint" xml:space="preserve"><value>L'adresse doit commencer par https:// (ou http://localhost pour un modèle sur cet appareil).</value></data>
+  <data name="Ai_Result_ModelMissing" xml:space="preserve"><value>Indique le nom du modèle.</value></data>
+  <data name="Ai_Result_NoKey" xml:space="preserve"><value>Saisis ta clé, ou ta phrase secrète pour utiliser la clé enregistrée.</value></data>
+  <data name="Ai_Result_WrongPassphrase" xml:space="preserve"><value>Phrase secrète incorrecte.</value></data>
+  <data name="Ai_Result_KeyRejected" xml:space="preserve"><value>Le fournisseur refuse la clé (code {0}). Vérifie qu'elle est valide et qu'elle donne accès à ce modèle.</value></data>
+  <data name="Ai_Result_QuotaOrRateLimit" xml:space="preserve"><value>Quota ou débit dépassé chez le fournisseur (code {0}). Vérifie ton forfait ou réessaie plus tard.</value></data>
+  <data name="Ai_Result_NotFound" xml:space="preserve"><value>Adresse ou modèle introuvable (code {0}). Vérifie l'adresse et le nom du modèle.</value></data>
+  <data name="Ai_Result_BadRequest" xml:space="preserve"><value>Le fournisseur refuse la requête (code {0}). Vérifie le nom du modèle.</value></data>
+  <data name="Ai_Result_ServerError" xml:space="preserve"><value>Le fournisseur rencontre un problème (code {0}). Réessaie plus tard.</value></data>
+  <data name="Ai_Result_Blocked" xml:space="preserve"><value>Pas de réponse : soit le réseau est coupé, soit le fournisseur refuse les appels depuis un navigateur. Vérifie ta connexion, puis l'adresse.</value></data>
+  <data name="Ai_Result_Timeout" xml:space="preserve"><value>Le fournisseur n'a pas répondu à temps.</value></data>
+  <data name="Ai_Result_Unexpected" xml:space="preserve"><value>Réponse inattendue du fournisseur (code {0}).</value></data>
 </root>

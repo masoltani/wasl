@@ -1,0 +1,276 @@
+@page "/plus/ia"
+@inject IStringLocalizer<Strings> L
+@inject AiConfigService Config
+
+<PageTitle>@L["Ai_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Ai_Title"]</h1>
+    <p class="muted">@L["Ai_Intro"]</p>
+    <p class="notice">@L["Ai_Privacy"]</p>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else
+    {
+        @if (_message is not null)
+        {
+            <p class="notice notice--ok" role="status">@_message</p>
+        }
+
+        @if (_errors.Count > 0)
+        {
+            <ul class="notice notice--error" role="alert">
+                @foreach (var error in _errors)
+                {
+                    <li>@ErrorText(error)</li>
+                }
+            </ul>
+        }
+
+        @if (_problem is not null)
+        {
+            <p class="notice notice--error" role="alert">@_problem</p>
+        }
+
+        <form class="form" @onsubmit="SaveAsync">
+            <div class="field">
+                <label for="ai-preset">@L["Ai_Preset"]</label>
+                <select id="ai-preset" @bind="_presetId" @bind:after="PresetChanged">
+                    @foreach (var preset in AiPresets.All)
+                    {
+                        <option value="@preset.Id">@preset.Name</option>
+                    }
+                    <option value="@AiPresets.CustomId">@L["Ai_Preset_Custom"]</option>
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="ai-protocol">@L["Ai_Protocol"]</label>
+                <select id="ai-protocol" @bind="_protocol">
+                    <option value="@AiProtocol.OpenAiCompatible">@L["Ai_Protocol_OpenAi"]</option>
+                    <option value="@AiProtocol.AnthropicMessages">@L["Ai_Protocol_Anthropic"]</option>
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="ai-endpoint">@L["Ai_Endpoint"]</label>
+                <input id="ai-endpoint" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" @bind="_endpoint" />
+            </div>
+
+            <div class="field">
+                <label for="ai-model">@L["Ai_Model"]</label>
+                <input id="ai-model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="150" @bind="_model" />
+            </div>
+
+            <fieldset class="field">
+                <legend>@L["Ai_Capabilities"]</legend>
+                <label class="check"><input type="checkbox" @bind="_readsImages" /> @L["Ai_Cap_Images"]</label>
+                <label class="check"><input type="checkbox" @bind="_readsPdf" /> @L["Ai_Cap_Pdf"]</label>
+                <label class="check"><input type="checkbox" @bind="_structured" /> @L["Ai_Cap_Structured"]</label>
+            </fieldset>
+
+            <div class="field">
+                <label for="ai-key">@L["Ai_Key"]</label>
+                <input id="ai-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" @bind="_apiKey" />
+                <p class="muted">@KeyStatus()</p>
+            </div>
+
+            <div class="field">
+                <label for="ai-passphrase">@L["Ai_Passphrase"]</label>
+                <input id="ai-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
+                <p class="muted">@string.Format(L["Ai_Passphrase_Hint"].Value, AiConfigService.MinPassphraseLength)</p>
+            </div>
+
+            <p>
+                <button type="submit" class="button" disabled="@_busy">@L["Ai_Save"]</button>
+                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="TestAsync">@(_testing ? L["Ai_Testing"].Value : L["Ai_Test"].Value)</button>
+            </p>
+        </form>
+
+        @if (_hasKey)
+        {
+            @if (_confirmingDelete)
+            {
+                <div class="notice notice--error" role="alertdialog" aria-labelledby="ai-delete-title">
+                    <p id="ai-delete-title">@L["Ai_DeleteKey_Confirm"]</p>
+                    <button type="button" class="button" @onclick="DeleteKeyAsync">@L["Ai_DeleteKey_Yes"]</button>
+                    <button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = false">@L["Ai_DeleteKey_No"]</button>
+                </div>
+            }
+            else
+            {
+                <p><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></p>
+            }
+        }
+
+        <p><a href="plus">@L["Detail_BackToMore"]</a></p>
+    }
+</section>
+
+@code {
+    private string _presetId = AiPresets.CustomId;
+    private AiProtocol _protocol = AiProtocol.OpenAiCompatible;
+    private string? _endpoint;
+    private string? _model;
+    private bool _readsImages;
+    private bool _readsPdf;
+    private bool _structured;
+    private string? _apiKey;
+    private string? _passphrase;
+
+    private bool _loading = true;
+    private bool _hasKey;
+    private bool _busy;
+    private bool _testing;
+    private bool _confirmingDelete;
+    private string? _message;
+    private string? _problem;
+    private IReadOnlyList<AiConfigError> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var saved = await Config.GetAsync();
+        _presetId = saved.PresetId ?? AiPresets.CustomId;
+        _protocol = saved.Protocol;
+        _endpoint = saved.Endpoint;
+        _model = saved.Model;
+        _readsImages = saved.ReadsImages;
+        _readsPdf = saved.ReadsPdf;
+        _structured = saved.StructuredOutput;
+        _hasKey = saved.EncryptedKey is not null;
+        _loading = false;
+    }
+
+    private void PresetChanged()
+    {
+        if (AiPresets.Find(_presetId) is { } preset)
+        {
+            _protocol = preset.Protocol;
+            _endpoint = preset.Endpoint;
+        }
+    }
+
+    private AiConfigInput BuildInput() =>
+        new(_presetId, _protocol, _endpoint, _model, _readsImages, _readsPdf, _structured, _apiKey, _passphrase);
+
+    private string KeyStatus()
+    {
+        if (!_hasKey)
+        {
+            return L["Ai_Key_Hint_None"].Value;
+        }
+
+        return Config.IsUnlocked ? L["Ai_Key_Unlocked"].Value : L["Ai_Key_Hint_Saved"].Value;
+    }
+
+    private string ErrorText(AiConfigError error) => error switch
+    {
+        AiConfigError.EndpointInvalid => L["Ai_Result_InvalidEndpoint"].Value,
+        AiConfigError.ModelMissing => L["Ai_Result_ModelMissing"].Value,
+        _ => string.Format(L["Ai_Error_Passphrase"].Value, AiConfigService.MinPassphraseLength),
+    };
+
+    private string ResultText(AiTestResult result)
+    {
+        var status = result.HttpStatus?.ToString() ?? string.Empty;
+        return result.Outcome switch
+        {
+            AiTestOutcome.Success => L["Ai_Result_Success"].Value,
+            AiTestOutcome.InvalidEndpoint => L["Ai_Result_InvalidEndpoint"].Value,
+            AiTestOutcome.ModelMissing => L["Ai_Result_ModelMissing"].Value,
+            AiTestOutcome.NoKey => L["Ai_Result_NoKey"].Value,
+            AiTestOutcome.WrongPassphrase => L["Ai_Result_WrongPassphrase"].Value,
+            AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, status),
+            AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, status),
+            AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, status),
+            AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, status),
+            AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, status),
+            AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
+            AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
+            _ => string.Format(L["Ai_Result_Unexpected"].Value, status),
+        };
+    }
+
+    private void ClearMessages()
+    {
+        _message = null;
+        _problem = null;
+        _errors = [];
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        ClearMessages();
+        _busy = true;
+        try
+        {
+            var result = await Config.SaveAsync(BuildInput());
+            _errors = result.Errors;
+            if (result.Saved)
+            {
+                _hasKey = await Config.HasKeyAsync();
+                _apiKey = null;
+                _passphrase = null;
+                _message = L["Ai_Saved"].Value;
+            }
+        }
+        catch (SecretCipherException)
+        {
+            _problem = L["Ai_Error_Cipher"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TestAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        ClearMessages();
+        _busy = true;
+        _testing = true;
+        try
+        {
+            var result = await Config.TestAsync(BuildInput());
+            if (result.IsSuccess)
+            {
+                _message = ResultText(result);
+            }
+            else
+            {
+                _problem = ResultText(result);
+            }
+        }
+        catch (SecretCipherException)
+        {
+            _problem = L["Ai_Error_Cipher"].Value;
+        }
+        finally
+        {
+            _testing = false;
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteKeyAsync()
+    {
+        ClearMessages();
+        await Config.DeleteKeyAsync();
+        _hasKey = false;
+        _confirmingDelete = false;
+        _message = L["Ai_KeyDeleted"].Value;
+    }
+}
