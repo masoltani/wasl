@@ -354,6 +354,8 @@ Critères d'acceptation :
 - Je peux modifier ou supprimer la clé à tout moment.
 - La clé n'est jamais écrite dans les journaux ni envoyée à un autre service que le fournisseur choisi.
 
+Statut : **fait dans la solution fournie.** Choix : « Plus » > Intelligence artificielle ; deux protocoles couvrent les fournisseurs courants (compatible OpenAI, et Anthropic), avec des préréglages (OpenAI, Anthropic, Google Gemini, Mistral, OpenRouter, Ollama sur l'appareil) qui remplissent seulement le protocole et l'adresse : **aucun nom de modèle n'est préenregistré**, ils changent trop vite. La clé est chiffrée (PBKDF2 puis AES-GCM, WebCrypto) avec une phrase secrète d'au moins 8 caractères, que l'application ne garde nulle part ; une fois saisie ou déverrouillée, la clé reste en mémoire jusqu'au rechargement. Elle n'est jamais réaffichée. Les réglages (dont la clé chiffrée) restent dans les réglages locaux, donc hors sauvegarde et hors synchronisation. Le test envoie une requête minimale et distingue : clé refusée, quota, adresse ou modèle introuvable, requête refusée, panne du fournisseur, délai dépassé, et « pas de réponse » (réseau coupé **ou** refus du fournisseur pour un appel depuis un navigateur : le navigateur ne permet pas de les distinguer). L'adresse doit être en https (ou http vers localhost) pour que la clé ne parte jamais en clair. Le test peut se faire avant d'enregistrer.
+
 ### US-012 — Extraire les données d'un ticket (image)
 
 En tant qu'utilisateur, je veux importer l'image d'un ticket et obtenir ses données afin de voir ce que l'IA lit.

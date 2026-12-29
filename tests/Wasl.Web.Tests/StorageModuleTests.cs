@@ -73,4 +73,34 @@ public class StorageModuleTests
         // Assert
         exported.Should().BeTrue($"BrowserUpdateNotifier appelle « {function} »");
     }
+
+    [Theory]
+    [InlineData("encrypt")]
+    [InlineData("decrypt")]
+    public void The_secrets_module_exports_the_function_called_from_csharp(string function)
+    {
+        // Arrange
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-secrets.js"));
+
+        // Act
+        var exported = source.Contains($"export function {function}(") || source.Contains($"export async function {function}(");
+
+        // Assert
+        exported.Should().BeTrue($"BrowserSecretCipher appelle « {function} »");
+    }
+
+    [Fact]
+    public void The_secrets_module_has_no_external_dependency_and_no_network_call()
+    {
+        // Arrange
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-secrets.js"));
+
+        // Act
+        var forbidden = new[] { "import ", "require(", "fetch(", "XMLHttpRequest", "localStorage", "console." }
+            .Where(source.Contains)
+            .ToList();
+
+        // Assert
+        forbidden.Should().BeEmpty("le module chiffre seulement : il ne lit pas le réseau et n'écrit ni journal ni stockage");
+    }
 }

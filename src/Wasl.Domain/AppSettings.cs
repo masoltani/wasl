@@ -22,4 +22,7 @@ public sealed class AppSettings : Entity
 
     /// <summary>Le rappel est reporté jusqu'à cette date (bouton « Plus tard »).</summary>
     public DateTimeOffset? ReminderSnoozedUntil { get; set; }
+
+    /// <summary>IA choisie pour lire les tickets (US-011). La clé y est chiffrée ; ce document n'est jamais exporté.</summary>
+    public AiSettings Ai { get; set; } = new();
 }
