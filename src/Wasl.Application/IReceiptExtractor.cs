@@ -1,7 +1,15 @@
 namespace Wasl.Application;
 
-/// <summary>Image d'un ticket prête à être envoyée : déjà réduite, en base 64 (voir <see cref="IImageResizer"/>).</summary>
-public sealed record ExtractionImage(string Base64, string MimeType);
+/// <summary>
+/// Fichier d'un ticket prêt à être envoyé, en base 64 : une image déjà réduite (voir <see cref="IImageResizer"/>),
+/// ou, si le modèle lit les PDF, un PDF envoyé tel quel (US-018).
+/// </summary>
+public sealed record ExtractionImage(string Base64, string MimeType)
+{
+    public const string PdfMimeType = "application/pdf";
+
+    public bool IsPdf => MimeType == PdfMimeType;
+}
 
 public enum ExtractionStatus
 {
@@ -12,6 +20,9 @@ public enum ExtractionStatus
 
     /// <summary>Le modèle n'est pas déclaré comme lisant les images.</summary>
     ImagesNotSupported,
+
+    /// <summary>Un PDF est envoyé tel quel mais le modèle n'est pas déclaré comme lisant les PDF.</summary>
+    PdfNotSupported,
 
     /// <summary>La clé est enregistrée mais pas déverrouillée : la phrase secrète est demandée.</summary>
     KeyLocked,
@@ -85,4 +96,59 @@ public interface IImageResizer
 {
     /// <summary>Image réduite à <paramref name="maxSide"/> pixels sur le grand côté (jamais agrandie), en JPEG ; null si le format n'est pas lisible par cet appareil.</summary>
     Task<ResizedImage?> ResizeAsync(byte[] content, string mimeType, int maxSide, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Résultat du rendu d'un PDF en images.</summary>
+public enum PdfRenderStatus
+{
+    Success,
+
+    /// <summary>Fichier corrompu, protégé par mot de passe ou qui n'est pas un PDF.</summary>
+    Unreadable,
+
+    /// <summary>Plus de pages que la limite : rien n'est rendu.</summary>
+    TooManyPages,
+}
+
+/// <param name="Pages">Une image par page, dans l'ordre. Vide sauf en cas de succès.</param>
+/// <param name="TotalPages">Nombre de pages du PDF (0 si illisible).</param>
+public sealed record PdfRenderResult(PdfRenderStatus Status, IReadOnlyList<ResizedImage> Pages, int TotalPages);
+
+/// <summary>Rend les pages d'un PDF en images. Fourni par l'hôte (pdf.js dans le navigateur).</summary>
+public interface IPdfRenderer
+{
+    /// <summary>Rend toutes les pages, à <paramref name="maxSide"/> pixels sur le grand côté (un ticket long et étroit peut dépasser, voir <c>wasl-pdf.js</c>). Refuse un PDF de plus de <paramref name="maxPages"/> pages.</summary>
+    Task<PdfRenderResult> RenderPagesAsync(byte[] pdf, int maxSide, int maxPages, CancellationToken cancellationToken = default);
+}
+
+public enum IntakeFileKind
+{
+    /// <summary>Type inconnu, ou fichier qui n'est pas ce qu'il prétend être.</summary>
+    Unsupported,
+
+    Image,
+
+    Pdf,
+}
+
+/// <summary>Reconnaît le type d'un fichier choisi par l'utilisateur (US-018), d'après son contenu d'abord.</summary>
+public static class IntakeFiles
+{
+    private static readonly byte[] PdfSignature = "%PDF-"u8.ToArray();
+
+    /// <summary>
+    /// PDF : le contenu commence par « %PDF- » (le nom ou le type annoncé ne suffisent pas). Image : le type annoncé commence par « image/ »
+    /// (la lecture réelle est tentée ensuite et peut échouer). Tout le reste, y compris un « .pdf » qui n'en est pas un, est refusé.
+    /// </summary>
+    public static IntakeFileKind Detect(byte[] content, string? contentType)
+    {
+        if (content.AsSpan().StartsWith((ReadOnlySpan<byte>)PdfSignature))
+        {
+            return IntakeFileKind.Pdf;
+        }
+
+        return contentType is not null && contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            ? IntakeFileKind.Image
+            : IntakeFileKind.Unsupported;
+    }
 }

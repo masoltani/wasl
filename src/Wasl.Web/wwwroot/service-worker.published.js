@@ -17,7 +17,7 @@ const cacheNamePrefix = "offline-cache-";
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 
 const offlineAssetsInclude = [
-  /\.dll$/, /\.pdb$/, /\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/,
+  /\.dll$/, /\.pdb$/, /\.wasm$/, /\.html$/, /\.js$/, /\.mjs$/, /\.json$/, /\.css$/,
   /\.woff2?$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.svg$/,
   /\.webmanifest$/, /\.blat$/, /\.dat$/, /\.webcil$/,
 ];

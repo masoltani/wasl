@@ -55,6 +55,7 @@ public class AiReceiptExtractorTests
         ScriptedHandler handler,
         AiProtocol protocol = AiProtocol.OpenAiCompatible,
         bool readsImages = true,
+        bool readsPdf = false,
         bool structured = false,
         bool unlock = true,
         bool withKey = true,
@@ -64,7 +65,7 @@ public class AiReceiptExtractorTests
         var settings = new InMemoryRepository<AppSettings>(TimeProvider.System);
         var config = new AiConfigService(settings, new FakeCipher(), new AiConnectionTester(new HttpClient(handler)));
         var endpoint = protocol == AiProtocol.AnthropicMessages ? "https://api.anthropic.com" : "https://api.example.com/v1";
-        await config.SaveAsync(new AiConfigInput("custom", protocol, endpoint, "mon-modele", readsImages, false, structured,
+        await config.SaveAsync(new AiConfigInput("custom", protocol, endpoint, "mon-modele", readsImages, readsPdf, structured,
             withKey ? "cle-secrete" : null, withKey ? "phrase-secrete" : null));
         if (!unlock)
         {
@@ -410,5 +411,73 @@ public class AiReceiptExtractorTests
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    private static readonly ExtractionImage Pdf = new("JVBERg==", ExtractionImage.PdfMimeType);
+
+    [Fact]
+    public async Task ExtractAsync_sends_a_pdf_as_a_file_part_with_the_openai_shape()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
+        var sut = await CreateAsync(handler, readsImages: false, readsPdf: true);
+
+        // Act
+        var result = await sut.ExtractAsync(Pdf);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
+        content[0]!["type"]!.GetValue<string>().Should().Be("file");
+        content[0]!["file"]!["file_data"]!.GetValue<string>().Should().Be("data:application/pdf;base64,JVBERg==");
+        content[0]!["file"]!["filename"]!.GetValue<string>().Should().EndWith(".pdf");
+        content[1]!["text"]!.GetValue<string>().Should().Be(ExtractionSchema.BuildPrompt());
+    }
+
+    [Fact]
+    public async Task ExtractAsync_sends_a_pdf_as_a_document_block_with_the_anthropic_shape()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => AnthropicAnswer(ValidTicket));
+        var sut = await CreateAsync(handler, AiProtocol.AnthropicMessages, readsImages: false, readsPdf: true);
+
+        // Act
+        await sut.ExtractAsync(Pdf);
+
+        // Assert
+        var block = handler.Calls.Single().Body!["messages"]![0]!["content"]![0]!;
+        block["type"]!.GetValue<string>().Should().Be("document");
+        block["source"]!["media_type"]!.GetValue<string>().Should().Be("application/pdf");
+        block["source"]!["data"]!.GetValue<string>().Should().Be("JVBERg==");
+    }
+
+    [Fact]
+    public async Task ExtractAsync_refuses_a_pdf_before_any_call_when_the_model_does_not_read_pdfs()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
+        var sut = await CreateAsync(handler, readsImages: true, readsPdf: false);
+
+        // Act
+        var result = await sut.ExtractAsync(Pdf);
+
+        // Assert
+        result.Status.Should().Be(ExtractionStatus.PdfNotSupported);
+        handler.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExtractAsync_refuses_an_image_before_any_call_when_only_pdfs_are_declared()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
+        var sut = await CreateAsync(handler, readsImages: false, readsPdf: true);
+
+        // Act
+        var result = await sut.ExtractAsync(Image);
+
+        // Assert
+        result.Status.Should().Be(ExtractionStatus.ImagesNotSupported);
+        handler.Calls.Should().BeEmpty();
     }
 }
