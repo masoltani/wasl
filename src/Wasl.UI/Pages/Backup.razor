@@ -3,6 +3,7 @@
 @inject IStringLocalizer<Strings> L
 @inject IBackupService BackupService
 @inject IFileSaver Files
+@inject IReceiptOriginals OriginalFiles
 @inject TimeProvider Clock
 
 <PageTitle>@L["Backup_Title"] · @L["App_Name"]</PageTitle>
@@ -23,6 +24,17 @@
 
     <h2>@L["Backup_Export_Title"]</h2>
     <p class="muted">@LastExportText()</p>
+    @if (_usage is { Count: > 0 } usage)
+    {
+        <p class="muted" role="status">@string.Format(L["Backup_Originals_Usage"].Value, usage.Count, FileSizes.Format(usage.Bytes))</p>
+        <div class="field">
+            <label>
+                <input type="checkbox" @bind="_includeOriginals" />
+                @string.Format(L["Backup_Originals_Include"].Value, FileSizes.Format(usage.Bytes))
+            </label>
+            <p class="muted">@L["Backup_Originals_Hint"]</p>
+        </div>
+    }
     <p>
         <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Backup_Export_Save"]</button>
         @if (_canShare)
@@ -74,9 +86,11 @@
 </section>
 
 @code {
-    // Une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; au-delà, ce n'est pas un fichier Wasl.
-    private const long MaxFileBytes = 20 * 1024 * 1024;
+    // Sans originaux, une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; avec les photos et PDF des tickets, elle peut atteindre des dizaines de Mo.
+    private const long MaxFileBytes = 100 * 1024 * 1024;
 
+    private bool _includeOriginals = true;
+    private OriginalsUsage? _usage;
     private bool _busy;
     private bool _canShare;
     private int _reminderDays;
@@ -89,6 +103,8 @@
     {
         _canShare = await Files.CanShareAsync();
         await LoadStatusAsync();
+        await OriginalFiles.PurgeDeletedAsync();
+        _usage = await OriginalFiles.GetUsageAsync();
     }
 
     private async Task LoadStatusAsync()
@@ -114,7 +130,7 @@
         Clear();
         try
         {
-            var file = await BackupService.ExportAsync();
+            var file = await BackupService.ExportAsync(_usage is { Count: > 0 } && _includeOriginals);
             var result = await deliver(file, CancellationToken.None);
             if (result == FileSaveResult.Cancelled)
             {

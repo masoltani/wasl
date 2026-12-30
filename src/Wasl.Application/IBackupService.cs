@@ -61,8 +61,11 @@ public sealed record BackupStatus(DateTimeOffset? LastExportAt, int ReminderDays
 /// <summary>Sauvegarde et restauration des données de l'utilisateur (US-009).</summary>
 public interface IBackupService
 {
-    /// <summary>Fichier JSON versionné contenant toutes les données, suppressions logiques comprises. N'enregistre rien.</summary>
+    /// <summary>Fichier JSON versionné contenant toutes les données, suppressions logiques comprises, sans les originaux des tickets. N'enregistre rien.</summary>
     Task<TextFile> ExportAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Comme <see cref="ExportAsync(CancellationToken)"/>, avec en plus (ou non) les photos et PDF d'origine des tickets (US-019), qui alourdissent le fichier.</summary>
+    Task<TextFile> ExportAsync(bool includeOriginals, CancellationToken cancellationToken = default);
 
     /// <summary>À appeler une fois le fichier réellement remis à l'utilisateur : date l'export et repousse le rappel.</summary>
     Task MarkExportedAsync(CancellationToken cancellationToken = default);

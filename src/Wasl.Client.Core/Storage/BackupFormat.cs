@@ -14,6 +14,12 @@ public static class BackupFormat
     /// <summary>Collections exportées et importées.</summary>
     public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts"];
 
+    /// <summary>Collections exportées seulement si l'utilisateur le demande (originaux des tickets, lourds), toujours importables.</summary>
+    public static IReadOnlyList<string> OptionalCollections { get; } = ["receiptOriginals"];
+
+    /// <summary>Collections que l'import accepte.</summary>
+    public static IReadOnlyList<string> ImportableCollections { get; } = [.. BackedUpCollections, .. OptionalCollections];
+
     /// <summary>Collections propres à l'appareil, jamais exportées (réglages, plus tard la clé d'IA).</summary>
     public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings"];
 }

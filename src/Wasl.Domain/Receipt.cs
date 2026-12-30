@@ -19,6 +19,9 @@ public sealed class Receipt : Entity
     /// <summary>Informations lues sur le ticket ; null pour un achat saisi sans ticket.</summary>
     public TicketDetails? Ticket { get; set; }
 
+    /// <summary>Originaux conservés pour cet achat (photos ou PDF du ticket, US-019). Le contenu est rangé à part.</summary>
+    public List<StoredOriginal> Originals { get; set; } = [];
+
     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
     public List<Payment> Payments { get; set; } = [];
 

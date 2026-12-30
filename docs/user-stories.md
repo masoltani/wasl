@@ -470,6 +470,8 @@ Critères d'acceptation :
 - Supprimer l'achat supprime son original.
 - L'export (US-009) peut inclure ou exclure les originaux.
 
+Statut : **fait dans la solution fournie.** Choix : sur le brouillon (US-014), une case « Conserver l'original du ticket (N fichier(s), taille) » est cochée par défaut. À l'enregistrement, les fichiers sont rangés sur l'appareil et rattachés à l'achat ; le détail de l'achat les affiche à la demande (image affichée, PDF à télécharger). Taille limitée : une photo ou une image importée est conservée telle qu'elle a été réduite pour l'IA (1 600 px, JPEG, environ 200 à 500 Ko) ; un PDF est conservé tel quel jusqu'à 3 Mo (au-delà, le brouillon le dit et l'achat est enregistré sans original, car un PDF ne se comprime pas ici) ; 8 Mo au plus par achat. L'indicateur d'espace (nombre de fichiers et taille totale) est sur la page Sauvegarde. Supprimer un achat marque ses originaux supprimés ; « Annuler » les ramène ; sans annulation, leur contenu est effacé pour de bon au bout d'un jour (nettoyage à l'ouverture de la page Sauvegarde). La sauvegarde (US-009) propose « Inclure les originaux » (coché par défaut, avec la taille) ; sans eux, les achats d'une sauvegarde restaurée affichent « original absent de cet appareil ». Limite connue : les originaux ne sont pas encore envoyés sur Supabase (synchronisation, US-031) : sur un autre appareil, ils arrivent seulement par la sauvegarde.
+
 ### US-020 — Éviter les doublons
 
 En tant qu'utilisateur, je veux être prévenu si un ticket existe déjà afin de ne pas compter un achat deux fois.

@@ -141,6 +141,9 @@
     }
 
     private readonly List<Photo> _photos = [];
+
+    /// <summary>PDF d'origine, gardé pour la preuve d'achat (US-019) ; null s'il dépasse la taille permise.</summary>
+    private OriginalFile? _pdfSource;
     private string? _passphrase;
     private bool _busy;
     private bool _showPicker = true;
@@ -273,10 +276,12 @@
     private async Task AddPdfAsync(byte[] content, string name)
     {
         var settings = await Config.GetAsync();
+        var base64 = Convert.ToBase64String(content);
+        _pdfSource = content.Length <= OriginalLimits.MaxPdfBytes ? new OriginalFile(name, ExtractionImage.PdfMimeType, base64) : null;
         if (settings.ReadsPdf)
         {
             _photos.Clear();
-            _photos.Add(new Photo(Convert.ToBase64String(content), ExtractionImage.PdfMimeType, name));
+            _photos.Add(new Photo(base64, ExtractionImage.PdfMimeType, name));
             _showPicker = false;
             return;
         }
@@ -317,7 +322,8 @@
             var result = await Extractor.ExtractAsync(files);
             if (result.IsSuccess && result.Receipt is { } receipt)
             {
-                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock));
+                var (originals, skipped) = Originals();
+                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock) with { Originals = originals, OriginalsSkipped = skipped });
                 Navigation.NavigateTo("achats/brouillon");
                 return;
             }
@@ -330,6 +336,17 @@
             _stage = null;
             _busy = false;
         }
+    }
+
+    /// <summary>Fichiers à conserver comme preuve d'achat : le PDF d'origine, ou les images telles qu'envoyées (déjà réduites).</summary>
+    private (IReadOnlyList<OriginalFile> Files, bool Skipped) Originals()
+    {
+        if (_photos.Any(photo => photo.IsPdf || photo.FromPdf))
+        {
+            return _pdfSource is null ? ([], true) : ([_pdfSource], false);
+        }
+
+        return (_photos.Select((photo, index) => new OriginalFile($"ticket-{index + 1}.jpg", photo.MimeType, photo.Base64)).ToList(), false);
     }
 
     private string FailureText(ExtractionResult result) => result.Status switch

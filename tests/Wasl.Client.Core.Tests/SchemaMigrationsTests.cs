@@ -66,6 +66,20 @@ public class SchemaMigrationsTests
     }
 
     [Fact]
+    public void Migration_3_is_frozen()
+    {
+        // Arrange
+        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 4.
+        var expected = """{"version":3,"description":"Collection des originaux de tickets","operations":[{"kind":"createCollection","collection":"receiptOriginals","property":null,"unique":false}]}""";
+
+        // Act
+        var actual = JsonSerializer.Serialize(SchemaMigrations.All[2], StorageJson.Options);
+
+        // Assert
+        actual.Should().Be(expected);
+    }
+
+    [Fact]
     public void Every_collection_is_classified_for_backup_exactly_once()
     {
         // Arrange
@@ -73,7 +87,7 @@ public class SchemaMigrationsTests
         var collections = SchemaMigrations.Collections;
 
         // Act
-        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.LocalOnlyCollections).ToList();
+        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.OptionalCollections).Concat(BackupFormat.LocalOnlyCollections).ToList();
 
         // Assert
         classified.Should().BeEquivalentTo(collections);

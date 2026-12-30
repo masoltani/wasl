@@ -28,12 +28,15 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
     // Les documents importés sont rangés en JSON compact, comme ceux que le dépôt écrit lui-même.
     private static readonly JsonSerializerOptions CompactOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public async Task<TextFile> ExportAsync(CancellationToken cancellationToken = default)
+    public Task<TextFile> ExportAsync(CancellationToken cancellationToken = default) => ExportAsync(false, cancellationToken);
+
+    public async Task<TextFile> ExportAsync(bool includeOriginals, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
         var collections = new JsonObject();
 
-        foreach (var collection in BackupFormat.BackedUpCollections)
+        var exported = includeOriginals ? BackupFormat.ImportableCollections : BackupFormat.BackedUpCollections;
+        foreach (var collection in exported)
         {
             var documents = new List<(string Id, JsonNode Node)>();
             foreach (var json in await store.ListAsync(collection, cancellationToken))
@@ -128,7 +131,7 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
         int added = 0, updated = 0, skipped = 0;
         foreach (var write in preview.Writes)
         {
-            if (!BackupFormat.BackedUpCollections.Contains(write.Collection))
+            if (!BackupFormat.ImportableCollections.Contains(write.Collection))
             {
                 throw new InvalidOperationException($"La collection « {write.Collection} » n'est pas importable.");
             }
@@ -196,7 +199,7 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
 
         foreach (var property in collections.EnumerateObject())
         {
-            if (!BackupFormat.BackedUpCollections.Contains(property.Name))
+            if (!BackupFormat.ImportableCollections.Contains(property.Name))
             {
                 issues.Add(new BackupIssue(BackupProblem.UnknownCollection, property.Name));
                 continue;

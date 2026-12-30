@@ -19,6 +19,10 @@ public static class SchemaMigrations
         [
             new(MigrationKinds.CreateCollection, "settings"),
         ]),
+        new(3, "Collection des originaux de tickets",
+        [
+            new(MigrationKinds.CreateCollection, "receiptOriginals"),
+        ]),
     ];
 
     /// <summary>Toutes les collections créées par les migrations.</summary>

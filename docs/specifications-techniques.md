@@ -551,7 +551,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Doublon (RG-01)** : `FindDuplicateAsync` cherche un achat actif d'identifiant différent, même enseigne normalisée, même minute UTC et même total. Avec `CheckDuplicate`, l'enregistrement renvoie `PossibleDuplicate` sans rien écrire ; l'écran prévient une fois, un second clic enregistre.
 - **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
 - **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
-- **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), conservation de l'original (US-019), alertes d'incohérence dans le formulaire (US-015, US-016).
+- **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), alertes d'incohérence dans le formulaire (US-015, US-016).
 
 ## 27. Ticket incohérent (US-015)
 
@@ -588,3 +588,14 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Hors ligne** : le service worker publié met en cache les `.mjs` (ajout du motif) ; la CI vérifie que le worker pdf.js est publié et listé dans `service-worker-assets.js`. Surcoût du premier chargement : environ 1,8 Mo.
 - **Tests** : `IntakeFilesTests`, `AiReceiptExtractorTests` (formes PDF, refus), `BrowserPdfRendererTests`, `node tools/pdf-browser-test/run.mjs` (13 contrôles avec le vrai pdf.js dans Chromium : PDF de deux pages, tailles, pixels, limite, fichiers illisibles).
 - **Non couvert** : polices standard, cmaps et wasm de pdf.js (non fournis) ; mot de passe de PDF ; texte extrait directement du PDF sans passer par l'IA ; test de l'import sur appareils réels.
+
+## 31. Originaux des tickets (US-019)
+
+- **Données** : `Receipt.Originals` (liste de `StoredOriginal` : id, nom, type, taille) ne contient que des références. Le contenu est rangé à part, un document par fichier, dans la collection `receiptOriginals` (migration 3), sous le même identifiant : `{ id, createdAt, updatedAt, deletedAt, receiptId, name, mimeType, sizeBytes, data (base 64) }`. Les achats restent donc légers à lister et à charger ; le contenu n'est lu qu'à l'affichage (`GetAsync`).
+- **Service** : `IReceiptOriginals`, implémenté par `ReceiptOriginals` (Client.Core) sur `IDocumentStore` : `AttachAsync` (refuse un fichier vide, un achat inconnu, plus de 8 Mo par achat), `GetAsync`, `MarkDeletedAsync` / `RestoreAsync`, `PurgeDeletedAsync`, `GetUsageAsync` (somme des références des achats actifs : pas besoin de lire les contenus).
+- **Suppression** : `PurchaseService.DeleteAsync` marque les originaux supprimés (`deletedAt`, contenu gardé) ; `RestoreAsync` les rétablit. `PurgeDeletedAsync` remplace le contenu des originaux supprimés depuis plus de 24 h (`OriginalLimits.DeletionGrace`) par un texte vide, en gardant le document (le magasin de documents ne sait pas supprimer ; la trace garde la suppression fusionnable dans une sauvegarde). Il est appelé à l'ouverture de la page Sauvegarde. `IReceiptOriginals` est un paramètre facultatif de `PurchaseService` : sans lui, rien ne change.
+- **Taille** : images conservées telles qu'envoyées à l'IA (§ 24 : 1 600 px, JPEG 0,85) ; PDF conservé tel quel jusqu'à `OriginalLimits.MaxPdfBytes` = 3 Mo, sinon `ReceiptDraft.OriginalsSkipped` et le brouillon l'indique. Un PDF rendu en pages garde le PDF d'origine, pas les pages.
+- **Sauvegarde** : `BackupFormat.OptionalCollections` = `receiptOriginals` : exportée seulement par `IBackupService.ExportAsync(includeOriginals: true)`, toujours importable ; la version du format de fichier reste 1 (une sauvegarde sans originaux est identique à avant). La taille maximale d'un fichier importé passe de 20 à 100 Mo. Les références restent dans les achats même sans originaux : l'écran affiche « original absent de cet appareil ».
+- **Écrans** : case et indicateur sur `ReceiptDraftPage` ; section « Original du ticket » dans `PurchaseDetail` (image affichée, PDF en lien `download`, sans API de fichier supplémentaire) ; usage et case « Inclure les originaux » dans `Backup`.
+- **Limites connues** : `PurgeDeletedAsync` et l'export avec originaux lisent tous les originaux en mémoire (acceptable pour quelques centaines de tickets ; à revoir avec un stockage de fichiers séparé, par exemple OPFS) ; l'indicateur compte nos fichiers, pas le quota du navigateur ; les originaux ne se synchronisent pas (US-031) ; pas de recadrage ni d'ajout d'un original après coup à un achat déjà enregistré.
+- **Tests** : `ReceiptOriginalsTests`, `PurchaseServiceOriginalsTests`, `BackupServiceTests` (export avec ou sans originaux, restauration), `SchemaMigrationsTests` (migration 3 figée, classement des collections).

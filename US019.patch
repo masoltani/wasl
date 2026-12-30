@@ -1,0 +1,1273 @@
+From 445ceb5fd0082347fcd878922e1d1daf11fc63ea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 06:55:29 +0000
+Subject: [PATCH] US-019 : conserver l'original du ticket
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  13 +-
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/IBackupService.cs        |   5 +-
+ src/Wasl.Application/IReceiptOriginals.cs     |  80 ++++++++
+ src/Wasl.Application/PurchaseService.cs       |  25 ++-
+ src/Wasl.Application/ReceiptDraft.cs          |   4 +-
+ src/Wasl.Client.Core/DependencyInjection.cs   |   1 +
+ src/Wasl.Client.Core/Storage/BackupFormat.cs  |   6 +
+ src/Wasl.Client.Core/Storage/BackupService.cs |  11 +-
+ .../Storage/ReceiptOriginals.cs               | 156 +++++++++++++++
+ .../Storage/SchemaMigrations.cs               |   4 +
+ src/Wasl.Domain/Receipt.cs                    |   3 +
+ src/Wasl.Domain/StoredOriginal.cs             |  11 ++
+ src/Wasl.UI/Components/TicketIntake.razor     |  21 +-
+ src/Wasl.UI/Pages/Backup.razor                |  22 ++-
+ src/Wasl.UI/Pages/PurchaseDetail.razor        |  44 +++++
+ src/Wasl.UI/Pages/ReceiptDraftPage.razor      |  55 +++++-
+ src/Wasl.UI/Resources/Strings.resx            |  15 ++
+ .../PurchaseServiceOriginalsTests.cs          | 108 ++++++++++
+ .../BackupServiceTests.cs                     |  59 ++++++
+ .../ReceiptOriginalsTests.cs                  | 185 ++++++++++++++++++
+ .../SchemaMigrationsTests.cs                  |  16 +-
+ 24 files changed, 826 insertions(+), 23 deletions(-)
+ create mode 100644 src/Wasl.Application/IReceiptOriginals.cs
+ create mode 100644 src/Wasl.Client.Core/Storage/ReceiptOriginals.cs
+ create mode 100644 src/Wasl.Domain/StoredOriginal.cs
+ create mode 100644 tests/Wasl.Application.Tests/PurchaseServiceOriginalsTests.cs
+ create mode 100644 tests/Wasl.Client.Core.Tests/ReceiptOriginalsTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5c75897..ffc228e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Conserver l'original du ticket (US-019) : la photo ou le PDF d'origine est gardé sur ton appareil avec l'achat, comme preuve d'achat (garantie), et s'affiche depuis le détail. Case « Conserver l'original » sur le brouillon, taille limitée (PDF de 3 Mo au plus), indicateur d'espace dans Sauvegarde, effacement avec l'achat (annulable un jour), et option « Inclure les originaux » dans la sauvegarde. Nouvelle collection locale (migration 3).
+ - Importer un PDF (US-018) : la tuile « Importer un fichier » accepte une image ou un PDF exporté depuis l'application d'une enseigne. Le PDF est envoyé tel quel si ton modèle les lit, sinon toutes ses pages (8 au plus) sont converties en images sur ton appareil. Un fichier illisible ou d'un autre type est refusé avec un message clair. Embarque pdf.js (Apache-2.0, `THIRD-PARTY-NOTICES.md`) ; contrôle : `tools/pdf-browser-test/run.mjs`. `IPdfRenderer`, `IntakeFiles`.
+ - Prendre un ticket en photo (US-017) : la tuile « Scanner un ticket » ouvre l'appareil photo, propose de refaire ou de valider la photo, permet d'ajouter une deuxième photo pour un ticket long (jusqu'à 4, lues ensemble), et garde l'import d'une image si l'appareil photo est refusé. La lecture réussie ouvre le brouillon à relire. `IReceiptExtractor.ExtractAsync` accepte plusieurs images.
+ - Repérer les lignes douteuses (US-016) : à la relecture d'un ticket, les lignes que l'IA a lues avec peu de confiance sont marquées « À relire », avec le pourcentage. Tu règles le seuil, tu passes d'une ligne douteuse à la suivante d'un bouton, et une ligne corrigée (ou confirmée par « C'est bon ») n'est plus signalée. `LineDoubt`, `ReviewSettingsService`.
+diff --git a/README.md b/README.md
+index cd632b7..d92602e 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-018 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-019 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index c4f1d52..aba861d 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -551,7 +551,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Doublon (RG-01)** : `FindDuplicateAsync` cherche un achat actif d'identifiant différent, même enseigne normalisée, même minute UTC et même total. Avec `CheckDuplicate`, l'enregistrement renvoie `PossibleDuplicate` sans rien écrire ; l'écran prévient une fois, un second clic enregistre.
+ - **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
+ - **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
+-- **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), conservation de l'original (US-019), alertes d'incohérence dans le formulaire (US-015, US-016).
++- **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), alertes d'incohérence dans le formulaire (US-015, US-016).
+ 
+ ## 27. Ticket incohérent (US-015)
+ 
+@@ -588,3 +588,14 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Hors ligne** : le service worker publié met en cache les `.mjs` (ajout du motif) ; la CI vérifie que le worker pdf.js est publié et listé dans `service-worker-assets.js`. Surcoût du premier chargement : environ 1,8 Mo.
+ - **Tests** : `IntakeFilesTests`, `AiReceiptExtractorTests` (formes PDF, refus), `BrowserPdfRendererTests`, `node tools/pdf-browser-test/run.mjs` (13 contrôles avec le vrai pdf.js dans Chromium : PDF de deux pages, tailles, pixels, limite, fichiers illisibles).
+ - **Non couvert** : polices standard, cmaps et wasm de pdf.js (non fournis) ; mot de passe de PDF ; texte extrait directement du PDF sans passer par l'IA ; test de l'import sur appareils réels.
++
++## 31. Originaux des tickets (US-019)
++
++- **Données** : `Receipt.Originals` (liste de `StoredOriginal` : id, nom, type, taille) ne contient que des références. Le contenu est rangé à part, un document par fichier, dans la collection `receiptOriginals` (migration 3), sous le même identifiant : `{ id, createdAt, updatedAt, deletedAt, receiptId, name, mimeType, sizeBytes, data (base 64) }`. Les achats restent donc légers à lister et à charger ; le contenu n'est lu qu'à l'affichage (`GetAsync`).
++- **Service** : `IReceiptOriginals`, implémenté par `ReceiptOriginals` (Client.Core) sur `IDocumentStore` : `AttachAsync` (refuse un fichier vide, un achat inconnu, plus de 8 Mo par achat), `GetAsync`, `MarkDeletedAsync` / `RestoreAsync`, `PurgeDeletedAsync`, `GetUsageAsync` (somme des références des achats actifs : pas besoin de lire les contenus).
++- **Suppression** : `PurchaseService.DeleteAsync` marque les originaux supprimés (`deletedAt`, contenu gardé) ; `RestoreAsync` les rétablit. `PurgeDeletedAsync` remplace le contenu des originaux supprimés depuis plus de 24 h (`OriginalLimits.DeletionGrace`) par un texte vide, en gardant le document (le magasin de documents ne sait pas supprimer ; la trace garde la suppression fusionnable dans une sauvegarde). Il est appelé à l'ouverture de la page Sauvegarde. `IReceiptOriginals` est un paramètre facultatif de `PurchaseService` : sans lui, rien ne change.
++- **Taille** : images conservées telles qu'envoyées à l'IA (§ 24 : 1 600 px, JPEG 0,85) ; PDF conservé tel quel jusqu'à `OriginalLimits.MaxPdfBytes` = 3 Mo, sinon `ReceiptDraft.OriginalsSkipped` et le brouillon l'indique. Un PDF rendu en pages garde le PDF d'origine, pas les pages.
++- **Sauvegarde** : `BackupFormat.OptionalCollections` = `receiptOriginals` : exportée seulement par `IBackupService.ExportAsync(includeOriginals: true)`, toujours importable ; la version du format de fichier reste 1 (une sauvegarde sans originaux est identique à avant). La taille maximale d'un fichier importé passe de 20 à 100 Mo. Les références restent dans les achats même sans originaux : l'écran affiche « original absent de cet appareil ».
++- **Écrans** : case et indicateur sur `ReceiptDraftPage` ; section « Original du ticket » dans `PurchaseDetail` (image affichée, PDF en lien `download`, sans API de fichier supplémentaire) ; usage et case « Inclure les originaux » dans `Backup`.
++- **Limites connues** : `PurgeDeletedAsync` et l'export avec originaux lisent tous les originaux en mémoire (acceptable pour quelques centaines de tickets ; à revoir avec un stockage de fichiers séparé, par exemple OPFS) ; l'indicateur compte nos fichiers, pas le quota du navigateur ; les originaux ne se synchronisent pas (US-031) ; pas de recadrage ni d'ajout d'un original après coup à un achat déjà enregistré.
++- **Tests** : `ReceiptOriginalsTests`, `PurchaseServiceOriginalsTests`, `BackupServiceTests` (export avec ou sans originaux, restauration), `SchemaMigrationsTests` (migration 3 figée, classement des collections).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 1f7543f..4e03877 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -470,6 +470,8 @@ Critères d'acceptation :
+ - Supprimer l'achat supprime son original.
+ - L'export (US-009) peut inclure ou exclure les originaux.
+ 
++Statut : **fait dans la solution fournie.** Choix : sur le brouillon (US-014), une case « Conserver l'original du ticket (N fichier(s), taille) » est cochée par défaut. À l'enregistrement, les fichiers sont rangés sur l'appareil et rattachés à l'achat ; le détail de l'achat les affiche à la demande (image affichée, PDF à télécharger). Taille limitée : une photo ou une image importée est conservée telle qu'elle a été réduite pour l'IA (1 600 px, JPEG, environ 200 à 500 Ko) ; un PDF est conservé tel quel jusqu'à 3 Mo (au-delà, le brouillon le dit et l'achat est enregistré sans original, car un PDF ne se comprime pas ici) ; 8 Mo au plus par achat. L'indicateur d'espace (nombre de fichiers et taille totale) est sur la page Sauvegarde. Supprimer un achat marque ses originaux supprimés ; « Annuler » les ramène ; sans annulation, leur contenu est effacé pour de bon au bout d'un jour (nettoyage à l'ouverture de la page Sauvegarde). La sauvegarde (US-009) propose « Inclure les originaux » (coché par défaut, avec la taille) ; sans eux, les achats d'une sauvegarde restaurée affichent « original absent de cet appareil ». Limite connue : les originaux ne sont pas encore envoyés sur Supabase (synchronisation, US-031) : sur un autre appareil, ils arrivent seulement par la sauvegarde.
++
+ ### US-020 — Éviter les doublons
+ 
+ En tant qu'utilisateur, je veux être prévenu si un ticket existe déjà afin de ne pas compter un achat deux fois.
+diff --git a/src/Wasl.Application/IBackupService.cs b/src/Wasl.Application/IBackupService.cs
+index 5ed2fbf..45eb10b 100644
+--- a/src/Wasl.Application/IBackupService.cs
++++ b/src/Wasl.Application/IBackupService.cs
+@@ -61,9 +61,12 @@ public sealed record BackupStatus(DateTimeOffset? LastExportAt, int ReminderDays
+ /// <summary>Sauvegarde et restauration des données de l'utilisateur (US-009).</summary>
+ public interface IBackupService
+ {
+-    /// <summary>Fichier JSON versionné contenant toutes les données, suppressions logiques comprises. N'enregistre rien.</summary>
++    /// <summary>Fichier JSON versionné contenant toutes les données, suppressions logiques comprises, sans les originaux des tickets. N'enregistre rien.</summary>
+     Task<TextFile> ExportAsync(CancellationToken cancellationToken = default);
+ 
++    /// <summary>Comme <see cref="ExportAsync(CancellationToken)"/>, avec en plus (ou non) les photos et PDF d'origine des tickets (US-019), qui alourdissent le fichier.</summary>
++    Task<TextFile> ExportAsync(bool includeOriginals, CancellationToken cancellationToken = default);
++
+     /// <summary>À appeler une fois le fichier réellement remis à l'utilisateur : date l'export et repousse le rappel.</summary>
+     Task MarkExportedAsync(CancellationToken cancellationToken = default);
+ 
+diff --git a/src/Wasl.Application/IReceiptOriginals.cs b/src/Wasl.Application/IReceiptOriginals.cs
+new file mode 100644
+index 0000000..93741ab
+--- /dev/null
++++ b/src/Wasl.Application/IReceiptOriginals.cs
+@@ -0,0 +1,80 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Fichier d'origine d'un ticket, prêt à être conservé : image déjà réduite ou PDF, en base 64.</summary>
++public sealed record OriginalFile(string Name, string MimeType, string Base64)
++{
++    /// <summary>Taille réelle du fichier (avant codage en base 64).</summary>
++    public long SizeBytes
++    {
++        get
++        {
++            var padding = Base64.EndsWith("==", StringComparison.Ordinal) ? 2 : Base64.EndsWith('=') ? 1 : 0;
++            return (long)Base64.Length / 4 * 3 - padding;
++        }
++    }
++}
++
++/// <summary>Contenu d'un original relu depuis le stockage.</summary>
++public sealed record OriginalContent(string Name, string MimeType, string Base64);
++
++/// <summary>Espace occupé par les originaux des achats actifs.</summary>
++public sealed record OriginalsUsage(int Count, long Bytes);
++
++/// <summary>Limites de conservation des originaux (US-019).</summary>
++public static class OriginalLimits
++{
++    /// <summary>Un PDF plus lourd n'est pas conservé : il ne se comprime pas ici.</summary>
++    public const long MaxPdfBytes = 3 * 1024 * 1024;
++
++    /// <summary>Plafond de tous les originaux d'un même achat.</summary>
++    public const long MaxBytesPerReceipt = 8 * 1024 * 1024;
++
++    /// <summary>Un original d'un achat supprimé est effacé pour de bon après ce délai (jusque-là, « annuler » le ramène).</summary>
++    public static readonly TimeSpan DeletionGrace = TimeSpan.FromDays(1);
++}
++
++/// <summary>Conservation locale des originaux des tickets (US-019).</summary>
++public interface IReceiptOriginals
++{
++    /// <summary>Range les fichiers et les rattache à l'achat (déjà enregistré). Renvoie les références ajoutées.</summary>
++    /// <exception cref="InvalidOperationException">Le total dépasse <see cref="OriginalLimits.MaxBytesPerReceipt"/> ou un fichier est vide.</exception>
++    /// <exception cref="KeyNotFoundException">L'achat n'existe pas.</exception>
++    Task<IReadOnlyList<StoredOriginal>> AttachAsync(Guid receiptId, IReadOnlyList<OriginalFile> files, CancellationToken cancellationToken = default);
++
++    /// <summary>Contenu d'un original, ou null s'il est absent de cet appareil (sauvegarde sans originaux), supprimé ou effacé.</summary>
++    Task<OriginalContent?> GetAsync(Guid id, CancellationToken cancellationToken = default);
++
++    /// <summary>Marque les originaux de l'achat comme supprimés (le contenu reste le temps de pouvoir annuler).</summary>
++    Task MarkDeletedAsync(Receipt receipt, CancellationToken cancellationToken = default);
++
++    /// <summary>Annule la suppression des originaux de l'achat, s'ils n'ont pas encore été effacés.</summary>
++    Task RestoreAsync(Receipt receipt, CancellationToken cancellationToken = default);
++
++    /// <summary>Efface le contenu des originaux supprimés depuis plus de <see cref="OriginalLimits.DeletionGrace"/>. Renvoie le nombre de fichiers effacés.</summary>
++    Task<int> PurgeDeletedAsync(CancellationToken cancellationToken = default);
++
++    /// <summary>Nombre et taille des originaux des achats actifs.</summary>
++    Task<OriginalsUsage> GetUsageAsync(CancellationToken cancellationToken = default);
++}
++
++/// <summary>Taille d'un fichier en texte lisible, à la française et sans dépendre de la culture du navigateur : « 412 Ko », « 1,3 Mo ».</summary>
++public static class FileSizes
++{
++    public static string Format(long bytes)
++    {
++        if (bytes < 1024)
++        {
++            return $"{Math.Max(bytes, 0)} o";
++        }
++
++        if (bytes < 1024 * 1024)
++        {
++            return $"{(bytes + 512) / 1024} Ko";
++        }
++
++        var tenths = (bytes * 10 + 524_288) / 1_048_576;
++        return $"{tenths / 10},{tenths % 10} Mo";
++    }
++}
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index 8207c7b..bd7ddc3 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -93,7 +93,7 @@ public sealed record ItemSuggestion(
+     bool TwoYearWarranty);
+ 
+ /// <summary>Saisie, consultation, modification et suppression des achats (US-005, US-006 et US-062).</summary>
+-public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
++public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider, IReceiptOriginals? originals = null)
+ {
+     /// <summary>
+     /// Valide puis enregistre un achat saisi à la main (donc sans ticket).
+@@ -145,11 +145,26 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+     /// <summary>Achat actif portant cet identifiant, ou null.</summary>
+     public Task<Receipt?> GetAsync(Guid id, CancellationToken cancellationToken = default) => receipts.GetAsync(id, cancellationToken);
+ 
+-    /// <summary>Supprime l'achat (suppression logique, annulable avec <see cref="RestoreAsync"/>).</summary>
+-    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) => receipts.DeleteAsync(id, cancellationToken);
++    /// <summary>Supprime l'achat et ses originaux (suppression logique, annulable avec <see cref="RestoreAsync"/> pendant un jour pour les originaux).</summary>
++    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var receipt = originals is null ? null : await receipts.GetAsync(id, cancellationToken);
++        await receipts.DeleteAsync(id, cancellationToken);
++        if (receipt is not null && receipt.Originals.Count > 0)
++        {
++            await originals!.MarkDeletedAsync(receipt, cancellationToken);
++        }
++    }
+ 
+-    /// <summary>Annule la suppression d'un achat.</summary>
+-    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default) => receipts.RestoreAsync(id, cancellationToken);
++    /// <summary>Annule la suppression d'un achat, et de ses originaux s'ils n'ont pas encore été effacés.</summary>
++    public async Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        await receipts.RestoreAsync(id, cancellationToken);
++        if (originals is not null && await receipts.GetAsync(id, cancellationToken) is { Originals.Count: > 0 } receipt)
++        {
++            await originals.RestoreAsync(receipt, cancellationToken);
++        }
++    }
+ 
+     /// <summary>Achats actifs qui répondent au filtre, du plus récent au plus ancien.</summary>
+     public async Task<IReadOnlyList<Receipt>> ListAsync(PurchaseFilter? filter = null, CancellationToken cancellationToken = default)
+diff --git a/src/Wasl.Application/ReceiptDraft.cs b/src/Wasl.Application/ReceiptDraft.cs
+index f82f452..faf940c 100644
+--- a/src/Wasl.Application/ReceiptDraft.cs
++++ b/src/Wasl.Application/ReceiptDraft.cs
+@@ -14,7 +14,9 @@ public sealed record ReceiptDraft(
+     IReadOnlyList<PaymentInput> Payments,
+     IReadOnlyList<ItemInput> Items,
+     TicketInput Ticket,
+-    IReadOnlyList<double?>? ItemConfidences = null)
++    IReadOnlyList<double?>? ItemConfidences = null,
++    IReadOnlyList<OriginalFile>? Originals = null,
++    bool OriginalsSkipped = false)
+ {
+     /// <summary>
+     /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.
+diff --git a/src/Wasl.Client.Core/DependencyInjection.cs b/src/Wasl.Client.Core/DependencyInjection.cs
+index d66b39c..1ad7db5 100644
+--- a/src/Wasl.Client.Core/DependencyInjection.cs
++++ b/src/Wasl.Client.Core/DependencyInjection.cs
+@@ -13,6 +13,7 @@ public static class DependencyInjection
+     {
+         services.TryAddSingleton(TimeProvider.System);
+         services.TryAddSingleton<IBackupService, BackupService>();
++        services.TryAddSingleton<IReceiptOriginals, ReceiptOriginals>();
+         return services;
+     }
+ 
+diff --git a/src/Wasl.Client.Core/Storage/BackupFormat.cs b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+index 98bae3a..dfedf6a 100644
+--- a/src/Wasl.Client.Core/Storage/BackupFormat.cs
++++ b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+@@ -14,6 +14,12 @@ public static class BackupFormat
+     /// <summary>Collections exportées et importées.</summary>
+     public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts"];
+ 
++    /// <summary>Collections exportées seulement si l'utilisateur le demande (originaux des tickets, lourds), toujours importables.</summary>
++    public static IReadOnlyList<string> OptionalCollections { get; } = ["receiptOriginals"];
++
++    /// <summary>Collections que l'import accepte.</summary>
++    public static IReadOnlyList<string> ImportableCollections { get; } = [.. BackedUpCollections, .. OptionalCollections];
++
+     /// <summary>Collections propres à l'appareil, jamais exportées (réglages, plus tard la clé d'IA).</summary>
+     public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings"];
+ }
+diff --git a/src/Wasl.Client.Core/Storage/BackupService.cs b/src/Wasl.Client.Core/Storage/BackupService.cs
+index 3437c6d..b57866b 100644
+--- a/src/Wasl.Client.Core/Storage/BackupService.cs
++++ b/src/Wasl.Client.Core/Storage/BackupService.cs
+@@ -28,12 +28,15 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
+     // Les documents importés sont rangés en JSON compact, comme ceux que le dépôt écrit lui-même.
+     private static readonly JsonSerializerOptions CompactOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+ 
+-    public async Task<TextFile> ExportAsync(CancellationToken cancellationToken = default)
++    public Task<TextFile> ExportAsync(CancellationToken cancellationToken = default) => ExportAsync(false, cancellationToken);
++
++    public async Task<TextFile> ExportAsync(bool includeOriginals, CancellationToken cancellationToken = default)
+     {
+         var now = timeProvider.GetUtcNow();
+         var collections = new JsonObject();
+ 
+-        foreach (var collection in BackupFormat.BackedUpCollections)
++        var exported = includeOriginals ? BackupFormat.ImportableCollections : BackupFormat.BackedUpCollections;
++        foreach (var collection in exported)
+         {
+             var documents = new List<(string Id, JsonNode Node)>();
+             foreach (var json in await store.ListAsync(collection, cancellationToken))
+@@ -128,7 +131,7 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
+         int added = 0, updated = 0, skipped = 0;
+         foreach (var write in preview.Writes)
+         {
+-            if (!BackupFormat.BackedUpCollections.Contains(write.Collection))
++            if (!BackupFormat.ImportableCollections.Contains(write.Collection))
+             {
+                 throw new InvalidOperationException($"La collection « {write.Collection} » n'est pas importable.");
+             }
+@@ -196,7 +199,7 @@ public sealed class BackupService(IDocumentStore store, IRepository<AppSettings>
+ 
+         foreach (var property in collections.EnumerateObject())
+         {
+-            if (!BackupFormat.BackedUpCollections.Contains(property.Name))
++            if (!BackupFormat.ImportableCollections.Contains(property.Name))
+             {
+                 issues.Add(new BackupIssue(BackupProblem.UnknownCollection, property.Name));
+                 continue;
+diff --git a/src/Wasl.Client.Core/Storage/ReceiptOriginals.cs b/src/Wasl.Client.Core/Storage/ReceiptOriginals.cs
+new file mode 100644
+index 0000000..8a50ef3
+--- /dev/null
++++ b/src/Wasl.Client.Core/Storage/ReceiptOriginals.cs
+@@ -0,0 +1,156 @@
++using System.Text.Json;
++using Wasl.Application;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Storage;
++
++/// <summary>
++/// Conservation locale des originaux (US-019), dans la collection <see cref="CollectionName"/>. Un document par fichier, avec les mêmes
++/// clés <c>id</c> et <c>updatedAt</c> que les autres, pour que la sauvegarde sache les fusionner. Les achats ne portent que les références
++/// (<see cref="StoredOriginal"/>). Le magasin de documents ne sait pas supprimer : effacer un original remplace son contenu par un texte
++/// vide en gardant sa trace (<c>deletedAt</c>), ce qui libère l'espace.
++/// </summary>
++public sealed class ReceiptOriginals(IDocumentStore store, IRepository<Receipt> receipts, TimeProvider timeProvider) : IReceiptOriginals
++{
++    public const string CollectionName = "receiptOriginals";
++
++    internal sealed class Document
++    {
++        public Guid Id { get; set; }
++
++        public DateTimeOffset CreatedAt { get; set; }
++
++        public DateTimeOffset UpdatedAt { get; set; }
++
++        public DateTimeOffset? DeletedAt { get; set; }
++
++        public Guid ReceiptId { get; set; }
++
++        public string Name { get; set; } = string.Empty;
++
++        public string MimeType { get; set; } = string.Empty;
++
++        public long SizeBytes { get; set; }
++
++        /// <summary>Contenu en base 64 ; vide une fois l'original effacé.</summary>
++        public string Data { get; set; } = string.Empty;
++    }
++
++    public async Task<IReadOnlyList<StoredOriginal>> AttachAsync(Guid receiptId, IReadOnlyList<OriginalFile> files, CancellationToken cancellationToken = default)
++    {
++        ArgumentNullException.ThrowIfNull(files);
++        if (files.Count == 0)
++        {
++            return [];
++        }
++
++        if (files.Any(file => file.SizeBytes <= 0))
++        {
++            throw new InvalidOperationException("Un original est vide.");
++        }
++
++        var receipt = await receipts.GetAsync(receiptId, cancellationToken)
++            ?? throw new KeyNotFoundException($"Aucun achat actif ne porte l'identifiant {receiptId}.");
++        if (receipt.Originals.Sum(original => original.SizeBytes) + files.Sum(file => file.SizeBytes) > OriginalLimits.MaxBytesPerReceipt)
++        {
++            throw new InvalidOperationException("Les originaux de cet achat dépassent la taille permise.");
++        }
++
++        var now = timeProvider.GetUtcNow();
++        var added = new List<StoredOriginal>();
++        foreach (var file in files)
++        {
++            var document = new Document
++            {
++                Id = Guid.CreateVersion7(),
++                CreatedAt = now,
++                UpdatedAt = now,
++                ReceiptId = receiptId,
++                Name = file.Name,
++                MimeType = file.MimeType,
++                SizeBytes = file.SizeBytes,
++                Data = file.Base64,
++            };
++            await store.PutAsync(CollectionName, Serialize(document), cancellationToken);
++            added.Add(new StoredOriginal(document.Id, document.Name, document.MimeType, document.SizeBytes));
++        }
++
++        receipt.Originals.AddRange(added);
++        await receipts.UpdateAsync(receipt, cancellationToken);
++        return added;
++    }
++
++    public async Task<OriginalContent?> GetAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var document = await ReadAsync(id, cancellationToken);
++        return document is { DeletedAt: null } && document.Data.Length > 0
++            ? new OriginalContent(document.Name, document.MimeType, document.Data)
++            : null;
++    }
++
++    public async Task MarkDeletedAsync(Receipt receipt, CancellationToken cancellationToken = default)
++    {
++        foreach (var original in receipt.Originals)
++        {
++            var document = await ReadAsync(original.Id, cancellationToken);
++            if (document is { DeletedAt: null })
++            {
++                var now = timeProvider.GetUtcNow();
++                document.DeletedAt = now;
++                document.UpdatedAt = now;
++                await store.PutAsync(CollectionName, Serialize(document), cancellationToken);
++            }
++        }
++    }
++
++    public async Task RestoreAsync(Receipt receipt, CancellationToken cancellationToken = default)
++    {
++        foreach (var original in receipt.Originals)
++        {
++            var document = await ReadAsync(original.Id, cancellationToken);
++            if (document is { DeletedAt: not null } && document.Data.Length > 0)
++            {
++                document.DeletedAt = null;
++                document.UpdatedAt = timeProvider.GetUtcNow();
++                await store.PutAsync(CollectionName, Serialize(document), cancellationToken);
++            }
++        }
++    }
++
++    public async Task<int> PurgeDeletedAsync(CancellationToken cancellationToken = default)
++    {
++        var limit = timeProvider.GetUtcNow() - OriginalLimits.DeletionGrace;
++        var purged = 0;
++        foreach (var json in await store.ListAsync(CollectionName, cancellationToken))
++        {
++            var document = Deserialize(json);
++            if (document.DeletedAt is { } deletedAt && deletedAt <= limit && document.Data.Length > 0)
++            {
++                document.Data = string.Empty;
++                document.UpdatedAt = timeProvider.GetUtcNow();
++                await store.PutAsync(CollectionName, Serialize(document), cancellationToken);
++                purged++;
++            }
++        }
++
++        return purged;
++    }
++
++    public async Task<OriginalsUsage> GetUsageAsync(CancellationToken cancellationToken = default)
++    {
++        var all = (await receipts.ListAsync(cancellationToken)).SelectMany(receipt => receipt.Originals).ToList();
++        return new OriginalsUsage(all.Count, all.Sum(original => original.SizeBytes));
++    }
++
++    private async Task<Document?> ReadAsync(Guid id, CancellationToken cancellationToken)
++    {
++        var json = await store.GetAsync(CollectionName, id.ToString(), cancellationToken);
++        return json is null ? null : Deserialize(json);
++    }
++
++    private static string Serialize(Document document) => JsonSerializer.Serialize(document, StorageJson.Options);
++
++    private static Document Deserialize(string json) =>
++        JsonSerializer.Deserialize<Document>(json, StorageJson.Options)
++        ?? throw new InvalidOperationException("Document stocké illisible.");
++}
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+index b8fac6a..5e2688f 100644
+--- a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
++++ b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+@@ -19,6 +19,10 @@ public static class SchemaMigrations
+         [
+             new(MigrationKinds.CreateCollection, "settings"),
+         ]),
++        new(3, "Collection des originaux de tickets",
++        [
++            new(MigrationKinds.CreateCollection, "receiptOriginals"),
++        ]),
+     ];
+ 
+     /// <summary>Toutes les collections créées par les migrations.</summary>
+diff --git a/src/Wasl.Domain/Receipt.cs b/src/Wasl.Domain/Receipt.cs
+index da1021e..9ea2ecb 100644
+--- a/src/Wasl.Domain/Receipt.cs
++++ b/src/Wasl.Domain/Receipt.cs
+@@ -19,6 +19,9 @@ public sealed class Receipt : Entity
+     /// <summary>Informations lues sur le ticket ; null pour un achat saisi sans ticket.</summary>
+     public TicketDetails? Ticket { get; set; }
+ 
++    /// <summary>Originaux conservés pour cet achat (photos ou PDF du ticket, US-019). Le contenu est rangé à part.</summary>
++    public List<StoredOriginal> Originals { get; set; } = [];
++
+     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
+     public List<Payment> Payments { get; set; } = [];
+ 
+diff --git a/src/Wasl.Domain/StoredOriginal.cs b/src/Wasl.Domain/StoredOriginal.cs
+new file mode 100644
+index 0000000..a23cfc7
+--- /dev/null
++++ b/src/Wasl.Domain/StoredOriginal.cs
+@@ -0,0 +1,11 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Référence, dans l'achat, à un original conservé (photo ou PDF du ticket, US-019). Le contenu est rangé à part, sous le même
++/// identifiant : l'achat reste léger à charger et à lister.
++/// </summary>
++/// <param name="Id">Identifiant du contenu.</param>
++/// <param name="Name">Nom du fichier, pour l'affichage.</param>
++/// <param name="MimeType">Type du fichier (image/jpeg, application/pdf).</param>
++/// <param name="SizeBytes">Taille du fichier en octets, pour l'indicateur d'espace utilisé.</param>
++public sealed record StoredOriginal(Guid Id, string Name, string MimeType, long SizeBytes);
+diff --git a/src/Wasl.UI/Components/TicketIntake.razor b/src/Wasl.UI/Components/TicketIntake.razor
+index e558dea..601e11b 100644
+--- a/src/Wasl.UI/Components/TicketIntake.razor
++++ b/src/Wasl.UI/Components/TicketIntake.razor
+@@ -141,6 +141,9 @@
+     }
+ 
+     private readonly List<Photo> _photos = [];
++
++    /// <summary>PDF d'origine, gardé pour la preuve d'achat (US-019) ; null s'il dépasse la taille permise.</summary>
++    private OriginalFile? _pdfSource;
+     private string? _passphrase;
+     private bool _busy;
+     private bool _showPicker = true;
+@@ -273,10 +276,12 @@
+     private async Task AddPdfAsync(byte[] content, string name)
+     {
+         var settings = await Config.GetAsync();
++        var base64 = Convert.ToBase64String(content);
++        _pdfSource = content.Length <= OriginalLimits.MaxPdfBytes ? new OriginalFile(name, ExtractionImage.PdfMimeType, base64) : null;
+         if (settings.ReadsPdf)
+         {
+             _photos.Clear();
+-            _photos.Add(new Photo(Convert.ToBase64String(content), ExtractionImage.PdfMimeType, name));
++            _photos.Add(new Photo(base64, ExtractionImage.PdfMimeType, name));
+             _showPicker = false;
+             return;
+         }
+@@ -317,7 +322,8 @@
+             var result = await Extractor.ExtractAsync(files);
+             if (result.IsSuccess && result.Receipt is { } receipt)
+             {
+-                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock));
++                var (originals, skipped) = Originals();
++                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock) with { Originals = originals, OriginalsSkipped = skipped });
+                 Navigation.NavigateTo("achats/brouillon");
+                 return;
+             }
+@@ -332,6 +338,17 @@
+         }
+     }
+ 
++    /// <summary>Fichiers à conserver comme preuve d'achat : le PDF d'origine, ou les images telles qu'envoyées (déjà réduites).</summary>
++    private (IReadOnlyList<OriginalFile> Files, bool Skipped) Originals()
++    {
++        if (_photos.Any(photo => photo.IsPdf || photo.FromPdf))
++        {
++            return _pdfSource is null ? ([], true) : ([_pdfSource], false);
++        }
++
++        return (_photos.Select((photo, index) => new OriginalFile($"ticket-{index + 1}.jpg", photo.MimeType, photo.Base64)).ToList(), false);
++    }
++
+     private string FailureText(ExtractionResult result) => result.Status switch
+     {
+         ExtractionStatus.NotConfigured => L["Trial_Fail_NotConfigured"].Value,
+diff --git a/src/Wasl.UI/Pages/Backup.razor b/src/Wasl.UI/Pages/Backup.razor
+index 156ab85..5d0f518 100644
+--- a/src/Wasl.UI/Pages/Backup.razor
++++ b/src/Wasl.UI/Pages/Backup.razor
+@@ -3,6 +3,7 @@
+ @inject IStringLocalizer<Strings> L
+ @inject IBackupService BackupService
+ @inject IFileSaver Files
++@inject IReceiptOriginals OriginalFiles
+ @inject TimeProvider Clock
+ 
+ <PageTitle>@L["Backup_Title"] · @L["App_Name"]</PageTitle>
+@@ -23,6 +24,17 @@
+ 
+     <h2>@L["Backup_Export_Title"]</h2>
+     <p class="muted">@LastExportText()</p>
++    @if (_usage is { Count: > 0 } usage)
++    {
++        <p class="muted" role="status">@string.Format(L["Backup_Originals_Usage"].Value, usage.Count, FileSizes.Format(usage.Bytes))</p>
++        <div class="field">
++            <label>
++                <input type="checkbox" @bind="_includeOriginals" />
++                @string.Format(L["Backup_Originals_Include"].Value, FileSizes.Format(usage.Bytes))
++            </label>
++            <p class="muted">@L["Backup_Originals_Hint"]</p>
++        </div>
++    }
+     <p>
+         <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Backup_Export_Save"]</button>
+         @if (_canShare)
+@@ -74,9 +86,11 @@
+ </section>
+ 
+ @code {
+-    // Une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; au-delà, ce n'est pas un fichier Wasl.
+-    private const long MaxFileBytes = 20 * 1024 * 1024;
++    // Sans originaux, une sauvegarde de plusieurs milliers d'achats reste sous quelques Mo ; avec les photos et PDF des tickets, elle peut atteindre des dizaines de Mo.
++    private const long MaxFileBytes = 100 * 1024 * 1024;
+ 
++    private bool _includeOriginals = true;
++    private OriginalsUsage? _usage;
+     private bool _busy;
+     private bool _canShare;
+     private int _reminderDays;
+@@ -89,6 +103,8 @@
+     {
+         _canShare = await Files.CanShareAsync();
+         await LoadStatusAsync();
++        await OriginalFiles.PurgeDeletedAsync();
++        _usage = await OriginalFiles.GetUsageAsync();
+     }
+ 
+     private async Task LoadStatusAsync()
+@@ -114,7 +130,7 @@
+         Clear();
+         try
+         {
+-            var file = await BackupService.ExportAsync();
++            var file = await BackupService.ExportAsync(_usage is { Count: > 0 } && _includeOriginals);
+             var result = await deliver(file, CancellationToken.None);
+             if (result == FileSaveResult.Cancelled)
+             {
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index 6e22b09..7117be5 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -1,6 +1,7 @@
+ @page "/achats/{Id:guid}"
+ @inject IStringLocalizer<Strings> L
+ @inject PurchaseService Purchases
++@inject IReceiptOriginals OriginalFiles
+ @inject TimeProvider Clock
+ 
+ <PageTitle>@L["Detail_Title"] · @L["App_Name"]</PageTitle>
+@@ -96,6 +97,41 @@
+                     </p>
+                 }
+             </dd>
++            @if (_receipt.Originals.Count > 0)
++            {
++                <dt>@L["Original_Title"]</dt>
++                <dd>
++                    <ul class="plain">
++                        @foreach (var original in _receipt.Originals)
++                        {
++                            <li @key="original.Id">
++                                <strong>@original.Name</strong> <span class="muted">(@FileSizes.Format(original.SizeBytes))</span>
++                                @if (_opened.TryGetValue(original.Id, out var content))
++                                {
++                                    @if (content is null)
++                                    {
++                                        <p class="notice" role="status">@L["Original_Missing"]</p>
++                                    }
++                                    else if (content.MimeType.StartsWith("image/", StringComparison.Ordinal))
++                                    {
++                                        <img class="trial__preview" src="data:@content.MimeType;base64,@content.Base64" alt="@string.Format(L["Original_Alt"].Value, original.Name)" />
++                                    }
++                                    else
++                                    {
++                                        <p><a class="button button--secondary" download="@content.Name" href="data:@content.MimeType;base64,@content.Base64">@L["Original_Download"]</a></p>
++                                    }
++
++                                    <button type="button" class="button button--secondary" @onclick="() => Hide(original.Id)">@L["Original_Hide"]</button>
++                                }
++                                else
++                                {
++                                    <button type="button" class="button button--secondary" @onclick="() => ShowAsync(original.Id)">@L["Original_Show"]</button>
++                                }
++                            </li>
++                        }
++                    </ul>
++                </dd>
++            }
+             @if (_receipt.Ticket is { } ticket)
+             {
+                 <dt>@L["Ticket_Title"]</dt>
+@@ -159,6 +195,9 @@
+     public Guid Id { get; set; }
+ 
+     private Receipt? _receipt;
++
++    /// <summary>Originaux affichés ; une valeur null veut dire « absent de cet appareil ». Chargés à la demande : ils sont lourds.</summary>
++    private readonly Dictionary<Guid, OriginalContent?> _opened = [];
+     private bool _loading = true;
+     private bool _confirming;
+     private bool _deleted;
+@@ -168,10 +207,15 @@
+         _loading = true;
+         _confirming = false;
+         _deleted = false;
++        _opened.Clear();
+         _receipt = await Purchases.GetAsync(Id);
+         _loading = false;
+     }
+ 
++    private async Task ShowAsync(Guid id) => _opened[id] = await OriginalFiles.GetAsync(id);
++
++    private void Hide(Guid id) => _opened.Remove(id);
++
+     private void AskDelete() => _confirming = true;
+ 
+     private void CancelDelete() => _confirming = false;
+diff --git a/src/Wasl.UI/Pages/ReceiptDraftPage.razor b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+index d9f3a24..ea85d8c 100644
+--- a/src/Wasl.UI/Pages/ReceiptDraftPage.razor
++++ b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+@@ -2,6 +2,7 @@
+ @inject IStringLocalizer<Strings> L
+ @inject PurchaseService Purchases
+ @inject ReceiptDraftStore Drafts
++@inject IReceiptOriginals Originals
+ @inject NavigationManager Navigation
+ 
+ <PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
+@@ -9,7 +10,17 @@
+ <section class="page">
+     <h1>@L["Draft_Title"]</h1>
+ 
+-    @if (_draft is null)
++    @if (_savedId is { } savedId)
++    {
++        <p class="notice notice--ok" role="status">@L["Draft_Saved"]</p>
++        @if (_originalFailed)
++        {
++            <p class="notice notice--error" role="alert">@L["Draft_OriginalFailed"]</p>
++        }
++
++        <p><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></p>
++    }
++    else if (_draft is null)
+     {
+         <p class="notice" role="status">@L["Draft_None"]</p>
+         <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+@@ -23,7 +34,22 @@
+             <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
+         }
+ 
+-        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSaved" />
++        @if (_draft.OriginalsSkipped)
++        {
++            <p class="notice" role="status">@L["Draft_OriginalSkipped"]</p>
++        }
++        else if (_draft.Originals is { Count: > 0 } files)
++        {
++            <div class="field">
++                <label>
++                    <input type="checkbox" @bind="_keepOriginal" />
++                    @string.Format(L["Draft_KeepOriginal"].Value, files.Count, FileSizes.Format(files.Sum(file => file.SizeBytes)))
++                </label>
++                <p class="muted">@L["Draft_KeepOriginal_Hint"]</p>
++            </div>
++        }
++
++        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSavedAsync" />
+ 
+         <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
+     }
+@@ -33,6 +59,9 @@
+     private ReceiptDraft? _draft;
+     private bool _checkDuplicate = true;
+     private bool _duplicate;
++    private bool _keepOriginal = true;
++    private bool _originalFailed;
++    private Guid? _savedId;
+ 
+     protected override void OnInitialized() => _draft = Drafts.Current;
+ 
+@@ -56,10 +85,28 @@
+         return result;
+     }
+ 
+-    private void OnSaved(Receipt receipt)
++    /// <summary>L'achat est enregistré ; l'original (photo ou PDF) est ensuite rangé et rattaché si l'utilisateur l'a gardé coché (US-019).</summary>
++    private async Task OnSavedAsync(Receipt receipt)
+     {
++        var files = _draft?.Originals;
+         Drafts.Clear();
+-        Navigation.NavigateTo($"achats/{receipt.Id}");
++        if (!_keepOriginal || files is not { Count: > 0 })
++        {
++            Navigation.NavigateTo($"achats/{receipt.Id}");
++            return;
++        }
++
++        try
++        {
++            await Originals.AttachAsync(receipt.Id, files);
++            Navigation.NavigateTo($"achats/{receipt.Id}");
++        }
++        catch (Exception exception) when (exception is InvalidOperationException or KeyNotFoundException or StorageUnavailableException)
++        {
++            // L'achat, lui, est bien enregistré : on le dit, avec le lien pour l'ouvrir.
++            _originalFailed = true;
++            _savedId = receipt.Id;
++        }
+     }
+ 
+     private void Abandon()
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 0b5950e..d31b445 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -430,4 +430,19 @@
+   <data name="Import_AddImage" xml:space="preserve"><value>Ajouter une image</value></data>
+   <data name="Import_Stage_Pages" xml:space="preserve"><value>Conversion des pages du PDF…</value></data>
+   <data name="Trial_Fail_NoPdf" xml:space="preserve"><value>Ce modèle n'est pas déclaré comme lisant les PDF : coche « Lit les PDF » dans les réglages si c'est le cas.</value></data>
++  <data name="Draft_Saved" xml:space="preserve"><value>Achat enregistré.</value></data>
++  <data name="Draft_OpenPurchase" xml:space="preserve"><value>Ouvrir l'achat</value></data>
++  <data name="Draft_OriginalFailed" xml:space="preserve"><value>L'original du ticket n'a pas pu être conservé (espace insuffisant ou fichier trop lourd). L'achat, lui, est bien enregistré.</value></data>
++  <data name="Draft_OriginalSkipped" xml:space="preserve"><value>Ce PDF est trop lourd pour être conservé : l'achat sera enregistré sans son original.</value></data>
++  <data name="Draft_KeepOriginal" xml:space="preserve"><value>Conserver l'original du ticket ({0} fichier(s), {1})</value></data>
++  <data name="Draft_KeepOriginal_Hint" xml:space="preserve"><value>Photo ou PDF rangé sur cet appareil, comme preuve d'achat (garantie). Tu pourras l'afficher depuis l'achat.</value></data>
++  <data name="Original_Title" xml:space="preserve"><value>Original du ticket</value></data>
++  <data name="Original_Show" xml:space="preserve"><value>Afficher</value></data>
++  <data name="Original_Hide" xml:space="preserve"><value>Masquer</value></data>
++  <data name="Original_Download" xml:space="preserve"><value>Télécharger le PDF</value></data>
++  <data name="Original_Missing" xml:space="preserve"><value>Cet original n'est pas sur cet appareil (sauvegarde faite sans les originaux, ou original effacé).</value></data>
++  <data name="Original_Alt" xml:space="preserve"><value>Original du ticket : {0}</value></data>
++  <data name="Backup_Originals_Usage" xml:space="preserve"><value>Originaux de tickets conservés sur cet appareil : {0} fichier(s), {1}.</value></data>
++  <data name="Backup_Originals_Include" xml:space="preserve"><value>Inclure les originaux dans la sauvegarde ({0})</value></data>
++  <data name="Backup_Originals_Hint" xml:space="preserve"><value>Les photos et PDF alourdissent le fichier. Décoche pour une sauvegarde légère : les achats gardent leurs données, mais pas leurs originaux.</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceOriginalsTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceOriginalsTests.cs
+new file mode 100644
+index 0000000..d0dd8d5
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/PurchaseServiceOriginalsTests.cs
+@@ -0,0 +1,108 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class PurchaseServiceOriginalsTests
++{
++    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
++
++    private sealed class FakeOriginals : IReceiptOriginals
++    {
++        public List<string> Calls { get; } = [];
++
++        public Task<IReadOnlyList<StoredOriginal>> AttachAsync(Guid receiptId, IReadOnlyList<OriginalFile> files, CancellationToken cancellationToken = default) =>
++            throw new NotSupportedException();
++
++        public Task<OriginalContent?> GetAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
++
++        public Task MarkDeletedAsync(Receipt receipt, CancellationToken cancellationToken = default)
++        {
++            Calls.Add($"deleted:{receipt.Originals.Count}");
++            return Task.CompletedTask;
++        }
++
++        public Task RestoreAsync(Receipt receipt, CancellationToken cancellationToken = default)
++        {
++            Calls.Add($"restored:{receipt.Originals.Count}");
++            return Task.CompletedTask;
++        }
++
++        public Task<int> PurgeDeletedAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
++
++        public Task<OriginalsUsage> GetUsageAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
++    }
++
++    private static async Task<(PurchaseService Service, InMemoryRepository<Receipt> Repository, FakeOriginals Originals, Receipt Receipt)> CreateAsync(bool withOriginal)
++    {
++        var repository = new InMemoryRepository<Receipt>(Clock);
++        var originals = new FakeOriginals();
++        var receipt = new Receipt { StoreName = "Carrefour", PurchasedAt = Clock.GetUtcNow(), TotalCents = 1000 };
++        if (withOriginal)
++        {
++            receipt.Originals.Add(new StoredOriginal(Guid.NewGuid(), "ticket.jpg", "image/jpeg", 3));
++        }
++
++        await repository.AddAsync(receipt);
++        return (new PurchaseService(repository, Clock, originals), repository, originals, receipt);
++    }
++
++    [Fact]
++    public async Task DeleteAsync_also_marks_the_originals_as_deleted()
++    {
++        // Arrange
++        var (service, repository, originals, receipt) = await CreateAsync(withOriginal: true);
++
++        // Act
++        await service.DeleteAsync(receipt.Id);
++
++        // Assert
++        (await repository.GetAsync(receipt.Id)).Should().BeNull();
++        originals.Calls.Should().Equal("deleted:1");
++    }
++
++    [Fact]
++    public async Task DeleteAsync_does_not_touch_originals_when_the_receipt_has_none()
++    {
++        // Arrange
++        var (service, _, originals, receipt) = await CreateAsync(withOriginal: false);
++
++        // Act
++        await service.DeleteAsync(receipt.Id);
++
++        // Assert
++        originals.Calls.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task RestoreAsync_brings_the_originals_back_with_the_receipt()
++    {
++        // Arrange
++        var (service, repository, originals, receipt) = await CreateAsync(withOriginal: true);
++        await service.DeleteAsync(receipt.Id);
++
++        // Act
++        await service.RestoreAsync(receipt.Id);
++
++        // Assert
++        (await repository.GetAsync(receipt.Id)).Should().NotBeNull();
++        originals.Calls.Should().Equal("deleted:1", "restored:1");
++    }
++
++    [Fact]
++    public async Task DeleteAsync_works_without_any_originals_service()
++    {
++        // Arrange
++        var repository = new InMemoryRepository<Receipt>(Clock);
++        var receipt = new Receipt { StoreName = "Carrefour", PurchasedAt = Clock.GetUtcNow(), TotalCents = 1000 };
++        await repository.AddAsync(receipt);
++        var service = new PurchaseService(repository, Clock);
++
++        // Act
++        await service.DeleteAsync(receipt.Id);
++
++        // Assert
++        (await repository.GetAsync(receipt.Id)).Should().BeNull();
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+index e9b19b3..87506be 100644
+--- a/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
++++ b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+@@ -588,4 +588,63 @@ public class BackupServiceTests
+         // Assert
+         sut.Store.Documents("settings").Keys.Should().Equal(AppSettings.SingletonId.ToString());
+     }
++
++    // ---- Originaux (US-019) ----
++
++    private static string OriginalDoc(string id) =>
++        $$"""{"id":"{{id}}","createdAt":"2026-12-01T08:00:00+00:00","updatedAt":"2026-12-01T08:00:00+00:00","deletedAt":null,"receiptId":"{{IdA}}","name":"ticket.jpg","mimeType":"image/jpeg","sizeBytes":3,"data":"QUJD"}""";
++
++    [Fact]
++    public async Task ExportAsync_leaves_the_originals_out_by_default()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
++
++        // Act
++        var file = await sut.Service.ExportAsync();
++
++        // Assert
++        var collections = JsonNode.Parse(file.Content)!["collections"]!.AsObject();
++        collections.ContainsKey("receipts").Should().BeTrue();
++        collections.ContainsKey("receiptOriginals").Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task ExportAsync_includes_the_originals_when_asked()
++    {
++        // Arrange
++        var sut = CreateSut();
++        await Put(sut, Doc(IdA, Start));
++        await sut.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
++
++        // Act
++        var file = await sut.Service.ExportAsync(true);
++
++        // Assert
++        var originals = JsonNode.Parse(file.Content)!["collections"]!["receiptOriginals"]!.AsArray();
++        originals.Should().ContainSingle();
++        originals[0]!["data"]!.GetValue<string>().Should().Be("QUJD");
++    }
++
++    [Fact]
++    public async Task Originals_in_a_backup_are_restored_on_import()
++    {
++        // Arrange
++        var source = CreateSut();
++        await Put(source, Doc(IdA, Start));
++        await source.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
++        var file = await source.Service.ExportAsync(true);
++        var target = CreateSut();
++
++        // Act
++        var preview = await target.Service.PreviewImportAsync(file.Content);
++        await target.Service.ApplyImportAsync(preview);
++
++        // Assert
++        preview.CanApply.Should().BeTrue();
++        target.Store.Documents("receiptOriginals").Should().ContainKey(IdB);
++        target.Store.Documents("receipts").Should().ContainKey(IdA);
++    }
+ }
+diff --git a/tests/Wasl.Client.Core.Tests/ReceiptOriginalsTests.cs b/tests/Wasl.Client.Core.Tests/ReceiptOriginalsTests.cs
+new file mode 100644
+index 0000000..8f6b139
+--- /dev/null
++++ b/tests/Wasl.Client.Core.Tests/ReceiptOriginalsTests.cs
+@@ -0,0 +1,185 @@
++using System.Text.Json;
++using AwesomeAssertions;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Client.Core.Tests;
++
++public class ReceiptOriginalsTests
++{
++    private static readonly DateTimeOffset Start = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
++
++    private sealed record Sut(ReceiptOriginals Service, InMemoryRepository<Receipt> Receipts, InMemoryDocumentStore Store, TestClock Clock);
++
++    private static Sut CreateSut()
++    {
++        var store = new InMemoryDocumentStore();
++        var clock = new TestClock(Start);
++        var receipts = new InMemoryRepository<Receipt>(clock);
++        return new Sut(new ReceiptOriginals(store, receipts, clock), receipts, store, clock);
++    }
++
++    private static async Task<Receipt> AddReceiptAsync(Sut sut)
++    {
++        var receipt = new Receipt { StoreName = "Carrefour", PurchasedAt = Start, TotalCents = 1000 };
++        await sut.Receipts.AddAsync(receipt);
++        return receipt;
++    }
++
++    // « QUJD » = 3 octets, « QUJDRA== » = 4 octets.
++    private static OriginalFile Jpeg(string name = "ticket.jpg", string data = "QUJD") => new(name, "image/jpeg", data);
++
++    [Fact]
++    public async Task AttachAsync_stores_the_content_and_links_it_to_the_receipt()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++
++        // Act
++        var added = await sut.Service.AttachAsync(receipt.Id, [Jpeg(), new OriginalFile("ticket.pdf", "application/pdf", "QUJDRA==")]);
++
++        // Assert
++        added.Select(original => (original.Name, original.SizeBytes)).Should().Equal(("ticket.jpg", 3L), ("ticket.pdf", 4L));
++        var saved = (await sut.Receipts.GetAsync(receipt.Id))!;
++        saved.Originals.Should().Equal(added);
++        var content = await sut.Service.GetAsync(added[0].Id);
++        content.Should().Be(new OriginalContent("ticket.jpg", "image/jpeg", "QUJD"));
++        sut.Store.Documents("receiptOriginals").Should().HaveCount(2);
++    }
++
++    [Fact]
++    public async Task AttachAsync_keeps_the_originals_already_attached()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++        await sut.Service.AttachAsync(receipt.Id, [Jpeg("a.jpg")]);
++
++        // Act
++        await sut.Service.AttachAsync(receipt.Id, [Jpeg("b.jpg")]);
++
++        // Assert
++        (await sut.Receipts.GetAsync(receipt.Id))!.Originals.Select(original => original.Name).Should().Equal("a.jpg", "b.jpg");
++    }
++
++    [Fact]
++    public async Task AttachAsync_refuses_more_than_the_size_allowed_per_receipt()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++        var huge = new OriginalFile("gros.pdf", "application/pdf", new string('A', (int)(OriginalLimits.MaxBytesPerReceipt / 3 * 4) + 8));
++
++        // Act
++        var act = () => sut.Service.AttachAsync(receipt.Id, [huge]);
++
++        // Assert
++        await act.Should().ThrowAsync<InvalidOperationException>();
++        sut.Store.Documents("receiptOriginals").Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task AttachAsync_refuses_an_unknown_receipt_and_an_empty_file()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++
++        // Act
++        var unknown = () => sut.Service.AttachAsync(Guid.NewGuid(), [Jpeg()]);
++        var empty = () => sut.Service.AttachAsync(receipt.Id, [new OriginalFile("vide.jpg", "image/jpeg", string.Empty)]);
++
++        // Assert
++        await unknown.Should().ThrowAsync<KeyNotFoundException>();
++        await empty.Should().ThrowAsync<InvalidOperationException>();
++    }
++
++    [Fact]
++    public async Task GetAsync_returns_null_for_an_unknown_original()
++    {
++        // Arrange
++        var sut = CreateSut();
++
++        // Act
++        var content = await sut.Service.GetAsync(Guid.NewGuid());
++
++        // Assert
++        content.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task MarkDeletedAsync_hides_the_content_and_RestoreAsync_brings_it_back()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++        await sut.Service.AttachAsync(receipt.Id, [Jpeg()]);
++        var saved = (await sut.Receipts.GetAsync(receipt.Id))!;
++
++        // Act
++        await sut.Service.MarkDeletedAsync(saved);
++        var whileDeleted = await sut.Service.GetAsync(saved.Originals[0].Id);
++        await sut.Service.RestoreAsync(saved);
++        var afterRestore = await sut.Service.GetAsync(saved.Originals[0].Id);
++
++        // Assert
++        whileDeleted.Should().BeNull();
++        afterRestore.Should().NotBeNull();
++    }
++
++    [Fact]
++    public async Task PurgeDeletedAsync_erases_the_content_only_after_the_grace_period()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var receipt = await AddReceiptAsync(sut);
++        await sut.Service.AttachAsync(receipt.Id, [Jpeg()]);
++        var saved = (await sut.Receipts.GetAsync(receipt.Id))!;
++        await sut.Service.MarkDeletedAsync(saved);
++
++        // Act
++        var tooEarly = await sut.Service.PurgeDeletedAsync();
++        sut.Clock.Advance(OriginalLimits.DeletionGrace + TimeSpan.FromMinutes(1));
++        var purged = await sut.Service.PurgeDeletedAsync();
++        var again = await sut.Service.PurgeDeletedAsync();
++        await sut.Service.RestoreAsync(saved);
++
++        // Assert
++        tooEarly.Should().Be(0);
++        purged.Should().Be(1);
++        again.Should().Be(0);
++        var stored = JsonDocument.Parse(sut.Store.Documents("receiptOriginals")[saved.Originals[0].Id.ToString()]).RootElement;
++        stored.GetProperty("data").GetString().Should().BeEmpty();
++        (await sut.Service.GetAsync(saved.Originals[0].Id)).Should().BeNull();
++    }
++
++    [Fact]
++    public async Task GetUsageAsync_counts_the_originals_of_active_receipts_only()
++    {
++        // Arrange
++        var sut = CreateSut();
++        var kept = await AddReceiptAsync(sut);
++        var removed = await AddReceiptAsync(sut);
++        await sut.Service.AttachAsync(kept.Id, [Jpeg(), Jpeg("b.jpg", "QUJDRA==")]);
++        await sut.Service.AttachAsync(removed.Id, [Jpeg()]);
++        await sut.Receipts.DeleteAsync(removed.Id);
++
++        // Act
++        var usage = await sut.Service.GetUsageAsync();
++
++        // Assert
++        usage.Should().Be(new OriginalsUsage(2, 7));
++    }
++
++    [Fact]
++    public void OriginalFile_computes_its_real_size_from_the_base64_text()
++    {
++        // Arrange / Act / Assert
++        new OriginalFile("a", "x", "QUJD").SizeBytes.Should().Be(3);
++        new OriginalFile("a", "x", "QUJDRA==").SizeBytes.Should().Be(4);
++        new OriginalFile("a", "x", "QUJDREU=").SizeBytes.Should().Be(5);
++        new OriginalFile("a", "x", string.Empty).SizeBytes.Should().Be(0);
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+index b8cd6d1..5bd8b43 100644
+--- a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
++++ b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+@@ -65,6 +65,20 @@ public class SchemaMigrationsTests
+         actual.Should().Be(expected);
+     }
+ 
++    [Fact]
++    public void Migration_3_is_frozen()
++    {
++        // Arrange
++        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 4.
++        var expected = """{"version":3,"description":"Collection des originaux de tickets","operations":[{"kind":"createCollection","collection":"receiptOriginals","property":null,"unique":false}]}""";
++
++        // Act
++        var actual = JsonSerializer.Serialize(SchemaMigrations.All[2], StorageJson.Options);
++
++        // Assert
++        actual.Should().Be(expected);
++    }
++
+     [Fact]
+     public void Every_collection_is_classified_for_backup_exactly_once()
+     {
+@@ -73,7 +87,7 @@ public class SchemaMigrationsTests
+         var collections = SchemaMigrations.Collections;
+ 
+         // Act
+-        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.LocalOnlyCollections).ToList();
++        var classified = BackupFormat.BackedUpCollections.Concat(BackupFormat.OptionalCollections).Concat(BackupFormat.LocalOnlyCollections).ToList();
+ 
+         // Assert
+         classified.Should().BeEquivalentTo(collections);
+-- 
+2.43.0
+

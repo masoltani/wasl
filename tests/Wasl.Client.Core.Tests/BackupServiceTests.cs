@@ -588,4 +588,63 @@ public class BackupServiceTests
         // Assert
         sut.Store.Documents("settings").Keys.Should().Equal(AppSettings.SingletonId.ToString());
     }
+
+    // ---- Originaux (US-019) ----
+
+    private static string OriginalDoc(string id) =>
+        $$"""{"id":"{{id}}","createdAt":"2026-12-01T08:00:00+00:00","updatedAt":"2026-12-01T08:00:00+00:00","deletedAt":null,"receiptId":"{{IdA}}","name":"ticket.jpg","mimeType":"image/jpeg","sizeBytes":3,"data":"QUJD"}""";
+
+    [Fact]
+    public async Task ExportAsync_leaves_the_originals_out_by_default()
+    {
+        // Arrange
+        var sut = CreateSut();
+        await Put(sut, Doc(IdA, Start));
+        await sut.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
+
+        // Act
+        var file = await sut.Service.ExportAsync();
+
+        // Assert
+        var collections = JsonNode.Parse(file.Content)!["collections"]!.AsObject();
+        collections.ContainsKey("receipts").Should().BeTrue();
+        collections.ContainsKey("receiptOriginals").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExportAsync_includes_the_originals_when_asked()
+    {
+        // Arrange
+        var sut = CreateSut();
+        await Put(sut, Doc(IdA, Start));
+        await sut.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
+
+        // Act
+        var file = await sut.Service.ExportAsync(true);
+
+        // Assert
+        var originals = JsonNode.Parse(file.Content)!["collections"]!["receiptOriginals"]!.AsArray();
+        originals.Should().ContainSingle();
+        originals[0]!["data"]!.GetValue<string>().Should().Be("QUJD");
+    }
+
+    [Fact]
+    public async Task Originals_in_a_backup_are_restored_on_import()
+    {
+        // Arrange
+        var source = CreateSut();
+        await Put(source, Doc(IdA, Start));
+        await source.Store.PutAsync("receiptOriginals", OriginalDoc(IdB));
+        var file = await source.Service.ExportAsync(true);
+        var target = CreateSut();
+
+        // Act
+        var preview = await target.Service.PreviewImportAsync(file.Content);
+        await target.Service.ApplyImportAsync(preview);
+
+        // Assert
+        preview.CanApply.Should().BeTrue();
+        target.Store.Documents("receiptOriginals").Should().ContainKey(IdB);
+        target.Store.Documents("receipts").Should().ContainKey(IdA);
+    }
 }
