@@ -343,7 +343,7 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
 | Statique | Manifeste, icônes, service worker, clés de traduction | `tests/Wasl.Web.Tests` |
 | Composants | Pages et formulaires | bUnit, à ajouter |
 | Navigateur | IndexedDB réel : ouverture, doublon, migration 1 → 2, base trop récente, ouverture bloquée, persistance | `node tools/storage-browser-test/run.mjs` (21 contrôles, Chromium). Hors ligne et installation : à ajouter |
-| Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI (US-013) |
+| Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI : `dotnet run --project tools/Wasl.ExtractionBenchmark` (US-013, `docs/mesure-extraction.md`) ; la logique de comparaison est testée dans `tests/Wasl.Application.Tests` |
 | Licences | Toutes les dépendances NuGet sont sous licence permissive | `tools/check-licenses.sh`, dans la CI |
 
 **Jalon de faisabilité (US-013).** Mesures : lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket, pour deux ou trois modèles. Proposition de seuil, à confirmer : **90 % de lignes exactes et moins de 2 minutes par ticket**. Le coût par ticket est à mesurer avant de promettre quoi que ce soit.
@@ -533,3 +533,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Écran** : `/plus/ia/extraction` (`ExtractionTrial.razor`), sans écriture dans l'historique.
 - **Tests** : `ExtractionSchemaTests` (le schéma décrit exactement les types), `ExtractionParserTests`, `AiReceiptExtractorTests` (forme des requêtes, relance unique, erreurs, clé absente des corps), `BrowserImageResizerTests`, contrôles statiques, et dans Chromium `node tools/images-browser-test/run.mjs` (8 contrôles : réduction, hauteur, pas d'agrandissement, transparence, images illisibles).
 - **Non couvert** : la qualité réelle de lecture, mesurée par US-013 sur de vrais tickets ; les PDF (US-018) ; le HEIC sur les navigateurs qui ne le décodent pas.
+
+## 25. Mesure de la qualité d'extraction (US-013)
+
+- **Outil** : `tools/Wasl.ExtractionBenchmark` (console, dans la solution pour être compilée par la CI, mais jamais exécutée par elle). Il construit pour chaque modèle un `AiConfigService` en mémoire (la clé vient d'une variable d'environnement, rien n'est écrit) et un `AiReceiptExtractor` : exactement le chemin de l'application. Tickets traités un par un ; le dossier des tickets doit être hors de tout dépôt Git (refus sinon).
+- **Logique testée en CI** (`Wasl.Application`) : `ExtractionComparer` (comparaison à la saisie de référence), `ModelSummary` et `ModelPricing` (agrégation et coût), `BenchmarkReport` (rapport Markdown, format invariant). Les jetons viennent de `ExtractionResult.Usage` (`usage` de la réponse du fournisseur, tous appels cumulés).
+- **Définitions** : ligne exacte = nom normalisé, quantité, prix unitaire et remise identiques (ordre indifférent, appariement un à un) ; taux de lignes exactes = lignes exactes / max(lignes attendues, lues) ; totaux exacts = TTC, HT, TVA, remise totale (absente = 0) et solde de fidélité identiques ; ticket sans correction = enseigne, date à la minute, totaux, montants des paiements et lignes tous exacts.
+- **Seuil de décision (proposé, à confirmer après la première mesure)** : au moins **90 % de lignes exactes** et moins de **2 minutes par ticket** en moyenne (`BenchmarkThresholds`). Si aucun modèle n'atteint le seuil, on ne bâtit pas la suite sur l'extraction telle quelle : autre modèle ou autre prompt (`PromptVersion`), puis nouvelle mesure.
+- **Résultat de la première mesure** : à noter ici une fois faite (modèles comparés, date, version du prompt, taux, durée, coût) ; le modèle conseillé par défaut s'en déduit.
+- **Limites** : l'outil envoie les images telles quelles (à réduire à 1 600 px avant) ; les tarifs sont ceux que l'on saisit ; la qualité sur le jeu de test ne garantit pas celle sur tous les tickets.

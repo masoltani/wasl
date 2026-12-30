@@ -48,6 +48,10 @@
         <h2>@L["Trial_Result"]</h2>
         <p class="notice">@L["Trial_Draft"]</p>
         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
+        @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
+        {
+            <p class="muted">@string.Format(L["Trial_Tokens"].Value, result.Usage.InputTokens, result.Usage.OutputTokens)</p>
+        }
 
         @if (result.Warnings.Count > 0)
         {

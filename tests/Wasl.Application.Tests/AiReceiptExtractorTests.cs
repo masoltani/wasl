@@ -304,4 +304,44 @@ public class AiReceiptExtractorTests
         // Assert
         text.Should().Be(expected);
     }
+
+    [Fact]
+    public async Task ExtractAsync_adds_up_the_tokens_of_every_call()
+    {
+        // Arrange
+        static HttpResponseMessage WithUsage(string content, int input, int output)
+        {
+            var response = OpenAiAnswer(content);
+            var body = JsonNode.Parse(response.Content.ReadAsStringAsync().Result)!.AsObject();
+            body["usage"] = new JsonObject { ["prompt_tokens"] = input, ["completion_tokens"] = output };
+            response.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            return response;
+        }
+
+        var handler = new ScriptedHandler(_ => WithUsage("pas du json", 1000, 50), _ => WithUsage(ValidTicket, 1200, 300));
+        var sut = await CreateAsync(handler);
+
+        // Act
+        var result = await sut.ExtractAsync(Image);
+
+        // Assert
+        result.Usage.Should().Be(new ExtractionUsage(2200, 350));
+    }
+
+    [Theory]
+    [InlineData("""{"usage":{"prompt_tokens":10,"completion_tokens":5}}""", AiProtocol.OpenAiCompatible, 10, 5)]
+    [InlineData("""{"usage":{"input_tokens":7,"output_tokens":3}}""", AiProtocol.AnthropicMessages, 7, 3)]
+    [InlineData("""{"usage":{"input_tokens":7}}""", AiProtocol.OpenAiCompatible, 0, 0)]
+    [InlineData("""{"choices":[]}""", AiProtocol.OpenAiCompatible, 0, 0)]
+    [InlineData("pas du json", AiProtocol.OpenAiCompatible, 0, 0)]
+    public void ReadUsage_follows_the_protocol_and_defaults_to_zero(string body, AiProtocol protocol, long input, long output)
+    {
+        // Arrange
+
+        // Act
+        var usage = AiReceiptExtractor.ReadUsage(protocol, body);
+
+        // Assert
+        usage.Should().Be(new ExtractionUsage(input, output));
+    }
 }

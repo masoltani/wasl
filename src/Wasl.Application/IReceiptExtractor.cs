@@ -26,6 +26,15 @@ public enum ExtractionStatus
     InvalidResponse,
 }
 
+/// <summary>Jetons consommés, tels que le fournisseur les annonce. Sert à estimer le coût (US-013).</summary>
+public readonly record struct ExtractionUsage(long InputTokens, long OutputTokens)
+{
+    public static ExtractionUsage None => default;
+
+    public static ExtractionUsage operator +(ExtractionUsage left, ExtractionUsage right) =>
+        new(left.InputTokens + right.InputTokens, left.OutputTokens + right.OutputTokens);
+}
+
 /// <summary>Résultat d'une extraction. Le modèle et la version du prompt accompagnent toujours le résultat.</summary>
 public sealed class ExtractionResult
 {
@@ -52,6 +61,9 @@ public sealed class ExtractionResult
 
     /// <summary>Nombre d'appels faits au fournisseur : 1, ou 2 après une relance.</summary>
     public int Attempts { get; init; }
+
+    /// <summary>Jetons de tous les appels faits (zéro si le fournisseur ne les annonce pas).</summary>
+    public ExtractionUsage Usage { get; init; }
 
     public bool IsSuccess => Status == ExtractionStatus.Success;
 }
