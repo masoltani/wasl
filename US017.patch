@@ -1,0 +1,587 @@
+From 6df2bf580684e02e2daecf60248563fce741f254 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 00:28:35 +0000
+Subject: [PATCH] US-017 : prendre un ticket en photo
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  11 +-
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/AiReceiptExtractor.cs    |  17 +-
+ src/Wasl.Application/ExtractionSchema.cs      |   9 +
+ src/Wasl.Application/IReceiptExtractor.cs     |   3 +
+ src/Wasl.UI/Pages/NewPurchase.razor           |   6 +-
+ src/Wasl.UI/Pages/ScanTicket.razor            | 266 ++++++++++++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  15 +
+ src/Wasl.UI/wwwroot/css/app.css               |  12 +
+ .../AiReceiptExtractorTests.cs                |  67 +++++
+ 12 files changed, 402 insertions(+), 9 deletions(-)
+ create mode 100644 src/Wasl.UI/Pages/ScanTicket.razor
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index de2c997..2c384fa 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Prendre un ticket en photo (US-017) : la tuile « Scanner un ticket » ouvre l'appareil photo, propose de refaire ou de valider la photo, permet d'ajouter une deuxième photo pour un ticket long (jusqu'à 4, lues ensemble), et garde l'import d'une image si l'appareil photo est refusé. La lecture réussie ouvre le brouillon à relire. `IReceiptExtractor.ExtractAsync` accepte plusieurs images.
+ - Repérer les lignes douteuses (US-016) : à la relecture d'un ticket, les lignes que l'IA a lues avec peu de confiance sont marquées « À relire », avec le pourcentage. Tu règles le seuil, tu passes d'une ligne douteuse à la suivante d'un bouton, et une ligne corrigée (ou confirmée par « C'est bon ») n'est plus signalée. `LineDoubt`, `ReviewSettingsService`.
+ - Être averti quand le ticket est incohérent (US-015) : si le total TTC ne correspond pas à la somme des lignes (remises déduites) ou au total HT + TVA, à plus de 0,02 € près, un encart montre l'écart en euros pendant la relecture, dans le détail et l'historique (« à vérifier »). Tu peux enregistrer quand même ; l'alerte disparaît dès que tu corriges. `TicketConsistency`.
+ - Créer un achat à partir de l'extraction (US-014) : après la lecture d'un ticket, « Créer un achat à partir de ce résultat » ouvre un brouillon prérempli que tu corriges (en-tête, lignes, paiements, adresse, HT, TVA, remise, fidélité) avec les totaux recalculés. Rien n'est compté avant « Enregistrer » ; tu peux abandonner le brouillon. Un achat identique déjà présent est signalé. L'achat enregistré est « Avec ticket ». `ReceiptDraft`, `TicketDetails`, `PurchaseService.FindDuplicateAsync`.
+diff --git a/README.md b/README.md
+index 52e4a87..ac56768 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-016 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-017 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index f9431ea..32d5919 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -501,7 +501,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ 
+ ## 22. Ajout d'un achat (US-062)
+ 
+-- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner et importer désactivés « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
++- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer désactivé « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
+ - **Principe** : pas de brouillon. La saisie rapide enregistre l'achat (`RecordAsync`, un seul paiement sans montant, qui reçoit le total) puis, au choix, ouvre le détail ; le détail relit l'achat et l'enregistre par `UpdateAsync` en conservant enseigne, date, total et paiements.
+ - **`AmountEntry`** (`Wasl.Application`) : valeur immuable du pavé numérique. Deux décimales au plus, pas de zéro de tête, une seule virgule, refus au-delà de `Money.MaxTotalCents`. Le montant saisi reste en texte jusqu'au calcul des centimes : aucune erreur d'arrondi.
+ - **`TextSearch`** : normalisation (minuscules, accents français retirés à la main, espaces réduits) sans `string.Normalize`, car la globalisation invariante de Blazor WASM peut ne pas le prendre en charge. `ContainsAllWords` : tous les mots de la requête, dans n'importe quel ordre.
+@@ -569,3 +569,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Formulaire** : chaque ligne du brouillon garde son `Original` ; elle est signalée tant que `ToInput() == Original`, qu'elle n'est pas confirmée (« C'est bon ») et que sa confiance est sous le seuil. « Ligne douteuse suivante » utilise `ElementReference.FocusAsync()` (aucun JavaScript propre), en bouclant.
+ - **Tests** : `ReviewSettingsTests`, `ReceiptDraftTests`.
+ - **Non couvert** : un score par champ (le schéma n'en donne qu'un par ligne), la conservation du signalement après enregistrement.
++
++## 29. Photo d'un ticket (US-017)
++
++- **Écran** : `/achats/scanner` (`ScanTicket.razor`). Deux `InputFile` : l'un avec `capture="environment"` (ouvre l'appareil photo arrière sur mobile), l'autre sans (galerie ou fichiers). Aucune API caméra (`getUserMedia`) n'est utilisée : l'autorisation relève du système, et le second champ couvre le refus. Comportement exact selon l'appareil à confirmer à la première utilisation (Android Chrome, iOS Safari et PWA installée).
++- **Photos** : au plus `MaxPhotos` = 4, chacune lue (20 Mo au plus) puis réduite par `IImageResizer` (§ 24). Conservées en mémoire dans la page seulement ; quitter l'écran les perd. Refaire retire la dernière photo.
++- **Extraction** : `IReceiptExtractor.ExtractAsync(IReadOnlyList<ExtractionImage>)`, un seul appel avec toutes les images en tête du premier message (OpenAI : plusieurs `image_url` ; Anthropic : plusieurs blocs `image`), puis le texte. `ExtractionSchema.BuildPrompt(n)` ajoute, pour n ≥ 2, une phrase indiquant un seul ticket lu de haut en bas ; avec une seule image c'est exactement le prompt existant, donc `PromptVersion` reste « 1 ». La relance éventuelle ne renvoie pas les images (§ 24).
++- **Suite** : succès → `ReceiptDraftStore` puis `/achats/brouillon` (§ 26) ; échec → message (mêmes causes qu'à l'essai) et photos conservées.
++- **Tests** : `AiReceiptExtractorTests` (plusieurs images, deux protocoles, liste vide, prompt à une image inchangé).
++- **Non couvert** : test sur appareils réels, recadrage ou redressement, conservation de l'original (US-019), import de PDF (US-018), lecture hors ligne différée (US-021).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 8db3ad0..a5c1486 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -442,6 +442,8 @@ Critères d'acceptation :
+ - Si la caméra est refusée, l'import de fichier reste proposé.
+ - Fonctionne sur Android et iOS dans la PWA installée.
+ 
++Statut : **fait dans la solution fournie ; à essayer sur tes appareils** (je n'ai pas pu tester d'appareil photo réel). Choix : la tuile « Scanner un ticket » de l'accueil de l'ajout ouvre `/achats/scanner`. Le bouton « Prendre une photo » est un champ fichier avec `capture="environment"` : sur Android et iOS (navigateur ou PWA installée), le système ouvre l'appareil photo arrière et gère lui-même l'autorisation, sans accès caméra programmé. Un second champ, « choisir une image de l'appareil », reste toujours affiché : si l'appareil photo est refusé ou absent, l'import fonctionne. Après chaque photo, un aperçu propose « Refaire cette photo » (retire la dernière), « Ajouter une photo » (suite du ticket) et « Lire le ticket » (valider) ; les photos précédentes se retirent une à une. Jusqu'à 4 photos, réduites comme à l'essai d'extraction (1 600 px, JPEG), envoyées dans le même appel avec une phrase qui précise qu'il s'agit d'un seul ticket lu de haut en bas. La lecture réussie ouvre le brouillon de US-014 ; un échec garde les photos pour réessayer. La clé doit être déverrouillée (phrase secrète) comme à l'essai. Les photos ne sont gardées qu'en mémoire, jamais enregistrées (la conservation de l'original est US-019).
++
+ ### US-018 — Importer un PDF
+ 
+ En tant qu'utilisateur, je veux importer un ticket exporté d'une application d'enseigne afin de ne pas ressaisir un ticket déjà numérique.
+diff --git a/src/Wasl.Application/AiReceiptExtractor.cs b/src/Wasl.Application/AiReceiptExtractor.cs
+index 77a5ae9..70e2e2c 100644
+--- a/src/Wasl.Application/AiReceiptExtractor.cs
++++ b/src/Wasl.Application/AiReceiptExtractor.cs
+@@ -14,8 +14,17 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+ {
+     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(120);
+ 
+-    public async Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default)
++    public Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default) =>
++        ExtractAsync(new[] { image }, cancellationToken);
++
++    public async Task<ExtractionResult> ExtractAsync(IReadOnlyList<ExtractionImage> images, CancellationToken cancellationToken = default)
+     {
++        ArgumentNullException.ThrowIfNull(images);
++        if (images.Count == 0)
++        {
++            throw new ArgumentException("Au moins une image est nécessaire.", nameof(images));
++        }
++
+         var settings = await config.GetAsync(cancellationToken);
+         if (!AiEndpoint.IsAcceptable(settings.Endpoint) || string.IsNullOrWhiteSpace(settings.Model))
+         {
+@@ -37,7 +46,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+             };
+         }
+ 
+-        var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(), image) };
++        var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(images.Count), images) };
+         var attempts = 0;
+         var usage = ExtractionUsage.None;
+         ExtractionParseResult parsed = new(null, [], []);
+@@ -93,7 +102,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+         };
+     }
+ 
+-    private sealed record Turn(string Role, string Text, ExtractionImage? Image);
++    private sealed record Turn(string Role, string Text, IReadOnlyList<ExtractionImage>? Images);
+ 
+     private async Task<(string? Text, ExtractionUsage Usage, AiTestResult? Failure)> SendAsync(
+         AiSettings settings, string key, List<Turn> turns, CancellationToken cancellationToken)
+@@ -130,7 +139,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+         foreach (var turn in turns)
+         {
+             var content = new JsonArray();
+-            if (turn.Image is { } image)
++            foreach (var image in turn.Images ?? [])
+             {
+                 content.Add(anthropic
+                     ? new JsonObject
+diff --git a/src/Wasl.Application/ExtractionSchema.cs b/src/Wasl.Application/ExtractionSchema.cs
+index c0f43d6..132df57 100644
+--- a/src/Wasl.Application/ExtractionSchema.cs
++++ b/src/Wasl.Application/ExtractionSchema.cs
+@@ -46,6 +46,15 @@ public static class ExtractionSchema
+                 ("montant_cts", Nullable("integer"))),
+         }));
+ 
++    /// <summary>
++    /// Prompt pour plusieurs images (ticket long photographié en plusieurs fois, US-017) : une phrase précise qu'il s'agit d'un seul ticket,
++    /// du haut vers le bas, puis le prompt habituel. Avec une seule image, c'est exactement <see cref="BuildPrompt()"/>.
++    /// </summary>
++    public static string BuildPrompt(int imageCount) =>
++        imageCount <= 1
++            ? BuildPrompt()
++            : $"Les {imageCount} images jointes sont les parties successives, du haut vers le bas, d'un seul et même ticket : lis-le comme un ticket unique, sans compter deux fois ce qui apparaît sur deux images à la fois.\n\n{BuildPrompt()}";
++
+     /// <summary>Le prompt, dans lequel le schéma est recopié : il sert aussi aux modèles sans sortie structurée.</summary>
+     public static string BuildPrompt() =>
+         """
+diff --git a/src/Wasl.Application/IReceiptExtractor.cs b/src/Wasl.Application/IReceiptExtractor.cs
+index be0c709..d0dcb21 100644
+--- a/src/Wasl.Application/IReceiptExtractor.cs
++++ b/src/Wasl.Application/IReceiptExtractor.cs
+@@ -72,6 +72,9 @@ public sealed class ExtractionResult
+ public interface IReceiptExtractor
+ {
+     Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default);
++
++    /// <summary>Lit un ticket photographié en plusieurs images (ticket long, US-017), dans l'ordre du haut vers le bas. Elles partent dans le même appel.</summary>
++    Task<ExtractionResult> ExtractAsync(IReadOnlyList<ExtractionImage> images, CancellationToken cancellationToken = default);
+ }
+ 
+ /// <summary>Image réduite, prête à envoyer.</summary>
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+index 55a2272..9ad608a 100644
+--- a/src/Wasl.UI/Pages/NewPurchase.razor
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -14,10 +14,10 @@
+             <strong>@L["Hub_Enter"]</strong>
+             <span>@L["Hub_Enter_Hint"]</span>
+         </a>
+-        <div class="tile tile--disabled" aria-disabled="true">
++        <a class="tile" href="achats/scanner">
+             <strong>@L["Hub_Scan"]</strong>
+-            <span class="chip">@L["Hub_Soon"]</span>
+-        </div>
++            <span>@L["Hub_Scan_Hint"]</span>
++        </a>
+         <div class="tile tile--disabled" aria-disabled="true">
+             <strong>@L["Hub_Import"]</strong>
+             <span class="chip">@L["Hub_Soon"]</span>
+diff --git a/src/Wasl.UI/Pages/ScanTicket.razor b/src/Wasl.UI/Pages/ScanTicket.razor
+new file mode 100644
+index 0000000..1b602cb
+--- /dev/null
++++ b/src/Wasl.UI/Pages/ScanTicket.razor
+@@ -0,0 +1,266 @@
++@page "/achats/scanner"
++@using Microsoft.AspNetCore.Components.Forms
++@inject IStringLocalizer<Strings> L
++@inject AiConfigService Config
++@inject IReceiptExtractor Extractor
++@inject IImageResizer Resizer
++@inject ReceiptDraftStore Drafts
++@inject TimeProvider Clock
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Scan_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Scan_Title"]</h1>
++    <p class="muted">@L["Scan_Intro"]</p>
++
++    @if (!Config.IsUnlocked)
++    {
++        <form class="form" @onsubmit="UnlockAsync">
++            <div class="field">
++                <label for="scan-passphrase">@L["Ai_Passphrase"]</label>
++                <input id="scan-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
++                <p class="muted">@L["Trial_Unlock_Hint"]</p>
++            </div>
++            <button type="submit" class="button" disabled="@_busy">@L["Trial_Unlock"]</button>
++        </form>
++    }
++
++    @if (_problem is not null)
++    {
++        <p class="notice notice--error" role="alert">@_problem</p>
++        @if (_notConfigured)
++        {
++            <p><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></p>
++        }
++    }
++
++    @if (_stage is not null)
++    {
++        <p class="muted" role="status">@_stage</p>
++    }
++
++    @if (_photos.Count > 0)
++    {
++        <h2>@string.Format(L["Scan_Photos"].Value, _photos.Count)</h2>
++        <ol class="plain scan__photos">
++            @for (var index = 0; index < _photos.Count; index++)
++            {
++                var photo = _photos[index];
++                var position = index + 1;
++                <li class="scan__photo" @key="photo">
++                    <img class="trial__preview" src="@photo.DataUrl" alt="@string.Format(L["Scan_PhotoAlt"].Value, position)" />
++                    <div class="scan__actions">
++                        @if (position == _photos.Count)
++                        {
++                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="RedoLast">@L["Scan_Redo"]</button>
++                        }
++                        else
++                        {
++                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => Remove(photo)">@L["Scan_Remove"]</button>
++                        }
++                    </div>
++                </li>
++            }
++        </ol>
++    }
++
++    @if (_showPicker)
++    {
++        <div class="field">
++            <label for="scan-camera">@(_photos.Count == 0 ? L["Scan_Camera"] : L["Scan_CameraNext"])</label>
++            <InputFile id="scan-camera" accept="image/*" capture="environment" OnChange="FileChosenAsync" disabled="@_busy" />
++        </div>
++        <div class="field">
++            <label for="scan-file">@L["Scan_File"]</label>
++            <InputFile id="scan-file" accept="image/*" OnChange="FileChosenAsync" disabled="@_busy" />
++            <p class="muted">@L["Scan_File_Hint"]</p>
++        </div>
++    }
++
++    @if (_photos.Count > 0)
++    {
++        <div class="scan__actions">
++            <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
++            @if (!_showPicker && _photos.Count < MaxPhotos)
++            {
++                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _showPicker = true">@L["Scan_AddPhoto"]</button>
++            }
++        </div>
++        @if (_photos.Count >= MaxPhotos)
++        {
++            <p class="muted">@string.Format(L["Scan_Max"].Value, MaxPhotos)</p>
++        }
++    }
++
++    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
++</section>
++
++@code {
++    private const long MaxFileBytes = 20 * 1024 * 1024;
++    private const int MaxSide = 1600;
++
++    /// <summary>Au plus quatre photos : au-delà, la requête devient lourde pour un ticket qui reste lisible en quatre parties.</summary>
++    private const int MaxPhotos = 4;
++
++    private sealed record Photo(string Base64, string MimeType)
++    {
++        public string DataUrl => $"data:{MimeType};base64,{Base64}";
++    }
++
++    private readonly List<Photo> _photos = [];
++    private string? _passphrase;
++    private bool _busy;
++    private bool _showPicker = true;
++    private bool _notConfigured;
++    private string? _stage;
++    private string? _problem;
++
++    private void RedoLast()
++    {
++        if (_photos.Count > 0)
++        {
++            _photos.RemoveAt(_photos.Count - 1);
++        }
++
++        _problem = null;
++        _showPicker = true;
++    }
++
++    private void Remove(Photo photo)
++    {
++        _photos.Remove(photo);
++        _problem = null;
++        if (_photos.Count == 0)
++        {
++            _showPicker = true;
++        }
++    }
++
++    private async Task UnlockAsync()
++    {
++        _problem = null;
++        _busy = true;
++        try
++        {
++            if (!await Config.UnlockAsync(_passphrase))
++            {
++                _problem = L["Ai_Result_WrongPassphrase"].Value;
++            }
++            else
++            {
++                _passphrase = null;
++            }
++        }
++        catch (SecretCipherException)
++        {
++            _problem = L["Ai_Error_Cipher"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task FileChosenAsync(InputFileChangeEventArgs args)
++    {
++        _problem = null;
++        _notConfigured = false;
++        if (_photos.Count >= MaxPhotos)
++        {
++            return;
++        }
++
++        _busy = true;
++        try
++        {
++            _stage = L["Trial_Stage_Prepare"].Value;
++            byte[] content;
++            try
++            {
++                using var stream = args.File.OpenReadStream(MaxFileBytes);
++                using var buffer = new MemoryStream();
++                await stream.CopyToAsync(buffer);
++                content = buffer.ToArray();
++            }
++            catch (IOException)
++            {
++                _problem = L["Trial_TooBig"].Value;
++                return;
++            }
++
++            var image = await Resizer.ResizeAsync(content, args.File.ContentType, MaxSide);
++            if (image is null)
++            {
++                _problem = L["Trial_Unreadable_Image"].Value;
++                return;
++            }
++
++            _photos.Add(new Photo(image.Base64, image.MimeType));
++            _showPicker = false;
++        }
++        finally
++        {
++            _stage = null;
++            _busy = false;
++        }
++    }
++
++    private async Task ReadAsync()
++    {
++        if (_photos.Count == 0)
++        {
++            return;
++        }
++
++        _problem = null;
++        _notConfigured = false;
++        _busy = true;
++        _stage = L["Trial_Stage_Read"].Value;
++        try
++        {
++            var images = _photos.Select(photo => new ExtractionImage(photo.Base64, photo.MimeType)).ToList();
++            var result = await Extractor.ExtractAsync(images);
++            if (result.IsSuccess && result.Receipt is { } receipt)
++            {
++                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock));
++                Navigation.NavigateTo("achats/brouillon");
++                return;
++            }
++
++            _notConfigured = result.Status is ExtractionStatus.NotConfigured or ExtractionStatus.ImagesNotSupported;
++            _problem = FailureText(result);
++        }
++        finally
++        {
++            _stage = null;
++            _busy = false;
++        }
++    }
++
++    private string FailureText(ExtractionResult result) => result.Status switch
++    {
++        ExtractionStatus.NotConfigured => L["Trial_Fail_NotConfigured"].Value,
++        ExtractionStatus.ImagesNotSupported => L["Trial_Fail_NoImages"].Value,
++        ExtractionStatus.KeyLocked => L["Trial_Fail_Locked"].Value,
++        ExtractionStatus.NoKey => L["Trial_Fail_NoKey"].Value,
++        ExtractionStatus.InvalidResponse => string.Format(L["Trial_Fail_Invalid"].Value, string.Join(" ", result.Problems)),
++        _ => TransportText(result),
++    };
++
++    private string TransportText(ExtractionResult result)
++    {
++        var status = result.HttpStatus?.ToString() ?? string.Empty;
++        return result.Transport switch
++        {
++            AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, status),
++            AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, status),
++            AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, status),
++            AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, status),
++            AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, status),
++            AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
++            AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
++            _ => string.Format(L["Ai_Result_Unexpected"].Value, status),
++        };
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 673de5e..ae5af39 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -402,4 +402,19 @@
+   <data name="Doubt_Next" xml:space="preserve"><value>Ligne douteuse suivante</value></data>
+   <data name="Doubt_Line" xml:space="preserve"><value>À relire : l'IA n'est sûre qu'à {0} %.</value></data>
+   <data name="Doubt_Ok" xml:space="preserve"><value>C'est bon</value></data>
++  <data name="Hub_Scan_Hint" xml:space="preserve"><value>Photographie ton ticket, l'IA le lit</value></data>
++  <data name="Scan_Title" xml:space="preserve"><value>Scanner un ticket</value></data>
++  <data name="Scan_Intro" xml:space="preserve"><value>Photographie ton ticket bien à plat, puis vérifie l'aperçu. Pour un ticket long, ajoute une deuxième photo du reste.</value></data>
++  <data name="Scan_Camera" xml:space="preserve"><value>Prendre une photo</value></data>
++  <data name="Scan_CameraNext" xml:space="preserve"><value>Prendre la photo suivante (suite du ticket)</value></data>
++  <data name="Scan_File" xml:space="preserve"><value>Ou choisir une image de l'appareil</value></data>
++  <data name="Scan_File_Hint" xml:space="preserve"><value>Si l'appareil photo est refusé, choisis ici une image déjà prise.</value></data>
++  <data name="Scan_Photos" xml:space="preserve"><value>Photos ({0})</value></data>
++  <data name="Scan_PhotoAlt" xml:space="preserve"><value>Photo {0} du ticket</value></data>
++  <data name="Scan_Redo" xml:space="preserve"><value>Refaire cette photo</value></data>
++  <data name="Scan_Remove" xml:space="preserve"><value>Retirer cette photo</value></data>
++  <data name="Scan_AddPhoto" xml:space="preserve"><value>Ajouter une photo</value></data>
++  <data name="Scan_Validate" xml:space="preserve"><value>Lire le ticket</value></data>
++  <data name="Scan_Max" xml:space="preserve"><value>{0} photos au plus pour un ticket.</value></data>
++  <data name="Scan_OpenAiSettings" xml:space="preserve"><value>Ouvrir les réglages de l'IA</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index c3b8f28..0ef136f 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -684,6 +684,18 @@ button.button {
+ }
+ 
+ /* US-012 : essai d'extraction */
++.scan__photos {
++  display: grid;
++  gap: 12px;
++}
++
++.scan__actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin: 8px 0;
++}
++
+ .trial__preview {
+   display: block;
+   max-width: 100%;
+diff --git a/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs b/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
+index 3fd21c6..5b9f4da 100644
+--- a/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
++++ b/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
+@@ -344,4 +344,71 @@ public class AiReceiptExtractorTests
+         // Assert
+         usage.Should().Be(new ExtractionUsage(input, output));
+     }
++
++    private static readonly ExtractionImage SecondImage = new("REVG", "image/png");
++
++    [Fact]
++    public async Task ExtractAsync_sends_several_images_in_one_call_in_order()
++    {
++        // Arrange
++        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
++        var sut = await CreateAsync(handler);
++
++        // Act
++        var result = await sut.ExtractAsync(new[] { Image, SecondImage });
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
++        content.Count.Should().Be(3);
++        content[0]!["image_url"]!["url"]!.GetValue<string>().Should().Be("data:image/jpeg;base64,QUJD");
++        content[1]!["image_url"]!["url"]!.GetValue<string>().Should().Be("data:image/png;base64,REVG");
++        content[2]!["text"]!.GetValue<string>().Should().Be(ExtractionSchema.BuildPrompt(2));
++        content[2]!["text"]!.GetValue<string>().Should().Contain("2 images").And.EndWith(ExtractionSchema.BuildPrompt());
++    }
++
++    [Fact]
++    public async Task ExtractAsync_sends_several_images_with_the_anthropic_shape()
++    {
++        // Arrange
++        var handler = new ScriptedHandler(_ => AnthropicAnswer(ValidTicket));
++        var sut = await CreateAsync(handler, AiProtocol.AnthropicMessages);
++
++        // Act
++        await sut.ExtractAsync(new[] { Image, SecondImage });
++
++        // Assert
++        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
++        content[0]!["source"]!["data"]!.GetValue<string>().Should().Be("QUJD");
++        content[1]!["source"]!["media_type"]!.GetValue<string>().Should().Be("image/png");
++        content[2]!["type"]!.GetValue<string>().Should().Be("text");
++    }
++
++    [Fact]
++    public async Task ExtractAsync_keeps_the_usual_prompt_for_a_single_image_in_a_list()
++    {
++        // Arrange
++        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
++        var sut = await CreateAsync(handler);
++
++        // Act
++        await sut.ExtractAsync(new[] { Image });
++
++        // Assert
++        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
++        content[1]!["text"]!.GetValue<string>().Should().Be(ExtractionSchema.BuildPrompt());
++    }
++
++    [Fact]
++    public async Task ExtractAsync_refuses_an_empty_list_of_images()
++    {
++        // Arrange
++        var sut = await CreateAsync(new ScriptedHandler(_ => OpenAiAnswer(ValidTicket)));
++
++        // Act
++        var act = () => sut.ExtractAsync(Array.Empty<ExtractionImage>());
++
++        // Assert
++        await act.Should().ThrowAsync<ArgumentException>();
++    }
+ }
+-- 
+2.43.0
+

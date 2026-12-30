@@ -72,6 +72,9 @@ public sealed class ExtractionResult
 public interface IReceiptExtractor
 {
     Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default);
+
+    /// <summary>Lit un ticket photographié en plusieurs images (ticket long, US-017), dans l'ordre du haut vers le bas. Elles partent dans le même appel.</summary>
+    Task<ExtractionResult> ExtractAsync(IReadOnlyList<ExtractionImage> images, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Image réduite, prête à envoyer.</summary>

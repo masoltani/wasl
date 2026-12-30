@@ -442,6 +442,8 @@ Critères d'acceptation :
 - Si la caméra est refusée, l'import de fichier reste proposé.
 - Fonctionne sur Android et iOS dans la PWA installée.
 
+Statut : **fait dans la solution fournie ; à essayer sur tes appareils** (je n'ai pas pu tester d'appareil photo réel). Choix : la tuile « Scanner un ticket » de l'accueil de l'ajout ouvre `/achats/scanner`. Le bouton « Prendre une photo » est un champ fichier avec `capture="environment"` : sur Android et iOS (navigateur ou PWA installée), le système ouvre l'appareil photo arrière et gère lui-même l'autorisation, sans accès caméra programmé. Un second champ, « choisir une image de l'appareil », reste toujours affiché : si l'appareil photo est refusé ou absent, l'import fonctionne. Après chaque photo, un aperçu propose « Refaire cette photo » (retire la dernière), « Ajouter une photo » (suite du ticket) et « Lire le ticket » (valider) ; les photos précédentes se retirent une à une. Jusqu'à 4 photos, réduites comme à l'essai d'extraction (1 600 px, JPEG), envoyées dans le même appel avec une phrase qui précise qu'il s'agit d'un seul ticket lu de haut en bas. La lecture réussie ouvre le brouillon de US-014 ; un échec garde les photos pour réessayer. La clé doit être déverrouillée (phrase secrète) comme à l'essai. Les photos ne sont gardées qu'en mémoire, jamais enregistrées (la conservation de l'original est US-019).
+
 ### US-018 — Importer un PDF
 
 En tant qu'utilisateur, je veux importer un ticket exporté d'une application d'enseigne afin de ne pas ressaisir un ticket déjà numérique.
