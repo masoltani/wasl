@@ -58,7 +58,7 @@
                     <a class="list__item" href="achats/@receipt.Id">
                         <span class="list__main">@receipt.StoreName</span>
                         <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
-                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)</span>
+                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)@(TicketConsistency.Check(receipt).NeedsReview ? " · " + L["Check_Badge"].Value : string.Empty)</span>
                     </a>
                 </li>
             }

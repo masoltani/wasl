@@ -392,4 +392,9 @@
   <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
   <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
   <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
+  <data name="Check_Title" xml:space="preserve"><value>À vérifier : les montants du ticket ne concordent pas</value></data>
+  <data name="Check_Lines" xml:space="preserve"><value>Le total TTC diffère de la somme des lignes (remises déduites) de {0}.</value></data>
+  <data name="Check_Tax" xml:space="preserve"><value>Le total TTC diffère du total HT plus la TVA de {0}.</value></data>
+  <data name="Check_Hint" xml:space="preserve"><value>Tu peux enregistrer quand même : l'achat reste « à vérifier » tant que l'écart n'est pas corrigé.</value></data>
+  <data name="Check_Badge" xml:space="preserve"><value>à vérifier</value></data>
 </root>

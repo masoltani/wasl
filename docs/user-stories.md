@@ -415,6 +415,8 @@ Critères d'acceptation :
 - Les totaux HT, TVA et TTC sont aussi comparés entre eux.
 - Je peux enregistrer malgré l'alerte ; l'achat reste marqué « à vérifier » tant que l'écart n'est pas résolu.
 
+Statut : **fait dans la solution fournie.** Choix : l'état « à vérifier » n'est pas stocké, il se déduit des montants (`TicketConsistency`), donc il disparaît dès que tu corriges l'écart. Deux comparaisons, tolérance de 0,02 € (écart de 0,02 € accepté, 0,03 € signalé) : total TTC contre somme des lignes (remises de ligne déduites ; la remise totale du ticket est admise si elle explique mieux l'écart), et total TTC contre total HT + TVA (seulement si les deux sont renseignés). L'encart avec l'écart en euros s'affiche en direct dans le formulaire de relecture, dans le détail de l'achat, et un « à vérifier » apparaît dans l'historique. L'enregistrement n'est jamais bloqué. Seuls les achats « avec ticket » sont concernés : sur un achat saisi sans ticket, l'écart des lignes reste une simple information (US-007). L'écart entre paiements et total n'entre pas dans ce statut.
+
 ### US-016 — Repérer les lignes douteuses
 
 En tant qu'utilisateur, je veux voir les champs peu fiables afin de ne relire que l'essentiel.

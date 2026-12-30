@@ -552,3 +552,11 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
 - **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
 - **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), conservation de l'original (US-019), alertes d'incohérence dans le formulaire (US-015, US-016).
+
+## 27. Ticket incohérent (US-015)
+
+- **Calcul** : `TicketConsistency.Check(...)` (Domain) renvoie un `TicketCheck` : écart des lignes (TTC − somme des lignes, ou TTC − (lignes − remise totale) si cet écart est plus petit en valeur absolue) et écart HT/TVA (TTC − (HT + TVA)). Un écart est nul (non calculable) sans lignes ou sans HT ou TVA. `NeedsReview` : un écart dépasse `ToleranceCents` = 2 (RG-02).
+- **Pas de stockage** : l'état est déduit à chaque affichage (`TicketConsistency.Check(Receipt)`), donc « à vérifier tant que l'écart n'est pas résolu » sans champ ni migration. Les achats sans `Ticket` ne sont jamais « à vérifier ».
+- **Affichage** : composant `TicketCheckNotice` dans `PurchaseForm` (en direct, quand le formulaire porte des infos de ticket), `PurchaseDetail` et mention dans `Purchases`. Aucun blocage à l'enregistrement.
+- **Tests** : `TicketConsistencyTests`.
+- **Non couvert** : écart entre paiements et total (déjà signalé par l'extraction, § 24), score de confiance par ligne (US-016), filtre « à vérifier » dans l'historique.
