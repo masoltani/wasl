@@ -449,4 +449,5 @@
   <data name="Draft_Duplicate_View" xml:space="preserve"><value>Voir l'achat existant</value></data>
   <data name="Draft_Duplicate_Keep" xml:space="preserve"><value>Conserver quand même</value></data>
   <data name="Draft_Duplicate_Cancel" xml:space="preserve"><value>Annuler l'enregistrement</value></data>
+  <data name="When_Invalid" xml:space="preserve"><value>Date et heure non comprises (reçu : « {0} »). L'ancienne valeur est gardée ; choisis-les de nouveau.</value></data>
 </root>

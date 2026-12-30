@@ -1,0 +1,43 @@
+@inject IStringLocalizer<Strings> L
+
+<input id="@Id" type="datetime-local" value="@LocalDateTimeInput.Format(Value)" @onchange="ChangedAsync" @key="_resets" />
+@if (_rejected is not null)
+{
+    <p class="notice notice--error" role="alert">@string.Format(L["When_Invalid"].Value, _rejected)</p>
+}
+
+@code {
+    /// <summary>Identifiant du champ, pour l'étiquette de la page.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    [Parameter]
+    public DateTime Value { get; set; }
+
+    [Parameter]
+    public EventCallback<DateTime> ValueChanged { get; set; }
+
+    private string? _rejected;
+
+    /// <summary>Change à chaque texte refusé : recrée le champ, sinon il resterait vide à l'écran alors que la valeur gardée est l'ancienne.</summary>
+    private int _resets;
+
+    /// <summary>
+    /// Lit le texte du champ (voir <see cref="LocalDateTimeInput"/>). Un texte illisible n'est jamais ignoré en silence : l'ancienne date est gardée
+    /// et le texte reçu est affiché, pour comprendre pourquoi.
+    /// </summary>
+    private async Task ChangedAsync(ChangeEventArgs args)
+    {
+        var text = args.Value?.ToString();
+        if (LocalDateTimeInput.TryParse(text, out var value))
+        {
+            _rejected = null;
+            Value = value;
+            await ValueChanged.InvokeAsync(value);
+            return;
+        }
+
+        _rejected = string.IsNullOrWhiteSpace(text) ? string.Empty : text;
+        _resets++;
+    }
+}

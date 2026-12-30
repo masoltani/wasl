@@ -597,3 +597,11 @@ Objectif : utiliser Wasl en famille, avec des données communes, partagées dans
 - Faut-il saisir à la main les prix vus en rayon, en plus des prix issus des tickets ?
 - Les images originales sont-elles conservées sans limite de durée ?
 - Quelle licence pour le code, avant une éventuelle ouverture ?
+
+---
+
+## 7. Bugs
+
+| Id | Constat | Statut |
+|---|---|---|
+| BUG-001 | À la saisie d'un achat, la date et l'heure choisies dans le sélecteur ne sont pas conservées : après fermeture du sélecteur, le champ garde la valeur par défaut. | Corrigé (à confirmer sur appareil) |

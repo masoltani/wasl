@@ -607,3 +607,10 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Écran** : `ReceiptDraftPage` garde la saisie en attente (`_pending`). « Conserver quand même » l'enregistre avec `CheckDuplicate = false` puis suit le même chemin qu'un enregistrement normal (rattachement de l'original, § 31). « Annuler » efface seulement l'avertissement. Un nouvel « Enregistrer » revérifie.
 - **Périmètre** : brouillons issus de l'extraction seulement ; la saisie manuelle et la modification n'envoient pas `CheckDuplicate`.
 - **Tests** : `PurchaseServiceTicketTests` (tolérance ±1 min, au-delà, total différent, achat supprimé, accents et casse, plus proche, achat existant renvoyé).
+
+## 33. BUG-001 : date et heure de saisie
+
+- **Symptôme** : choisir une date ou une heure dans le sélecteur d'un achat ne change rien ; la valeur par défaut revient.
+- **Cause** : les deux champs (`PurchaseForm`, `QuickPurchase`) utilisaient `@bind` avec `@bind:format="yyyy-MM-ddTHH:mm"` sur `type="datetime-local"`. Blazor relit alors le texte du navigateur avec ce format *et la culture courante* ; si la lecture échoue, la valeur précédente est conservée sans aucune erreur, ce qui reproduit exactement le symptôme. La documentation Blazor déconseille d'ailleurs un format personnalisé pour les champs de date. Cause déduite de la lecture du code, non reproduite (aucun SDK .NET dans l'environnement de développement) : à confirmer par l'utilisateur.
+- **Correction** : `DateTimeLocalInput` (composant, `Value`/`ValueChanged`) écrit la valeur avec `LocalDateTimeInput.Format` et la relit avec `LocalDateTimeInput.TryParse` : formats HTML normalisés (avec ou sans secondes ni fraction), culture invariante, secondes ignorées. Un texte illisible conserve l'ancienne valeur et affiche le texte reçu (`When_Invalid`), pour ne plus échouer en silence.
+- **Tests** : `LocalDateTimeInputTests` (formats acceptés, refus, indépendance de la culture, aller-retour).
