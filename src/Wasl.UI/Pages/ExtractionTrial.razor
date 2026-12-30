@@ -1,0 +1,270 @@
+@page "/plus/ia/extraction"
+@using Microsoft.AspNetCore.Components.Forms
+@inject IStringLocalizer<Strings> L
+@inject AiConfigService Config
+@inject IReceiptExtractor Extractor
+@inject IImageResizer Resizer
+
+<PageTitle>@L["Trial_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Trial_Title"]</h1>
+    <p class="muted">@L["Trial_Intro"]</p>
+
+    @if (!Config.IsUnlocked)
+    {
+        <form class="form" @onsubmit="UnlockAsync">
+            <div class="field">
+                <label for="trial-passphrase">@L["Ai_Passphrase"]</label>
+                <input id="trial-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
+                <p class="muted">@L["Trial_Unlock_Hint"]</p>
+            </div>
+            <button type="submit" class="button" disabled="@_busy">@L["Trial_Unlock"]</button>
+        </form>
+    }
+
+    <div class="field">
+        <label for="trial-file">@L["Trial_File"]</label>
+        <InputFile id="trial-file" accept="image/*" OnChange="FileChosenAsync" disabled="@(_busy || !Config.IsUnlocked)" />
+    </div>
+
+    @if (_busy && _stage is not null)
+    {
+        <p class="muted" role="status">@_stage</p>
+    }
+
+    @if (_problem is not null)
+    {
+        <p class="notice notice--error" role="alert">@_problem</p>
+    }
+
+    @if (_preview is not null)
+    {
+        <img class="trial__preview" src="@_preview" alt="@L["Trial_Preview"]" />
+    }
+
+    @if (_result is { Receipt: { } receipt } result)
+    {
+        <h2>@L["Trial_Result"]</h2>
+        <p class="notice">@L["Trial_Draft"]</p>
+        <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
+
+        @if (result.Warnings.Count > 0)
+        {
+            <ul class="notice notice--error" role="status">
+                @foreach (var warning in result.Warnings)
+                {
+                    <li>@WarningText(warning)</li>
+                }
+            </ul>
+        }
+
+        @if (receipt.Header is { } header)
+        {
+            <dl class="facts">
+                <dt>@L["Purchase_Store"]</dt>
+                <dd>@Show(header.Store)</dd>
+                <dt>@L["Purchase_When"]</dt>
+                <dd>@Show(header.PurchasedAt)</dd>
+                <dt>@L["Trial_Place"]</dt>
+                <dd>@Show(Place(header))</dd>
+                <dt>@L["Trial_Total"]</dt>
+                <dd>@Cents(header.TotalCents)</dd>
+                <dt>@L["Trial_TotalHt"]</dt>
+                <dd>@Cents(header.TotalExcludingTaxCents)</dd>
+                <dt>@L["Trial_Tax"]</dt>
+                <dd>@Cents(header.TaxCents)</dd>
+                <dt>@L["Trial_Discount"]</dt>
+                <dd>@Cents(header.TotalDiscountCents)</dd>
+                <dt>@L["Trial_Loyalty"]</dt>
+                <dd>@Cents(header.LoyaltyBalanceCents)</dd>
+            </dl>
+        }
+
+        <h3>@string.Format(L["Trial_Lines"].Value, receipt.Items?.Count ?? 0)</h3>
+        <ul class="plain items">
+            @foreach (var item in (receipt.Items ?? new List<ExtractedItem>()))
+            {
+                <li>
+                    <strong>@Show(item.TechnicalName)</strong>
+                    <span class="muted">
+                        : @(item.Quantity is { } quantity ? Money.FormatQuantity(quantity) : L["Trial_Unreadable"].Value)
+                        × @Cents(item.UnitPriceCents) = @Cents(item.LineTotalCents)
+                        @if (item.DiscountCents is > 0)
+                        {
+                            <text> · @string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents.Value))</text>
+                        }
+                        @if (item.MealVoucherEligible == true)
+                        {
+                            <text> · @L["Detail_Item_MealVoucher"]</text>
+                        }
+                        @if (item.TwoYearWarranty == true)
+                        {
+                            <text> · @L["Detail_Item_Warranty"]</text>
+                        }
+                        @if (item.LoyaltyGainCents is { } gain)
+                        {
+                            <text> · @string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain))</text>
+                        }
+                        @if (item.Confidence is { } confidence)
+                        {
+                            <text> · @string.Format(L["Trial_Confidence"].Value, Math.Round(confidence * 100))</text>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+
+        <h3>@L["Detail_Payments"]</h3>
+        @if ((receipt.Payments?.Count ?? 0) == 0)
+        {
+            <p class="muted">@L["Detail_Payments_None"]</p>
+        }
+        else
+        {
+            <ul class="plain">
+                @foreach (var payment in receipt.Payments!)
+                {
+                    <li>@Show(payment.Method) : @Cents(payment.AmountCents)</li>
+                }
+            </ul>
+        }
+    }
+
+    @if (_result?.RawResponse is { } raw)
+    {
+        <details>
+            <summary>@L["Trial_Raw"]</summary>
+            <pre class="trial__raw">@raw</pre>
+        </details>
+    }
+
+    <p><a href="plus/ia">@L["Trial_Back"]</a></p>
+</section>
+
+@code {
+    private const long MaxFileBytes = 20 * 1024 * 1024;
+    private const int MaxSide = 1600;
+
+    private string? _passphrase;
+    private bool _busy;
+    private string? _stage;
+    private string? _problem;
+    private string? _preview;
+    private ExtractionResult? _result;
+
+    private string Show(string? value) => string.IsNullOrWhiteSpace(value) ? L["Trial_Unreadable"].Value : value;
+
+    private string Cents(long? value) => value is { } cents ? Money.Format(cents) : L["Trial_Unreadable"].Value;
+
+    private static string? Place(ExtractedHeader header) =>
+        string.Join(", ", new[] { header.Address, header.City }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    private string WarningText(ExtractionWarning warning) => warning switch
+    {
+        ExtractionWarning.NoTotal => L["Trial_Warn_NoTotal"].Value,
+        ExtractionWarning.NoLines => L["Trial_Warn_NoLines"].Value,
+        ExtractionWarning.LinesDifferFromTotal => L["Trial_Warn_Lines"].Value,
+        ExtractionWarning.PaymentsDifferFromTotal => L["Trial_Warn_Payments"].Value,
+        ExtractionWarning.TaxDiffersFromTotal => L["Trial_Warn_Tax"].Value,
+        _ => L["Trial_Warn_Incomplete"].Value,
+    };
+
+    private async Task UnlockAsync()
+    {
+        _problem = null;
+        _busy = true;
+        try
+        {
+            if (!await Config.UnlockAsync(_passphrase))
+            {
+                _problem = L["Ai_Result_WrongPassphrase"].Value;
+            }
+            else
+            {
+                _passphrase = null;
+            }
+        }
+        catch (SecretCipherException)
+        {
+            _problem = L["Ai_Error_Cipher"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task FileChosenAsync(InputFileChangeEventArgs args)
+    {
+        _problem = null;
+        _result = null;
+        _preview = null;
+        _busy = true;
+        try
+        {
+            _stage = L["Trial_Stage_Prepare"].Value;
+            byte[] content;
+            try
+            {
+                using var stream = args.File.OpenReadStream(MaxFileBytes);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                content = buffer.ToArray();
+            }
+            catch (IOException)
+            {
+                _problem = L["Trial_TooBig"].Value;
+                return;
+            }
+
+            var image = await Resizer.ResizeAsync(content, args.File.ContentType, MaxSide);
+            if (image is null)
+            {
+                _problem = L["Trial_Unreadable_Image"].Value;
+                return;
+            }
+
+            _preview = $"data:{image.MimeType};base64,{image.Base64}";
+            _stage = L["Trial_Stage_Read"].Value;
+            StateHasChanged();
+
+            _result = await Extractor.ExtractAsync(new ExtractionImage(image.Base64, image.MimeType));
+            if (!_result.IsSuccess)
+            {
+                _problem = FailureText(_result);
+            }
+        }
+        finally
+        {
+            _stage = null;
+            _busy = false;
+        }
+    }
+
+    private string FailureText(ExtractionResult result) => result.Status switch
+    {
+        ExtractionStatus.NotConfigured => L["Trial_Fail_NotConfigured"].Value,
+        ExtractionStatus.ImagesNotSupported => L["Trial_Fail_NoImages"].Value,
+        ExtractionStatus.KeyLocked => L["Trial_Fail_Locked"].Value,
+        ExtractionStatus.NoKey => L["Trial_Fail_NoKey"].Value,
+        ExtractionStatus.InvalidResponse => string.Format(L["Trial_Fail_Invalid"].Value, string.Join(" ", result.Problems)),
+        _ => TransportText(result),
+    };
+
+    private string TransportText(ExtractionResult result)
+    {
+        var status = result.HttpStatus?.ToString() ?? string.Empty;
+        return result.Transport switch
+        {
+            AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, status),
+            AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, status),
+            AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, status),
+            AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, status),
+            AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, status),
+            AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
+            AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
+            _ => string.Format(L["Ai_Result_Unexpected"].Value, status),
+        };
+    }
+}

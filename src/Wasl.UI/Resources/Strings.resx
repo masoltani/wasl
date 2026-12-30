@@ -338,4 +338,40 @@
   <data name="Ai_Result_Blocked" xml:space="preserve"><value>Pas de réponse : soit le réseau est coupé, soit le fournisseur refuse les appels depuis un navigateur. Vérifie ta connexion, puis l'adresse.</value></data>
   <data name="Ai_Result_Timeout" xml:space="preserve"><value>Le fournisseur n'a pas répondu à temps.</value></data>
   <data name="Ai_Result_Unexpected" xml:space="preserve"><value>Réponse inattendue du fournisseur (code {0}).</value></data>
+  <data name="Trial_Link" xml:space="preserve"><value>Essayer l'extraction sur un ticket</value></data>
+  <data name="Trial_Title" xml:space="preserve"><value>Essai d'extraction</value></data>
+  <data name="Trial_Intro" xml:space="preserve"><value>Choisis la photo d'un ticket : l'IA la lit et tu vois ce qu'elle a compris. Rien n'est enregistré, c'est seulement pour juger la qualité.</value></data>
+  <data name="Trial_Unlock" xml:space="preserve"><value>Déverrouiller la clé</value></data>
+  <data name="Trial_Unlock_Hint" xml:space="preserve"><value>Ta clé est chiffrée : saisis ta phrase secrète pour l'utiliser pendant cette session.</value></data>
+  <data name="Trial_File" xml:space="preserve"><value>Image du ticket</value></data>
+  <data name="Trial_Preview" xml:space="preserve"><value>Image du ticket envoyée à l'IA, réduite</value></data>
+  <data name="Trial_Stage_Prepare" xml:space="preserve"><value>Préparation de l'image…</value></data>
+  <data name="Trial_Stage_Read" xml:space="preserve"><value>Lecture du ticket par l'IA…</value></data>
+  <data name="Trial_TooBig" xml:space="preserve"><value>Cette image est trop lourde (20 Mo au plus).</value></data>
+  <data name="Trial_Unreadable_Image" xml:space="preserve"><value>Cet appareil ne sait pas lire ce format d'image. Essaie une photo JPEG ou PNG.</value></data>
+  <data name="Trial_Result" xml:space="preserve"><value>Ce que l'IA a lu</value></data>
+  <data name="Trial_Draft" xml:space="preserve"><value>C'est un brouillon : rien n'est ajouté à ton historique.</value></data>
+  <data name="Trial_Meta" xml:space="preserve"><value>Modèle : {0} · version du prompt : {1} · appels : {2}</value></data>
+  <data name="Trial_Place" xml:space="preserve"><value>Adresse</value></data>
+  <data name="Trial_Total" xml:space="preserve"><value>Total TTC</value></data>
+  <data name="Trial_TotalHt" xml:space="preserve"><value>Total HT</value></data>
+  <data name="Trial_Tax" xml:space="preserve"><value>TVA</value></data>
+  <data name="Trial_Discount" xml:space="preserve"><value>Remise totale</value></data>
+  <data name="Trial_Loyalty" xml:space="preserve"><value>Solde de fidélité</value></data>
+  <data name="Trial_Lines" xml:space="preserve"><value>Articles ({0})</value></data>
+  <data name="Trial_Unreadable" xml:space="preserve"><value>illisible</value></data>
+  <data name="Trial_Confidence" xml:space="preserve"><value>confiance {0} %</value></data>
+  <data name="Trial_Raw" xml:space="preserve"><value>Réponse brute de l'IA</value></data>
+  <data name="Trial_Back" xml:space="preserve"><value>Retour aux réglages de l'IA</value></data>
+  <data name="Trial_Warn_NoTotal" xml:space="preserve"><value>Le total n'a pas été lu : les contrôles de cohérence sont impossibles.</value></data>
+  <data name="Trial_Warn_NoLines" xml:space="preserve"><value>Aucun article n'a été lu.</value></data>
+  <data name="Trial_Warn_Lines" xml:space="preserve"><value>La somme des articles ne correspond pas au total (à plus de 2 centimes près).</value></data>
+  <data name="Trial_Warn_Payments" xml:space="preserve"><value>La somme des paiements ne correspond pas au total.</value></data>
+  <data name="Trial_Warn_Tax" xml:space="preserve"><value>Le HT plus la TVA ne donne pas le total.</value></data>
+  <data name="Trial_Warn_Incomplete" xml:space="preserve"><value>Au moins un article n'a pas de nom ou pas de prix.</value></data>
+  <data name="Trial_Fail_NotConfigured" xml:space="preserve"><value>L'IA n'est pas configurée : renseigne l'adresse et le modèle dans les réglages.</value></data>
+  <data name="Trial_Fail_NoImages" xml:space="preserve"><value>Ce modèle n'est pas déclaré comme lisant les images : coche « Lit les images » dans les réglages si c'est le cas.</value></data>
+  <data name="Trial_Fail_Locked" xml:space="preserve"><value>La clé est verrouillée : saisis ta phrase secrète.</value></data>
+  <data name="Trial_Fail_NoKey" xml:space="preserve"><value>Aucune clé n'est enregistrée : saisis-la dans les réglages de l'IA.</value></data>
+  <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
 </root>

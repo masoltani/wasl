@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage), la détection des mises à jour de la PWA et le chiffrement de la clé d'IA (WebCrypto).
+    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage), la détection des mises à jour de la PWA, le chiffrement de la clé d'IA (WebCrypto) et la réduction des images (canvas).
     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
     /// </summary>
     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IFileSaver, BrowserFileSaver>();
         services.TryAddSingleton<IUpdateNotifier, BrowserUpdateNotifier>();
         services.TryAddSingleton<ISecretCipher, BrowserSecretCipher>();
+        services.TryAddSingleton<IImageResizer, BrowserImageResizer>();
         return services;
     }
 }
