@@ -2,6 +2,7 @@
 @inject IStringLocalizer<Strings> L
 @inject PurchaseService Purchases
 @inject ReceiptDraftStore Drafts
+@inject IReceiptOriginals Originals
 @inject NavigationManager Navigation
 
 <PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
@@ -9,7 +10,17 @@
 <section class="page">
     <h1>@L["Draft_Title"]</h1>
 
-    @if (_draft is null)
+    @if (_savedId is { } savedId)
+    {
+        <p class="notice notice--ok" role="status">@L["Draft_Saved"]</p>
+        @if (_originalFailed)
+        {
+            <p class="notice notice--error" role="alert">@L["Draft_OriginalFailed"]</p>
+        }
+
+        <p><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></p>
+    }
+    else if (_draft is null)
     {
         <p class="notice" role="status">@L["Draft_None"]</p>
         <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
@@ -23,7 +34,22 @@
             <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
         }
 
-        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSaved" />
+        @if (_draft.OriginalsSkipped)
+        {
+            <p class="notice" role="status">@L["Draft_OriginalSkipped"]</p>
+        }
+        else if (_draft.Originals is { Count: > 0 } files)
+        {
+            <div class="field">
+                <label>
+                    <input type="checkbox" @bind="_keepOriginal" />
+                    @string.Format(L["Draft_KeepOriginal"].Value, files.Count, FileSizes.Format(files.Sum(file => file.SizeBytes)))
+                </label>
+                <p class="muted">@L["Draft_KeepOriginal_Hint"]</p>
+            </div>
+        }
+
+        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSavedAsync" />
 
         <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
     }
@@ -33,6 +59,9 @@
     private ReceiptDraft? _draft;
     private bool _checkDuplicate = true;
     private bool _duplicate;
+    private bool _keepOriginal = true;
+    private bool _originalFailed;
+    private Guid? _savedId;
 
     protected override void OnInitialized() => _draft = Drafts.Current;
 
@@ -56,10 +85,28 @@
         return result;
     }
 
-    private void OnSaved(Receipt receipt)
+    /// <summary>L'achat est enregistré ; l'original (photo ou PDF) est ensuite rangé et rattaché si l'utilisateur l'a gardé coché (US-019).</summary>
+    private async Task OnSavedAsync(Receipt receipt)
     {
+        var files = _draft?.Originals;
         Drafts.Clear();
-        Navigation.NavigateTo($"achats/{receipt.Id}");
+        if (!_keepOriginal || files is not { Count: > 0 })
+        {
+            Navigation.NavigateTo($"achats/{receipt.Id}");
+            return;
+        }
+
+        try
+        {
+            await Originals.AttachAsync(receipt.Id, files);
+            Navigation.NavigateTo($"achats/{receipt.Id}");
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or KeyNotFoundException or StorageUnavailableException)
+        {
+            // L'achat, lui, est bien enregistré : on le dit, avec le lien pour l'ouvrir.
+            _originalFailed = true;
+            _savedId = receipt.Id;
+        }
     }
 
     private void Abandon()

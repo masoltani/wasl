@@ -93,7 +93,7 @@ public sealed record ItemSuggestion(
     bool TwoYearWarranty);
 
 /// <summary>Saisie, consultation, modification et suppression des achats (US-005, US-006 et US-062).</summary>
-public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider)
+public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider timeProvider, IReceiptOriginals? originals = null)
 {
     /// <summary>
     /// Valide puis enregistre un achat saisi à la main (donc sans ticket).
@@ -145,11 +145,26 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
     /// <summary>Achat actif portant cet identifiant, ou null.</summary>
     public Task<Receipt?> GetAsync(Guid id, CancellationToken cancellationToken = default) => receipts.GetAsync(id, cancellationToken);
 
-    /// <summary>Supprime l'achat (suppression logique, annulable avec <see cref="RestoreAsync"/>).</summary>
-    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) => receipts.DeleteAsync(id, cancellationToken);
+    /// <summary>Supprime l'achat et ses originaux (suppression logique, annulable avec <see cref="RestoreAsync"/> pendant un jour pour les originaux).</summary>
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var receipt = originals is null ? null : await receipts.GetAsync(id, cancellationToken);
+        await receipts.DeleteAsync(id, cancellationToken);
+        if (receipt is not null && receipt.Originals.Count > 0)
+        {
+            await originals!.MarkDeletedAsync(receipt, cancellationToken);
+        }
+    }
 
-    /// <summary>Annule la suppression d'un achat.</summary>
-    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default) => receipts.RestoreAsync(id, cancellationToken);
+    /// <summary>Annule la suppression d'un achat, et de ses originaux s'ils n'ont pas encore été effacés.</summary>
+    public async Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await receipts.RestoreAsync(id, cancellationToken);
+        if (originals is not null && await receipts.GetAsync(id, cancellationToken) is { Originals.Count: > 0 } receipt)
+        {
+            await originals.RestoreAsync(receipt, cancellationToken);
+        }
+    }
 
     /// <summary>Achats actifs qui répondent au filtre, du plus récent au plus ancien.</summary>
     public async Task<IReadOnlyList<Receipt>> ListAsync(PurchaseFilter? filter = null, CancellationToken cancellationToken = default)

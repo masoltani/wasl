@@ -14,7 +14,9 @@ public sealed record ReceiptDraft(
     IReadOnlyList<PaymentInput> Payments,
     IReadOnlyList<ItemInput> Items,
     TicketInput Ticket,
-    IReadOnlyList<double?>? ItemConfidences = null)
+    IReadOnlyList<double?>? ItemConfidences = null,
+    IReadOnlyList<OriginalFile>? Originals = null,
+    bool OriginalsSkipped = false)
 {
     /// <summary>
     /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.

@@ -13,6 +13,7 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IBackupService, BackupService>();
+        services.TryAddSingleton<IReceiptOriginals, ReceiptOriginals>();
         return services;
     }
 

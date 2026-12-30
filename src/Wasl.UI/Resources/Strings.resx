@@ -430,4 +430,19 @@
   <data name="Import_AddImage" xml:space="preserve"><value>Ajouter une image</value></data>
   <data name="Import_Stage_Pages" xml:space="preserve"><value>Conversion des pages du PDF…</value></data>
   <data name="Trial_Fail_NoPdf" xml:space="preserve"><value>Ce modèle n'est pas déclaré comme lisant les PDF : coche « Lit les PDF » dans les réglages si c'est le cas.</value></data>
+  <data name="Draft_Saved" xml:space="preserve"><value>Achat enregistré.</value></data>
+  <data name="Draft_OpenPurchase" xml:space="preserve"><value>Ouvrir l'achat</value></data>
+  <data name="Draft_OriginalFailed" xml:space="preserve"><value>L'original du ticket n'a pas pu être conservé (espace insuffisant ou fichier trop lourd). L'achat, lui, est bien enregistré.</value></data>
+  <data name="Draft_OriginalSkipped" xml:space="preserve"><value>Ce PDF est trop lourd pour être conservé : l'achat sera enregistré sans son original.</value></data>
+  <data name="Draft_KeepOriginal" xml:space="preserve"><value>Conserver l'original du ticket ({0} fichier(s), {1})</value></data>
+  <data name="Draft_KeepOriginal_Hint" xml:space="preserve"><value>Photo ou PDF rangé sur cet appareil, comme preuve d'achat (garantie). Tu pourras l'afficher depuis l'achat.</value></data>
+  <data name="Original_Title" xml:space="preserve"><value>Original du ticket</value></data>
+  <data name="Original_Show" xml:space="preserve"><value>Afficher</value></data>
+  <data name="Original_Hide" xml:space="preserve"><value>Masquer</value></data>
+  <data name="Original_Download" xml:space="preserve"><value>Télécharger le PDF</value></data>
+  <data name="Original_Missing" xml:space="preserve"><value>Cet original n'est pas sur cet appareil (sauvegarde faite sans les originaux, ou original effacé).</value></data>
+  <data name="Original_Alt" xml:space="preserve"><value>Original du ticket : {0}</value></data>
+  <data name="Backup_Originals_Usage" xml:space="preserve"><value>Originaux de tickets conservés sur cet appareil : {0} fichier(s), {1}.</value></data>
+  <data name="Backup_Originals_Include" xml:space="preserve"><value>Inclure les originaux dans la sauvegarde ({0})</value></data>
+  <data name="Backup_Originals_Hint" xml:space="preserve"><value>Les photos et PDF alourdissent le fichier. Décoche pour une sauvegarde légère : les achats gardent leurs données, mais pas leurs originaux.</value></data>
 </root>
