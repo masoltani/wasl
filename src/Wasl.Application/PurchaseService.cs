@@ -72,7 +72,8 @@ public sealed record RecordPurchaseCommand(
     bool CheckDuplicate = false);
 
 /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
-public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
+/// <param name="Duplicate">Avec <see cref="ReceiptError.PossibleDuplicate"/> : l'achat déjà enregistré qui ressemble à celui-ci (US-020).</param>
+public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors, Receipt? Duplicate = null)
 {
     public bool Succeeded => Receipt is not null;
 }
@@ -107,9 +108,9 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             return new RecordPurchaseResult(null, errors);
         }
 
-        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is not null)
+        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is { } duplicate)
         {
-            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate]);
+            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate], duplicate);
         }
 
         await receipts.AddAsync(candidate, cancellationToken);
@@ -236,19 +237,24 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
 
     private static string? NormalizeOptional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+    /// <summary>Écart d'heure toléré entre deux tickets pour les juger identiques : l'heure imprimée peut être mal lue d'une minute (US-020).</summary>
+    public static readonly TimeSpan DuplicateTimeTolerance = TimeSpan.FromMinutes(1);
+
     /// <summary>
-    /// Achat actif de même enseigne (accents et casse ignorés), à la même minute et pour le même total (RG-01), ou null.
+    /// Achat actif de même enseigne (accents et casse ignorés), pour le même total, à une minute près au plus (RG-01), ou null.
+    /// S'il y en a plusieurs, le plus proche dans le temps.
     /// </summary>
     public async Task<Receipt?> FindDuplicateAsync(Receipt candidate, CancellationToken cancellationToken = default)
     {
         var store = TextSearch.Normalize(candidate.StoreName);
-        var minute = candidate.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute;
         var all = await receipts.ListAsync(cancellationToken);
-        return all.FirstOrDefault(receipt =>
-            receipt.Id != candidate.Id
-            && receipt.TotalCents == candidate.TotalCents
-            && receipt.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute == minute
-            && TextSearch.Normalize(receipt.StoreName) == store);
+        return all
+            .Where(receipt => receipt.Id != candidate.Id
+                && receipt.TotalCents == candidate.TotalCents
+                && (receipt.PurchasedAt - candidate.PurchasedAt).Duration() <= DuplicateTimeTolerance
+                && TextSearch.Normalize(receipt.StoreName) == store)
+            .OrderBy(receipt => (receipt.PurchasedAt - candidate.PurchasedAt).Duration())
+            .FirstOrDefault();
     }
 
     /// <summary>

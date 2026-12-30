@@ -375,7 +375,7 @@
   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
   <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
   <data name="Purchase_Error_TicketAmountInvalid" xml:space="preserve"><value>Un montant du ticket (HT, TVA, remise ou fidélité) est négatif ou démesuré.</value></data>
-  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total).</value></data>
+  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même total, à la même heure à une minute près).</value></data>
   <data name="Ticket_Title" xml:space="preserve"><value>Informations du ticket</value></data>
   <data name="Ticket_Hint" xml:space="preserve"><value>Lues sur le ticket. Tu peux les corriger ou les laisser vides.</value></data>
   <data name="Ticket_Address" xml:space="preserve"><value>Adresse</value></data>
@@ -388,7 +388,6 @@
   <data name="Draft_Title" xml:space="preserve"><value>Relire le ticket</value></data>
   <data name="Draft_None" xml:space="preserve"><value>Aucun brouillon en cours. Un brouillon se crée depuis l'essai d'extraction et disparaît quand tu fermes l'application.</value></data>
   <data name="Draft_Intro" xml:space="preserve"><value>Voici ce que l'IA a lu. Relis, corrige, puis enregistre : tant que tu n'as pas enregistré, rien n'est compté dans ton historique.</value></data>
-  <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
   <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
   <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
   <data name="Check_Title" xml:space="preserve"><value>À vérifier : les montants du ticket ne concordent pas</value></data>
@@ -445,4 +444,9 @@
   <data name="Backup_Originals_Usage" xml:space="preserve"><value>Originaux de tickets conservés sur cet appareil : {0} fichier(s), {1}.</value></data>
   <data name="Backup_Originals_Include" xml:space="preserve"><value>Inclure les originaux dans la sauvegarde ({0})</value></data>
   <data name="Backup_Originals_Hint" xml:space="preserve"><value>Les photos et PDF alourdissent le fichier. Décoche pour une sauvegarde légère : les achats gardent leurs données, mais pas leurs originaux.</value></data>
+  <data name="Draft_Duplicate_Title" xml:space="preserve"><value>Cet achat existe peut-être déjà</value></data>
+  <data name="Draft_Duplicate_Existing" xml:space="preserve"><value>Même enseigne, même total, à la même heure à une minute près : {0}, {1}, {2}.</value></data>
+  <data name="Draft_Duplicate_View" xml:space="preserve"><value>Voir l'achat existant</value></data>
+  <data name="Draft_Duplicate_Keep" xml:space="preserve"><value>Conserver quand même</value></data>
+  <data name="Draft_Duplicate_Cancel" xml:space="preserve"><value>Annuler l'enregistrement</value></data>
 </root>

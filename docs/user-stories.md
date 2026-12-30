@@ -482,6 +482,8 @@ Critères d'acceptation :
 - Si un achat a la même enseigne, la même date et heure et le même total TTC, un avertissement propose d'annuler ou de conserver quand même.
 - La comparaison tolère l'écart de lecture d'une minute sur l'heure.
 
+Statut : **fait dans la solution fournie** (la détection de base avait été posée avec US-014). Choix : deux achats sont jugés identiques si l'enseigne est la même (accents et casse ignorés), le total TTC le même, et l'heure à une minute près, bornes comprises (17:42 et 17:43 : doublon ; 17:42 et 17:44 : non). S'il y en a plusieurs, le plus proche dans le temps est montré. L'avertissement s'affiche sur le brouillon d'un ticket lu par l'IA : il rappelle l'achat existant (enseigne, date et heure, total), avec un lien pour l'ouvrir, et propose « Conserver quand même » ou « Annuler l'enregistrement » (rien n'est écrit ; le brouillon reste à corriger ou à abandonner). Une saisie modifiée et ré-enregistrée est revérifiée. Non appliqué : la saisie manuelle (rapide ou détaillée) et la modification d'un achat, où deux achats identiques peuvent être voulus (deux cafés) ; à revoir si tu veux l'avertissement aussi là.
+
 ### US-021 — Scanner hors ligne, extraire plus tard
 
 En tant qu'utilisateur, je veux prendre un ticket sans réseau afin de ne pas perdre une photo en magasin.

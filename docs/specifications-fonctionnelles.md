@@ -124,7 +124,7 @@ Le catalogue s'enrichit à chaque ticket : chaque confirmation de l'utilisateur 
 
 | N° | Règle |
 |---|---|
-| RG-01 | Un ticket est unique par couple enseigne, date et heure, total TTC. Un doublon détecté est signalé avant enregistrement. |
+| RG-01 | Un ticket est unique par couple enseigne, date et heure, total TTC. L'heure est comparée à une minute près (écart de lecture). Un doublon détecté est signalé avant enregistrement ; l'utilisateur peut annuler ou le conserver quand même. |
 | RG-02 | Le total TTC doit égaler la somme des lignes moins les remises, à 0,02 € près ; sinon le ticket est marqué « à vérifier ». |
 | RG-03 | Une ligne de remise du ticket est rattachée à l'article qui la précède ; une remise globale reste au niveau du ticket. |
 | RG-04 | Un article est identifié par le couple (enseigne, nom technique normalisé). Si le couple est connu, le produit lisible est appliqué automatiquement. |
