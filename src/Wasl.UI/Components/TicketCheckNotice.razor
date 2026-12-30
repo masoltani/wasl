@@ -1,0 +1,23 @@
+@inject IStringLocalizer<Strings> L
+
+@if (Check.NeedsReview)
+{
+    <div class="notice notice--error" role="alert">
+        <strong>@L["Check_Title"]</strong>
+        @if (Check.LinesDiffer)
+        {
+            <p>@string.Format(L["Check_Lines"].Value, Money.Format(Check.LinesGapCents!.Value))</p>
+        }
+        @if (Check.TaxDiffers)
+        {
+            <p>@string.Format(L["Check_Tax"].Value, Money.Format(Check.TaxGapCents!.Value))</p>
+        }
+        <p class="muted">@L["Check_Hint"]</p>
+    </div>
+}
+
+@code {
+    /// <summary>Écarts à afficher (US-015). Rien n'apparaît quand ils sont dans la tolérance.</summary>
+    [Parameter, EditorRequired]
+    public TicketCheck Check { get; set; } = default!;
+}

@@ -122,6 +122,8 @@
 
     @if (_hasTicket)
     {
+        <TicketCheckNotice Check="CurrentCheck()" />
+
         <fieldset class="field">
             <legend>@L["Ticket_Title"]</legend>
             <p class="muted">@L["Ticket_Hint"]</p>
@@ -304,6 +306,26 @@
 
     private long ItemsTotalCents() =>
         _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+
+    /// <summary>Écarts du ticket avec les valeurs actuellement saisies (US-015). Les lignes comptent seulement si toutes sont calculables.</summary>
+    private TicketCheck CurrentCheck()
+    {
+        var inputs = _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).ToList();
+        long? lines = inputs.Count > 0 && inputs.All(input => input.LineTotalCents is not null)
+            ? inputs.Sum(input => input.LineTotalCents!.Value)
+            : null;
+
+        return TicketConsistency.Check(
+            ToCents(_amount) ?? 0,
+            lines,
+            ToCents(_ticketDiscount),
+            ToCents(_ticketExcludingTax),
+            ToCents(_ticketTax));
+    }
+
+    /// <summary>Centimes d'un montant saisi ; null s'il est vide ou démesuré (l'enregistrement le refusera).</summary>
+    private static long? ToCents(decimal? euros) =>
+        euros is { } value && Math.Abs(value) <= Money.MaxTotalCents / 100m ? Money.ToCents(value) : null;
 
     private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
 

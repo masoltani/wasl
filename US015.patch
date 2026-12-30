@@ -1,0 +1,372 @@
+From 489510e5ce4e1a882513ea2aa1e3088e0c26d3ad Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 18:55:37 +0000
+Subject: [PATCH] =?UTF-8?q?US-015=20:=20=C3=AAtre=20averti=20quand=20le=20?=
+ =?UTF-8?q?ticket=20est=20incoh=C3=A9rent?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |   8 ++
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Domain/TicketConsistency.cs          |  59 ++++++++++
+ src/Wasl.UI/Components/PurchaseForm.razor     |  22 ++++
+ .../Components/TicketCheckNotice.razor        |  23 ++++
+ src/Wasl.UI/Pages/PurchaseDetail.razor        |   2 +
+ src/Wasl.UI/Pages/Purchases.razor             |   2 +-
+ src/Wasl.UI/Resources/Strings.resx            |   5 +
+ .../TicketConsistencyTests.cs                 | 107 ++++++++++++++++++
+ 11 files changed, 231 insertions(+), 2 deletions(-)
+ create mode 100644 src/Wasl.Domain/TicketConsistency.cs
+ create mode 100644 src/Wasl.UI/Components/TicketCheckNotice.razor
+ create mode 100644 tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 59c7ce8..3e4ef23 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Être averti quand le ticket est incohérent (US-015) : si le total TTC ne correspond pas à la somme des lignes (remises déduites) ou au total HT + TVA, à plus de 0,02 € près, un encart montre l'écart en euros pendant la relecture, dans le détail et l'historique (« à vérifier »). Tu peux enregistrer quand même ; l'alerte disparaît dès que tu corriges. `TicketConsistency`.
+ - Créer un achat à partir de l'extraction (US-014) : après la lecture d'un ticket, « Créer un achat à partir de ce résultat » ouvre un brouillon prérempli que tu corriges (en-tête, lignes, paiements, adresse, HT, TVA, remise, fidélité) avec les totaux recalculés. Rien n'est compté avant « Enregistrer » ; tu peux abandonner le brouillon. Un achat identique déjà présent est signalé. L'achat enregistré est « Avec ticket ». `ReceiptDraft`, `TicketDetails`, `PurchaseService.FindDuplicateAsync`.
+ - Mesure de la qualité d'extraction (US-013) : un outil à lancer à la main compare la lecture de l'IA à une saisie de référence sur tes vrais tickets, pour deux ou trois modèles, et mesure lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket. Guide : `docs/mesure-extraction.md`. L'essai d'extraction affiche aussi les jetons consommés.
+ - Extraire les données d'un ticket (US-012) : « Plus » > Intelligence artificielle > Essayer l'extraction. Tu choisis une photo, elle est réduite sur ton appareil puis lue par ton IA, et tu vois ce qu'elle a compris (enseigne, date, totaux, articles, paiements, fidélité) avec des alertes si les montants ne collent pas. Une réponse inexploitable est redemandée une seule fois. Rien n'est ajouté à ton historique. `AiReceiptExtractor`, `ExtractionParser`, `ExtractionSchema`, module `wasl-images.js` (contrôle : `tools/images-browser-test/run.mjs`).
+diff --git a/README.md b/README.md
+index 7bc22fe..12ce473 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-014 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-015 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 719363f..c428450 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -552,3 +552,11 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
+ - **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
+ - **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), conservation de l'original (US-019), alertes d'incohérence dans le formulaire (US-015, US-016).
++
++## 27. Ticket incohérent (US-015)
++
++- **Calcul** : `TicketConsistency.Check(...)` (Domain) renvoie un `TicketCheck` : écart des lignes (TTC − somme des lignes, ou TTC − (lignes − remise totale) si cet écart est plus petit en valeur absolue) et écart HT/TVA (TTC − (HT + TVA)). Un écart est nul (non calculable) sans lignes ou sans HT ou TVA. `NeedsReview` : un écart dépasse `ToleranceCents` = 2 (RG-02).
++- **Pas de stockage** : l'état est déduit à chaque affichage (`TicketConsistency.Check(Receipt)`), donc « à vérifier tant que l'écart n'est pas résolu » sans champ ni migration. Les achats sans `Ticket` ne sont jamais « à vérifier ».
++- **Affichage** : composant `TicketCheckNotice` dans `PurchaseForm` (en direct, quand le formulaire porte des infos de ticket), `PurchaseDetail` et mention dans `Purchases`. Aucun blocage à l'enregistrement.
++- **Tests** : `TicketConsistencyTests`.
++- **Non couvert** : écart entre paiements et total (déjà signalé par l'extraction, § 24), score de confiance par ligne (US-016), filtre « à vérifier » dans l'historique.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index a474634..034c792 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -415,6 +415,8 @@ Critères d'acceptation :
+ - Les totaux HT, TVA et TTC sont aussi comparés entre eux.
+ - Je peux enregistrer malgré l'alerte ; l'achat reste marqué « à vérifier » tant que l'écart n'est pas résolu.
+ 
++Statut : **fait dans la solution fournie.** Choix : l'état « à vérifier » n'est pas stocké, il se déduit des montants (`TicketConsistency`), donc il disparaît dès que tu corriges l'écart. Deux comparaisons, tolérance de 0,02 € (écart de 0,02 € accepté, 0,03 € signalé) : total TTC contre somme des lignes (remises de ligne déduites ; la remise totale du ticket est admise si elle explique mieux l'écart), et total TTC contre total HT + TVA (seulement si les deux sont renseignés). L'encart avec l'écart en euros s'affiche en direct dans le formulaire de relecture, dans le détail de l'achat, et un « à vérifier » apparaît dans l'historique. L'enregistrement n'est jamais bloqué. Seuls les achats « avec ticket » sont concernés : sur un achat saisi sans ticket, l'écart des lignes reste une simple information (US-007). L'écart entre paiements et total n'entre pas dans ce statut.
++
+ ### US-016 — Repérer les lignes douteuses
+ 
+ En tant qu'utilisateur, je veux voir les champs peu fiables afin de ne relire que l'essentiel.
+diff --git a/src/Wasl.Domain/TicketConsistency.cs b/src/Wasl.Domain/TicketConsistency.cs
+new file mode 100644
+index 0000000..17629b7
+--- /dev/null
++++ b/src/Wasl.Domain/TicketConsistency.cs
+@@ -0,0 +1,59 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Écarts entre les montants d'un ticket (RG-02, US-015). Un écart est <c>total TTC − ce qui devrait le former</c>, en centimes ;
++/// null quand la comparaison n'est pas possible (pas de lignes, HT ou TVA absent).
++/// </summary>
++/// <param name="LinesGapCents">Total TTC moins la somme des lignes (remises de ligne déjà retranchées), remise globale du ticket admise.</param>
++/// <param name="TaxGapCents">Total TTC moins (total HT + TVA).</param>
++public sealed record TicketCheck(long? LinesGapCents, long? TaxGapCents)
++{
++    public bool LinesDiffer => LinesGapCents is { } gap && Math.Abs(gap) > TicketConsistency.ToleranceCents;
++
++    public bool TaxDiffers => TaxGapCents is { } gap && Math.Abs(gap) > TicketConsistency.ToleranceCents;
++
++    /// <summary>Le ticket est « à vérifier » tant qu'un des écarts dépasse la tolérance.</summary>
++    public bool NeedsReview => LinesDiffer || TaxDiffers;
++}
++
++/// <summary>Calcul des écarts d'un ticket. Rien n'est stocké : l'état « à vérifier » se déduit des montants, donc disparaît dès que l'écart est corrigé.</summary>
++public static class TicketConsistency
++{
++    /// <summary>Tolérance de 0,02 € (RG-02), en centimes.</summary>
++    public const long ToleranceCents = 2;
++
++    /// <param name="totalCents">Total TTC.</param>
++    /// <param name="linesCents">Somme des lignes ; null s'il n'y a pas de ligne ou si l'une est incalculable.</param>
++    /// <param name="totalDiscountCents">Remise totale du ticket : si elle explique mieux l'écart, elle est admise (remise globale, RG-03).</param>
++    public static TicketCheck Check(long totalCents, long? linesCents, long? totalDiscountCents, long? excludingTaxCents, long? taxCents)
++    {
++        long? linesGap = null;
++        if (linesCents is { } lines)
++        {
++            linesGap = totalCents - lines;
++            if (totalDiscountCents is > 0)
++            {
++                var withDiscount = totalCents - (lines - totalDiscountCents.Value);
++                if (Math.Abs(withDiscount) < Math.Abs(linesGap.Value))
++                {
++                    linesGap = withDiscount;
++                }
++            }
++        }
++
++        long? taxGap = excludingTaxCents is { } excluding && taxCents is { } tax ? totalCents - (excluding + tax) : null;
++        return new TicketCheck(linesGap, taxGap);
++    }
++
++    /// <summary>Vérifie un achat enregistré. Un achat sans ticket n'est jamais « à vérifier » (son écart de lignes reste informatif, US-007).</summary>
++    public static TicketCheck Check(Receipt receipt)
++    {
++        if (receipt.Ticket is not { } ticket)
++        {
++            return new TicketCheck(null, null);
++        }
++
++        long? lines = receipt.Items.Count > 0 ? receipt.Items.Sum(item => item.LineTotalCents) : null;
++        return Check(receipt.TotalCents, lines, ticket.TotalDiscountCents, ticket.TotalExcludingTaxCents, ticket.TaxCents);
++    }
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index 86c8088..569c4ce 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -122,6 +122,8 @@
+ 
+     @if (_hasTicket)
+     {
++        <TicketCheckNotice Check="CurrentCheck()" />
++
+         <fieldset class="field">
+             <legend>@L["Ticket_Title"]</legend>
+             <p class="muted">@L["Ticket_Hint"]</p>
+@@ -305,6 +307,26 @@
+     private long ItemsTotalCents() =>
+         _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+ 
++    /// <summary>Écarts du ticket avec les valeurs actuellement saisies (US-015). Les lignes comptent seulement si toutes sont calculables.</summary>
++    private TicketCheck CurrentCheck()
++    {
++        var inputs = _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).ToList();
++        long? lines = inputs.Count > 0 && inputs.All(input => input.LineTotalCents is not null)
++            ? inputs.Sum(input => input.LineTotalCents!.Value)
++            : null;
++
++        return TicketConsistency.Check(
++            ToCents(_amount) ?? 0,
++            lines,
++            ToCents(_ticketDiscount),
++            ToCents(_ticketExcludingTax),
++            ToCents(_ticketTax));
++    }
++
++    /// <summary>Centimes d'un montant saisi ; null s'il est vide ou démesuré (l'enregistrement le refusera).</summary>
++    private static long? ToCents(decimal? euros) =>
++        euros is { } value && Math.Abs(value) <= Money.MaxTotalCents / 100m ? Money.ToCents(value) : null;
++
+     private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
+ 
+     private async Task SaveAsync()
+diff --git a/src/Wasl.UI/Components/TicketCheckNotice.razor b/src/Wasl.UI/Components/TicketCheckNotice.razor
+new file mode 100644
+index 0000000..2f778ae
+--- /dev/null
++++ b/src/Wasl.UI/Components/TicketCheckNotice.razor
+@@ -0,0 +1,23 @@
++@inject IStringLocalizer<Strings> L
++
++@if (Check.NeedsReview)
++{
++    <div class="notice notice--error" role="alert">
++        <strong>@L["Check_Title"]</strong>
++        @if (Check.LinesDiffer)
++        {
++            <p>@string.Format(L["Check_Lines"].Value, Money.Format(Check.LinesGapCents!.Value))</p>
++        }
++        @if (Check.TaxDiffers)
++        {
++            <p>@string.Format(L["Check_Tax"].Value, Money.Format(Check.TaxGapCents!.Value))</p>
++        }
++        <p class="muted">@L["Check_Hint"]</p>
++    </div>
++}
++
++@code {
++    /// <summary>Écarts à afficher (US-015). Rien n'apparaît quand ils sont dans la tolérance.</summary>
++    [Parameter, EditorRequired]
++    public TicketCheck Check { get; set; } = default!;
++}
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index f15eabb..6e22b09 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -27,6 +27,8 @@
+     }
+     else
+     {
++        <TicketCheckNotice Check="TicketConsistency.Check(_receipt)" />
++
+         <dl class="facts">
+             <dt>@L["Detail_Store"]</dt>
+             <dd>@_receipt.StoreName</dd>
+diff --git a/src/Wasl.UI/Pages/Purchases.razor b/src/Wasl.UI/Pages/Purchases.razor
+index b514be1..b3ae569 100644
+--- a/src/Wasl.UI/Pages/Purchases.razor
++++ b/src/Wasl.UI/Pages/Purchases.razor
+@@ -58,7 +58,7 @@
+                     <a class="list__item" href="achats/@receipt.Id">
+                         <span class="list__main">@receipt.StoreName</span>
+                         <span class="list__amount">@Money.Format(receipt.TotalCents)</span>
+-                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)</span>
++                        <span class="list__sub muted">@LocalTime.Format(receipt.PurchasedAt, Clock.LocalTimeZone)@(TicketConsistency.Check(receipt).NeedsReview ? " · " + L["Check_Badge"].Value : string.Empty)</span>
+                     </a>
+                 </li>
+             }
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 568440b..1fcb382 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -392,4 +392,9 @@
+   <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
+   <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
+   <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
++  <data name="Check_Title" xml:space="preserve"><value>À vérifier : les montants du ticket ne concordent pas</value></data>
++  <data name="Check_Lines" xml:space="preserve"><value>Le total TTC diffère de la somme des lignes (remises déduites) de {0}.</value></data>
++  <data name="Check_Tax" xml:space="preserve"><value>Le total TTC diffère du total HT plus la TVA de {0}.</value></data>
++  <data name="Check_Hint" xml:space="preserve"><value>Tu peux enregistrer quand même : l'achat reste « à vérifier » tant que l'écart n'est pas corrigé.</value></data>
++  <data name="Check_Badge" xml:space="preserve"><value>à vérifier</value></data>
+ </root>
+diff --git a/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs b/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
+new file mode 100644
+index 0000000..6973980
+--- /dev/null
++++ b/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
+@@ -0,0 +1,107 @@
++using AwesomeAssertions;
++
++namespace Wasl.Domain.Tests;
++
++public class TicketConsistencyTests
++{
++    [Fact]
++    public void Check_accepts_a_gap_of_exactly_two_cents()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(1002, 1000, null, null, null);
++
++        // Assert
++        check.LinesGapCents.Should().Be(2);
++        check.NeedsReview.Should().BeFalse();
++    }
++
++    [Fact]
++    public void Check_flags_a_gap_of_three_cents_on_the_lines()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(1003, 1000, null, null, null);
++
++        // Assert
++        check.LinesDiffer.Should().BeTrue();
++        check.NeedsReview.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Check_admits_a_global_discount_that_explains_the_gap()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(950, 1000, 50, null, null);
++
++        // Assert
++        check.LinesGapCents.Should().Be(0);
++        check.NeedsReview.Should().BeFalse();
++    }
++
++    [Fact]
++    public void Check_keeps_the_plain_gap_when_the_discount_does_not_help()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(1100, 1000, 50, null, null);
++
++        // Assert
++        check.LinesGapCents.Should().Be(100);
++        check.LinesDiffer.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Check_compares_total_with_excluding_tax_plus_tax()
++    {
++        // Arrange / Act
++        var ok = TicketConsistency.Check(1470, null, null, 1300, 170);
++        var wrong = TicketConsistency.Check(1470, null, null, 1300, 100);
++
++        // Assert
++        ok.NeedsReview.Should().BeFalse();
++        wrong.TaxGapCents.Should().Be(70);
++        wrong.TaxDiffers.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Check_skips_what_cannot_be_compared()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(1470, null, null, 1300, null);
++
++        // Assert
++        check.LinesGapCents.Should().BeNull();
++        check.TaxGapCents.Should().BeNull();
++        check.NeedsReview.Should().BeFalse();
++    }
++
++    [Fact]
++    public void Check_of_a_receipt_uses_its_lines_and_ticket_details()
++    {
++        // Arrange
++        var receipt = new Receipt
++        {
++            TotalCents = 1500,
++            Ticket = new TicketDetails(),
++            Items = [new ReceiptItem("Lait", 2, 109, 0), new ReceiptItem("Pain", 1, 120, 0)],
++        };
++
++        // Act
++        var check = TicketConsistency.Check(receipt);
++
++        // Assert
++        check.LinesGapCents.Should().Be(1500 - 338);
++        check.NeedsReview.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Check_of_a_receipt_without_ticket_is_never_to_review()
++    {
++        // Arrange
++        var receipt = new Receipt { TotalCents = 1500, Items = [new ReceiptItem("Lait", 1, 109, 0)] };
++
++        // Act
++        var check = TicketConsistency.Check(receipt);
++
++        // Assert
++        check.NeedsReview.Should().BeFalse();
++    }
++}
+-- 
+2.43.0
+
