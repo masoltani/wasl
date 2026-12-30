@@ -386,6 +386,8 @@ Critères d'acceptation :
 - Les tickets de test ne sont jamais versionnés dans un dépôt public (informations personnelles).
 - Le seuil de décision est écrit dans `docs/specifications-techniques.md` (proposition : 90 % de lignes exactes, moins de 2 minutes par ticket).
 
+Statut : **outil fourni ; la mesure elle-même reste à faire par toi**, car elle demande tes tickets réels et tes clés. Choix : un outil en ligne de commande, `tools/Wasl.ExtractionBenchmark`, lancé à la main et jamais par la CI (guide : `docs/mesure-extraction.md`). Il réutilise le prompt, le schéma et la lecture stricte de l'application, compare chaque extraction à la saisie de référence (`ticket.verite.json`) et écrit un rapport Markdown : lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket, modèle par modèle, avec le détail des écarts. Un mode `--brouillons` pré-remplit les saisies de référence pour gagner du temps (à corriger entièrement à la main). Le coût vient des jetons annoncés par le fournisseur et des tarifs que tu saisis (aucun prix n'est préenregistré). L'outil refuse un dossier de tickets situé dans un dépôt Git. Le seuil (90 % de lignes exactes, moins de 2 minutes par ticket en moyenne) est écrit dans les spécifications techniques (§ 25) : à confirmer après la première mesure.
+
 ### US-014 — Créer un achat à partir de l'extraction
 
 En tant qu'utilisateur, je veux relire et corriger l'extraction avant de l'enregistrer afin de garantir l'exactitude de mes données.

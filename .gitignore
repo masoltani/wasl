@@ -15,3 +15,9 @@ node_modules/
 ## Système
 .DS_Store
 Thumbs.db
+
+## Tickets réels de la mesure d'extraction (US-013) : données personnelles, jamais versionnés
+tickets-reels/
+**/resultats/
+*.verite.json
+*.brouillon.json

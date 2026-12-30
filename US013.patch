@@ -1,0 +1,1433 @@
+From 90064e2e7eb4ea90887164870a7234598cb57946 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 07:47:02 +0000
+Subject: [PATCH] =?UTF-8?q?US-013=20:=20mesurer=20la=20qualit=C3=A9=20d'ex?=
+ =?UTF-8?q?traction?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Outil en ligne de commande (hors CI) qui compare l'extraction à une saisie de
+référence : lignes exactes, totaux exacts, tickets sans correction, durée et coût.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ .gitignore                                    |   6 +
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ Wasl.slnx                                     |   3 +
+ docs/mesure-extraction.md                     |  77 ++++++
+ docs/specifications-techniques.md             |  11 +-
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/AiReceiptExtractor.cs    |  37 ++-
+ src/Wasl.Application/ExtractionBenchmark.cs   | 164 ++++++++++++
+ src/Wasl.Application/ExtractionComparer.cs    | 156 +++++++++++
+ src/Wasl.Application/IReceiptExtractor.cs     |  12 +
+ src/Wasl.UI/Pages/ExtractionTrial.razor       |   4 +
+ src/Wasl.UI/Resources/Strings.resx            |   1 +
+ .../AiReceiptExtractorTests.cs                |  40 +++
+ .../ExtractionBenchmarkTests.cs               | 147 +++++++++++
+ .../ExtractionComparerTests.cs                | 199 ++++++++++++++
+ .../BenchmarkConfig.cs                        |  38 +++
+ tools/Wasl.ExtractionBenchmark/Program.cs     | 243 ++++++++++++++++++
+ .../Wasl.ExtractionBenchmark.csproj           |  17 ++
+ 19 files changed, 1152 insertions(+), 8 deletions(-)
+ create mode 100644 docs/mesure-extraction.md
+ create mode 100644 src/Wasl.Application/ExtractionBenchmark.cs
+ create mode 100644 src/Wasl.Application/ExtractionComparer.cs
+ create mode 100644 tests/Wasl.Application.Tests/ExtractionBenchmarkTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/ExtractionComparerTests.cs
+ create mode 100644 tools/Wasl.ExtractionBenchmark/BenchmarkConfig.cs
+ create mode 100644 tools/Wasl.ExtractionBenchmark/Program.cs
+ create mode 100644 tools/Wasl.ExtractionBenchmark/Wasl.ExtractionBenchmark.csproj
+
+diff --git a/.gitignore b/.gitignore
+index a8091a5..132aedb 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -15,3 +15,9 @@ node_modules/
+ ## Système
+ .DS_Store
+ Thumbs.db
++
++## Tickets réels de la mesure d'extraction (US-013) : données personnelles, jamais versionnés
++tickets-reels/
++**/resultats/
++*.verite.json
++*.brouillon.json
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 29aa893..e3339fe 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Mesure de la qualité d'extraction (US-013) : un outil à lancer à la main compare la lecture de l'IA à une saisie de référence sur tes vrais tickets, pour deux ou trois modèles, et mesure lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket. Guide : `docs/mesure-extraction.md`. L'essai d'extraction affiche aussi les jetons consommés.
+ - Extraire les données d'un ticket (US-012) : « Plus » > Intelligence artificielle > Essayer l'extraction. Tu choisis une photo, elle est réduite sur ton appareil puis lue par ton IA, et tu vois ce qu'elle a compris (enseigne, date, totaux, articles, paiements, fidélité) avec des alertes si les montants ne collent pas. Une réponse inexploitable est redemandée une seule fois. Rien n'est ajouté à ton historique. `AiReceiptExtractor`, `ExtractionParser`, `ExtractionSchema`, module `wasl-images.js` (contrôle : `tools/images-browser-test/run.mjs`).
+ - Configurer mon IA (US-011) : « Plus » > Intelligence artificielle. Tu choisis ton fournisseur (préréglages ou adresse libre), ton modèle et ses capacités, et tu saisis ta clé : elle est chiffrée sur ton appareil avec une phrase secrète et ne s'affiche plus jamais. Un bouton teste la connexion et explique l'échec (clé refusée, quota, modèle introuvable, réseau ou accès navigateur refusé). Tu peux modifier ou supprimer la clé à tout moment. `AiConfigService`, `AiConnectionTester`, `BrowserSecretCipher`, module `wasl-secrets.js` (contrôle : `tools/secrets-browser-test/run.mjs`).
+ - Ajouter un achat simplement (US-062) : un accueil de l'ajout, une saisie rapide (enseigne en un geste, montant au pavé numérique, date, moyen de paiement) et un détail article par article avec suggestions tirées de tes achats passés, écart avec le total toujours visible. Le formulaire complet reste disponible pour plusieurs moyens de paiement. Scanner et importer arrivent bientôt. `AmountEntry`, `TextSearch`, `PurchaseService.SuggestItemsAsync`.
+diff --git a/README.md b/README.md
+index 43326c4..1f499e9 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-012 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-013 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/Wasl.slnx b/Wasl.slnx
+index a6930d4..77a3b60 100644
+--- a/Wasl.slnx
++++ b/Wasl.slnx
+@@ -14,4 +14,7 @@
+     <Project Path="tests/Wasl.Client.Web.Tests/Wasl.Client.Web.Tests.csproj" />
+     <Project Path="tests/Wasl.Web.Tests/Wasl.Web.Tests.csproj" />
+   </Folder>
++  <Folder Name="/tools/">
++    <Project Path="tools/Wasl.ExtractionBenchmark/Wasl.ExtractionBenchmark.csproj" />
++  </Folder>
+ </Solution>
+diff --git a/docs/mesure-extraction.md b/docs/mesure-extraction.md
+new file mode 100644
+index 0000000..a4020a0
+--- /dev/null
++++ b/docs/mesure-extraction.md
+@@ -0,0 +1,77 @@
++# Mesurer la qualité d'extraction (US-013)
++
++Ce guide décrit comment décider, sur des tickets réels, si l'extraction par IA tient la route avant de construire la suite. L'outil se lance à la main : la CI ne l'exécute jamais (il demande des clés d'API et des tickets réels).
++
++## 1. Constituer le jeu de test
++
++- **20 à 30 tickets réels**, de trois ou quatre enseignes, avec des tickets longs, froissés, avec remises et plusieurs taux de TVA.
++- **Dossier hors de tout dépôt Git**, par exemple `~/wasl-tickets-reels/`. Ces tickets contiennent des données personnelles : l'outil refuse de tourner si le dossier est dans un dépôt Git, et `.gitignore` écarte `tickets-reels/`, `*.verite.json`, `*.brouillon.json` et `resultats/` par précaution.
++- Une image par ticket (`.jpg`, `.jpeg`, `.png` ou `.webp`), **déjà réduite à environ 1 600 px** sur le grand côté, comme le fait l'application avant l'envoi. L'outil envoie les fichiers tels quels. Nom libre : `carrefour-01.jpg`.
++- Pour chaque image, la **saisie de référence** `carrefour-01.verite.json`, faite à la main d'après le ticket papier, au format du schéma d'extraction (voir § 4.4 des spécifications techniques). Les montants sont en centimes entiers, un champ absent du ticket vaut `null`.
++
++### Gagner du temps : les brouillons
++
++Plutôt que d'écrire chaque saisie de zéro, lance l'outil avec `--brouillons` : pour chaque image sans saisie de référence, il demande une extraction au **premier modèle** de la configuration et écrit `carrefour-01.brouillon.json`. **Corrige-le entièrement d'après le ticket papier** (ne fais pas confiance à l'IA), puis renomme-le en `.verite.json`. Un brouillon non corrigé fausserait la mesure en faveur du modèle qui l'a produit.
++
++## 2. Configurer les modèles
++
++Un fichier JSON, hors dépôt lui aussi. Les clés ne s'y écrivent **jamais** : on y nomme la variable d'environnement qui les contient.
++
++```json
++{
++  "tickets": "/chemin/vers/wasl-tickets-reels",
++  "models": [
++    {
++      "name": "Modèle A",
++      "protocol": "OpenAiCompatible",
++      "endpoint": "https://api.exemple.com/v1",
++      "model": "nom-du-modele",
++      "readsImages": true,
++      "structuredOutput": true,
++      "apiKeyVariable": "WASL_CLE_A",
++      "inputPricePerMillion": 1.0,
++      "outputPricePerMillion": 4.0,
++      "currency": "EUR"
++    },
++    {
++      "name": "Modèle B",
++      "protocol": "AnthropicMessages",
++      "endpoint": "https://api.anthropic.com",
++      "model": "nom-du-modele",
++      "readsImages": true,
++      "apiKeyVariable": "WASL_CLE_B"
++    }
++  ]
++}
++```
++
++- Deux ou trois modèles à comparer. Les tarifs (par million de jetons) sont facultatifs : **sans tarif, le coût n'est pas estimé**. Aucun prix n'est préenregistré, ils changent trop souvent ; relève-les chez le fournisseur le jour de la mesure.
++- `protocol` : `OpenAiCompatible` ou `AnthropicMessages` (comme dans l'application).
++
++## 3. Lancer
++
++```bash
++export WASL_CLE_A=...   # tes clés, dans l'environnement seulement
++export WASL_CLE_B=...
++dotnet run --project tools/Wasl.ExtractionBenchmark -- chemin/vers/mesure.json
++```
++
++Les tickets sont traités l'un après l'autre (pour ne pas dépasser les limites de débit). Un ticket coûte un appel, ou deux si la première réponse est invalide. Le rapport s'affiche et s'écrit dans `<dossier des tickets>/resultats/rapport-AAAAMMJJ-HHMM.md`, avec la réponse brute de chaque ticket dans `resultats/<modèle>/`.
++
++## 4. Lire le rapport
++
++| Mesure | Définition |
++|---|---|
++| Lus | Extractions qui ont donné un ticket exploitable (les autres : clé refusée, quota, réponse invalide après relance…). |
++| Relancés | Tickets qui ont demandé un second appel. |
++| Lignes exactes | Lignes identiques à la saisie (nom sans accent ni casse, quantité, prix unitaire, remise ; l'ordre ne compte pas) sur le plus grand du nombre de lignes attendues et lues : une ligne manquante et une ligne inventée coûtent autant. Un ticket non lu compte pour zéro. |
++| Totaux exacts | Tickets dont TTC, HT, TVA, remise totale (absente = 0) et solde de fidélité sont identiques. |
++| Sans correction | Tickets dont l'enseigne, la date (à la minute, heure imprimée), les totaux, les montants des paiements et toutes les lignes sont exacts : ce que l'utilisateur n'aurait pas eu à corriger. |
++| Durée | Temps écoulé par ticket, relance comprise. |
++| Coût par ticket | Jetons annoncés par le fournisseur × tarif saisi. |
++
++## 5. Décider
++
++**Seuil proposé, à confirmer : au moins 90 % de lignes exactes et moins de 2 minutes par ticket en moyenne.** Le rapport indique « atteint » ou « non atteint » pour chaque modèle. Le défaut de l'application est choisi sur ces mesures, puis le résultat est noté dans `docs/specifications-techniques.md` (§ 25).
++
++Si aucun modèle n'atteint le seuil, ne pas construire la suite sur l'extraction telle quelle : changer de modèle ou de prompt (incrémenter `ExtractionSchema.PromptVersion`), puis mesurer de nouveau.
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index e93c797..ff870c9 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -343,7 +343,7 @@ Chaque entité hérite de `Entity` : identifiant GUID version 7 créé côté cl
+ | Statique | Manifeste, icônes, service worker, clés de traduction | `tests/Wasl.Web.Tests` |
+ | Composants | Pages et formulaires | bUnit, à ajouter |
+ | Navigateur | IndexedDB réel : ouverture, doublon, migration 1 → 2, base trop récente, ouverture bloquée, persistance | `node tools/storage-browser-test/run.mjs` (21 contrôles, Chromium). Hors ligne et installation : à ajouter |
+-| Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI (US-013) |
++| Qualité d'extraction | 20 à 30 tickets réels contre une saisie de référence | À la demande, hors CI : `dotnet run --project tools/Wasl.ExtractionBenchmark` (US-013, `docs/mesure-extraction.md`) ; la logique de comparaison est testée dans `tests/Wasl.Application.Tests` |
+ | Licences | Toutes les dépendances NuGet sont sous licence permissive | `tools/check-licenses.sh`, dans la CI |
+ 
+ **Jalon de faisabilité (US-013).** Mesures : lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket, pour deux ou trois modèles. Proposition de seuil, à confirmer : **90 % de lignes exactes et moins de 2 minutes par ticket**. Le coût par ticket est à mesurer avant de promettre quoi que ce soit.
+@@ -533,3 +533,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Écran** : `/plus/ia/extraction` (`ExtractionTrial.razor`), sans écriture dans l'historique.
+ - **Tests** : `ExtractionSchemaTests` (le schéma décrit exactement les types), `ExtractionParserTests`, `AiReceiptExtractorTests` (forme des requêtes, relance unique, erreurs, clé absente des corps), `BrowserImageResizerTests`, contrôles statiques, et dans Chromium `node tools/images-browser-test/run.mjs` (8 contrôles : réduction, hauteur, pas d'agrandissement, transparence, images illisibles).
+ - **Non couvert** : la qualité réelle de lecture, mesurée par US-013 sur de vrais tickets ; les PDF (US-018) ; le HEIC sur les navigateurs qui ne le décodent pas.
++
++## 25. Mesure de la qualité d'extraction (US-013)
++
++- **Outil** : `tools/Wasl.ExtractionBenchmark` (console, dans la solution pour être compilée par la CI, mais jamais exécutée par elle). Il construit pour chaque modèle un `AiConfigService` en mémoire (la clé vient d'une variable d'environnement, rien n'est écrit) et un `AiReceiptExtractor` : exactement le chemin de l'application. Tickets traités un par un ; le dossier des tickets doit être hors de tout dépôt Git (refus sinon).
++- **Logique testée en CI** (`Wasl.Application`) : `ExtractionComparer` (comparaison à la saisie de référence), `ModelSummary` et `ModelPricing` (agrégation et coût), `BenchmarkReport` (rapport Markdown, format invariant). Les jetons viennent de `ExtractionResult.Usage` (`usage` de la réponse du fournisseur, tous appels cumulés).
++- **Définitions** : ligne exacte = nom normalisé, quantité, prix unitaire et remise identiques (ordre indifférent, appariement un à un) ; taux de lignes exactes = lignes exactes / max(lignes attendues, lues) ; totaux exacts = TTC, HT, TVA, remise totale (absente = 0) et solde de fidélité identiques ; ticket sans correction = enseigne, date à la minute, totaux, montants des paiements et lignes tous exacts.
++- **Seuil de décision (proposé, à confirmer après la première mesure)** : au moins **90 % de lignes exactes** et moins de **2 minutes par ticket** en moyenne (`BenchmarkThresholds`). Si aucun modèle n'atteint le seuil, on ne bâtit pas la suite sur l'extraction telle quelle : autre modèle ou autre prompt (`PromptVersion`), puis nouvelle mesure.
++- **Résultat de la première mesure** : à noter ici une fois faite (modèles comparés, date, version du prompt, taux, durée, coût) ; le modèle conseillé par défaut s'en déduit.
++- **Limites** : l'outil envoie les images telles quelles (à réduire à 1 600 px avant) ; les tarifs sont ceux que l'on saisit ; la qualité sur le jeu de test ne garantit pas celle sur tous les tickets.
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index e6020ad..161573d 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -386,6 +386,8 @@ Critères d'acceptation :
+ - Les tickets de test ne sont jamais versionnés dans un dépôt public (informations personnelles).
+ - Le seuil de décision est écrit dans `docs/specifications-techniques.md` (proposition : 90 % de lignes exactes, moins de 2 minutes par ticket).
+ 
++Statut : **outil fourni ; la mesure elle-même reste à faire par toi**, car elle demande tes tickets réels et tes clés. Choix : un outil en ligne de commande, `tools/Wasl.ExtractionBenchmark`, lancé à la main et jamais par la CI (guide : `docs/mesure-extraction.md`). Il réutilise le prompt, le schéma et la lecture stricte de l'application, compare chaque extraction à la saisie de référence (`ticket.verite.json`) et écrit un rapport Markdown : lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket, modèle par modèle, avec le détail des écarts. Un mode `--brouillons` pré-remplit les saisies de référence pour gagner du temps (à corriger entièrement à la main). Le coût vient des jetons annoncés par le fournisseur et des tarifs que tu saisis (aucun prix n'est préenregistré). L'outil refuse un dossier de tickets situé dans un dépôt Git. Le seuil (90 % de lignes exactes, moins de 2 minutes par ticket en moyenne) est écrit dans les spécifications techniques (§ 25) : à confirmer après la première mesure.
++
+ ### US-014 — Créer un achat à partir de l'extraction
+ 
+ En tant qu'utilisateur, je veux relire et corriger l'extraction avant de l'enregistrer afin de garantir l'exactitude de mes données.
+diff --git a/src/Wasl.Application/AiReceiptExtractor.cs b/src/Wasl.Application/AiReceiptExtractor.cs
+index 685874c..77a5ae9 100644
+--- a/src/Wasl.Application/AiReceiptExtractor.cs
++++ b/src/Wasl.Application/AiReceiptExtractor.cs
+@@ -39,13 +39,15 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+ 
+         var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(), image) };
+         var attempts = 0;
++        var usage = ExtractionUsage.None;
+         ExtractionParseResult parsed = new(null, [], []);
+         string? raw = null;
+ 
+         while (attempts < 2)
+         {
+             attempts++;
+-            var (text, failure) = await SendAsync(settings, key, turns, cancellationToken);
++            var (text, used, failure) = await SendAsync(settings, key, turns, cancellationToken);
++            usage += used;
+             if (failure is not null)
+             {
+                 return new ExtractionResult
+@@ -55,6 +57,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+                     HttpStatus = failure.HttpStatus,
+                     Model = settings.Model,
+                     Attempts = attempts,
++                    Usage = usage,
+                     RawResponse = raw,
+                 };
+             }
+@@ -71,6 +74,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+                     RawResponse = raw,
+                     Model = settings.Model,
+                     Attempts = attempts,
++                    Usage = usage,
+                 };
+             }
+ 
+@@ -85,12 +89,13 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+             RawResponse = raw,
+             Model = settings.Model,
+             Attempts = attempts,
++            Usage = usage,
+         };
+     }
+ 
+     private sealed record Turn(string Role, string Text, ExtractionImage? Image);
+ 
+-    private async Task<(string? Text, AiTestResult? Failure)> SendAsync(
++    private async Task<(string? Text, ExtractionUsage Usage, AiTestResult? Failure)> SendAsync(
+         AiSettings settings, string key, List<Turn> turns, CancellationToken cancellationToken)
+     {
+         using var request = BuildRequest(settings, key, turns);
+@@ -102,19 +107,19 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+             using var response = await http.SendAsync(request, limit.Token);
+             if (!response.IsSuccessStatusCode)
+             {
+-                return (null, new AiTestResult(AiConnectionTester.Classify(response.StatusCode), (int)response.StatusCode));
++                return (null, ExtractionUsage.None, new AiTestResult(AiConnectionTester.Classify(response.StatusCode), (int)response.StatusCode));
+             }
+ 
+             var body = await response.Content.ReadAsStringAsync(limit.Token);
+-            return (ReadText(settings.Protocol, body), null);
++            return (ReadText(settings.Protocol, body), ReadUsage(settings.Protocol, body), null);
+         }
+         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+         {
+-            return (null, new AiTestResult(AiTestOutcome.Timeout));
++            return (null, ExtractionUsage.None, new AiTestResult(AiTestOutcome.Timeout));
+         }
+         catch (HttpRequestException)
+         {
+-            return (null, new AiTestResult(AiTestOutcome.Blocked));
++            return (null, ExtractionUsage.None, new AiTestResult(AiTestOutcome.Blocked));
+         }
+     }
+ 
+@@ -193,6 +198,26 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http,
+         return content is JsonArray parts ? JoinText(parts) : content?.GetValueKind() == JsonValueKind.String ? content.GetValue<string>() : null;
+     }
+ 
++    /// <summary>Jetons annoncés par le fournisseur ; zéro si absents.</summary>
++    internal static ExtractionUsage ReadUsage(AiProtocol protocol, string responseBody)
++    {
++        try
++        {
++            var usage = JsonNode.Parse(responseBody)?["usage"];
++            var (input, output) = protocol == AiProtocol.AnthropicMessages
++                ? ("input_tokens", "output_tokens")
++                : ("prompt_tokens", "completion_tokens");
++            return new ExtractionUsage(Count(usage?[input]), Count(usage?[output]));
++        }
++        catch (JsonException)
++        {
++            return ExtractionUsage.None;
++        }
++    }
++
++    private static long Count(JsonNode? node) =>
++        node is JsonValue value && value.TryGetValue<long>(out var count) && count > 0 ? count : 0;
++
+     private static string? JoinText(JsonArray? parts)
+     {
+         if (parts is null)
+diff --git a/src/Wasl.Application/ExtractionBenchmark.cs b/src/Wasl.Application/ExtractionBenchmark.cs
+new file mode 100644
+index 0000000..8468500
+--- /dev/null
++++ b/src/Wasl.Application/ExtractionBenchmark.cs
+@@ -0,0 +1,164 @@
++using System.Globalization;
++using System.Text;
++
++namespace Wasl.Application;
++
++/// <summary>Seuils de décision du jalon de faisabilité (US-013), à confirmer par l'utilisateur.</summary>
++public static class BenchmarkThresholds
++{
++    /// <summary>Part minimale de lignes exactes.</summary>
++    public const double MinLinesExactRate = 0.90;
++
++    /// <summary>Durée moyenne maximale par ticket.</summary>
++    public static readonly TimeSpan MaxMeanDuration = TimeSpan.FromMinutes(2);
++}
++
++/// <summary>Tarif d'un modèle, saisi par l'utilisateur (les prix changent : rien n'est préenregistré).</summary>
++public sealed record ModelPricing(decimal InputPerMillionTokens, decimal OutputPerMillionTokens, string Currency)
++{
++    public decimal Cost(ExtractionUsage usage) =>
++        (usage.InputTokens * InputPerMillionTokens + usage.OutputTokens * OutputPerMillionTokens) / 1_000_000m;
++}
++
++/// <summary>Une extraction d'un ticket de test par un modèle, avec sa durée et sa comparaison à la référence.</summary>
++public sealed record TicketRun(string Ticket, ExtractionResult Result, TimeSpan Duration, TicketComparison Comparison);
++
++/// <summary>Mesures d'un modèle sur l'ensemble des tickets de test.</summary>
++public sealed record ModelSummary(
++    string Name,
++    string Model,
++    int Tickets,
++    int Extracted,
++    int Retried,
++    int LinesExpected,
++    int LinesReturned,
++    int LinesExact,
++    int TicketsTotalsExact,
++    int TicketsWithoutCorrection,
++    TimeSpan MeanDuration,
++    TimeSpan MaxDuration,
++    long InputTokens,
++    long OutputTokens,
++    decimal? TotalCost,
++    string? Currency)
++{
++    /// <summary>Lignes exactes sur le plus grand du nombre de lignes attendues et lues : pénalise les lignes manquantes comme les lignes inventées.</summary>
++    public double LinesExactRate
++    {
++        get
++        {
++            var denominator = TotalLinesCounted;
++            return denominator == 0 ? 1 : (double)LinesExact / denominator;
++        }
++    }
++
++    /// <summary>Dénominateur du taux de lignes exactes.</summary>
++    public int TotalLinesCounted { get; init; }
++
++    public double ExtractedRate => Tickets == 0 ? 0 : (double)Extracted / Tickets;
++
++    public double TotalsExactRate => Tickets == 0 ? 0 : (double)TicketsTotalsExact / Tickets;
++
++    public double WithoutCorrectionRate => Tickets == 0 ? 0 : (double)TicketsWithoutCorrection / Tickets;
++
++    public decimal? CostPerTicket => TotalCost is { } cost && Tickets > 0 ? cost / Tickets : null;
++
++    /// <summary>Atteint le seuil de décision : assez de lignes exactes, et assez rapide.</summary>
++    public bool MeetsThreshold =>
++        Tickets > 0 && LinesExactRate >= BenchmarkThresholds.MinLinesExactRate && MeanDuration < BenchmarkThresholds.MaxMeanDuration;
++
++    public static ModelSummary From(string name, string model, IReadOnlyList<TicketRun> runs, ModelPricing? pricing)
++    {
++        var counted = runs.Sum(run => Math.Max(run.Comparison.LinesExpected, run.Comparison.LinesReturned));
++        var usage = runs.Aggregate(ExtractionUsage.None, (sum, run) => sum + run.Result.Usage);
++        var durations = runs.Select(run => run.Duration).ToList();
++
++        return new ModelSummary(
++            name,
++            model,
++            runs.Count,
++            runs.Count(run => run.Result.IsSuccess),
++            runs.Count(run => run.Result.Attempts > 1),
++            runs.Sum(run => run.Comparison.LinesExpected),
++            runs.Sum(run => run.Comparison.LinesReturned),
++            runs.Sum(run => run.Comparison.LinesExact),
++            runs.Count(run => run.Comparison.TotalsExact),
++            runs.Count(run => run.Comparison.NeedsNoCorrection),
++            durations.Count == 0 ? TimeSpan.Zero : TimeSpan.FromTicks((long)durations.Average(duration => duration.Ticks)),
++            durations.Count == 0 ? TimeSpan.Zero : durations.Max(),
++            usage.InputTokens,
++            usage.OutputTokens,
++            pricing?.Cost(usage),
++            pricing?.Currency)
++        {
++            TotalLinesCounted = counted,
++        };
++    }
++}
++
++/// <summary>Écrit le rapport de mesure en Markdown : tableau comparatif, décision, puis le détail des écarts par ticket.</summary>
++public static class BenchmarkReport
++{
++    public static string Build(DateTimeOffset when, IReadOnlyList<(ModelSummary Summary, IReadOnlyList<TicketRun> Runs)> models)
++    {
++        var text = new StringBuilder();
++        var culture = CultureInfo.InvariantCulture;
++        text.AppendLine($"# Mesure de la qualité d'extraction du {when.ToString("yyyy-MM-dd HH:mm", culture)}");
++        text.AppendLine();
++        text.AppendLine($"Version du prompt : {ExtractionSchema.PromptVersion}. Seuil : au moins {Percent(BenchmarkThresholds.MinLinesExactRate, 0)} de lignes exactes et moins de {BenchmarkThresholds.MaxMeanDuration.TotalMinutes.ToString("0", culture)} minutes par ticket en moyenne.");
++        text.AppendLine();
++        text.AppendLine("| Modèle | Tickets | Lus | Relancés | Lignes exactes | Totaux exacts | Sans correction | Durée moyenne | Durée max | Coût par ticket | Seuil |");
++        text.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|");
++        foreach (var (summary, _) in models)
++        {
++            text.AppendLine(string.Join(" | ", new[]
++            {
++                $"| {summary.Name} ({summary.Model})",
++                summary.Tickets.ToString(culture),
++                $"{summary.Extracted} ({Percent(summary.ExtractedRate, 0)})",
++                summary.Retried.ToString(culture),
++                $"{summary.LinesExact}/{summary.TotalLinesCounted} ({Percent(summary.LinesExactRate, 1)})",
++                $"{summary.TicketsTotalsExact} ({Percent(summary.TotalsExactRate, 0)})",
++                $"{summary.TicketsWithoutCorrection} ({Percent(summary.WithoutCorrectionRate, 0)})",
++                Seconds(summary.MeanDuration),
++                Seconds(summary.MaxDuration),
++                Cost(summary),
++                summary.MeetsThreshold ? "atteint" : "non atteint",
++            }) + " |");
++        }
++
++        text.AppendLine();
++        text.AppendLine("Lignes exactes : lignes identiques à la saisie (nom, quantité, prix unitaire, remise) sur le plus grand du nombre de lignes attendues et lues. Sans correction : enseigne, date, totaux, paiements et lignes tous exacts.");
++        text.AppendLine();
++
++        foreach (var (summary, runs) in models)
++        {
++            text.AppendLine($"## {summary.Name}");
++            text.AppendLine();
++            text.AppendLine($"Jetons : {summary.InputTokens} en entrée, {summary.OutputTokens} en sortie.");
++            text.AppendLine();
++            foreach (var run in runs)
++            {
++                var status = run.Result.IsSuccess ? (run.Comparison.NeedsNoCorrection ? "exact" : "à corriger") : $"échec ({run.Result.Status})";
++                text.AppendLine($"- **{run.Ticket}** : {status}, {Seconds(run.Duration)}, {run.Result.Attempts} appel(s)");
++                foreach (var difference in run.Comparison.Differences)
++                {
++                    text.AppendLine($"  - {difference}");
++                }
++            }
++
++            text.AppendLine();
++        }
++
++        return text.ToString();
++    }
++
++    private static string Percent(double rate, int decimals) =>
++        (rate * 100).ToString("F" + decimals, CultureInfo.InvariantCulture) + " %";
++
++    private static string Seconds(TimeSpan duration) =>
++        duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
++
++    private static string Cost(ModelSummary summary) =>
++        summary.CostPerTicket is { } cost ? $"{cost.ToString("0.0000", CultureInfo.InvariantCulture)} {summary.Currency}" : "non renseigné";
++}
+diff --git a/src/Wasl.Application/ExtractionComparer.cs b/src/Wasl.Application/ExtractionComparer.cs
+new file mode 100644
+index 0000000..a17e716
+--- /dev/null
++++ b/src/Wasl.Application/ExtractionComparer.cs
+@@ -0,0 +1,156 @@
++using System.Globalization;
++
++namespace Wasl.Application;
++
++/// <summary>Résultat de la comparaison d'une extraction avec la saisie de référence faite à la main (US-013).</summary>
++public sealed record TicketComparison(
++    bool StoreExact,
++    bool DateExact,
++    bool TotalsExact,
++    bool PaymentsExact,
++    int LinesExpected,
++    int LinesReturned,
++    int LinesExact,
++    IReadOnlyList<string> Differences)
++{
++    /// <summary>Toutes les lignes attendues sont lues exactement, et aucune n'est en trop.</summary>
++    public bool AllLinesExact => LinesExact == LinesExpected && LinesExact == LinesReturned;
++
++    /// <summary>Le ticket n'aurait demandé aucune correction à l'utilisateur.</summary>
++    public bool NeedsNoCorrection => StoreExact && DateExact && TotalsExact && PaymentsExact && AllLinesExact;
++}
++
++/// <summary>
++/// Compare ce que l'IA a lu à la saisie correcte. Une ligne est exacte quand son nom (accents, casse et espaces ignorés),
++/// sa quantité, son prix unitaire et sa remise (absente = 0) sont identiques ; l'ordre des lignes ne compte pas.
++/// Les totaux sont exacts quand TTC, HT, TVA, remise totale et solde de fidélité sont identiques (absent = absent ;
++/// pour la remise totale, absent = 0). Les paiements sont exacts quand les montants sont identiques, sans tenir compte
++/// du nom du moyen de paiement (« CB » ou « Carte bancaire »). La date est comparée à la minute, heure imprimée sans décalage.
++/// </summary>
++public static class ExtractionComparer
++{
++    public static TicketComparison Compare(ExtractedReceipt expected, ExtractedReceipt actual)
++    {
++        var differences = new List<string>();
++        var expectedHeader = expected.Header ?? new ExtractedHeader();
++        var actualHeader = actual.Header ?? new ExtractedHeader();
++
++        var store = TextSearch.Normalize(expectedHeader.Store) == TextSearch.Normalize(actualHeader.Store);
++        if (!store)
++        {
++            differences.Add($"enseigne : attendu « {expectedHeader.Store} », lu « {actualHeader.Store} »");
++        }
++
++        var date = SameMinute(expectedHeader.PurchasedAt, actualHeader.PurchasedAt);
++        if (!date)
++        {
++            differences.Add($"date : attendu {expectedHeader.PurchasedAt ?? "(vide)"}, lu {actualHeader.PurchasedAt ?? "(vide)"}");
++        }
++
++        var totals = CompareTotals(expectedHeader, actualHeader, differences);
++        var payments = ComparePayments(expected.Payments ?? [], actual.Payments ?? [], differences);
++        var (expectedCount, returnedCount, exact) = CompareLines(expected.Items ?? [], actual.Items ?? [], differences);
++
++        return new TicketComparison(store, date, totals, payments, expectedCount, returnedCount, exact, differences);
++    }
++
++    /// <summary>Comparaison quand l'extraction a échoué : rien n'a été lu, donc rien n'est exact.</summary>
++    public static TicketComparison CompareFailed(ExtractedReceipt expected) =>
++        Compare(expected, new ExtractedReceipt { Header = new ExtractedHeader(), Items = [], Payments = [] });
++
++    private static bool CompareTotals(ExtractedHeader expected, ExtractedHeader actual, List<string> differences)
++    {
++        var ok = true;
++        ok &= SameAmount("total TTC", expected.TotalCents, actual.TotalCents, differences);
++        ok &= SameAmount("total HT", expected.TotalExcludingTaxCents, actual.TotalExcludingTaxCents, differences);
++        ok &= SameAmount("TVA", expected.TaxCents, actual.TaxCents, differences);
++        ok &= SameAmount("remise totale", expected.TotalDiscountCents ?? 0, actual.TotalDiscountCents ?? 0, differences);
++        ok &= SameAmount("solde de fidélité", expected.LoyaltyBalanceCents, actual.LoyaltyBalanceCents, differences);
++        return ok;
++    }
++
++    private static bool SameAmount(string label, long? expected, long? actual, List<string> differences)
++    {
++        if (expected == actual)
++        {
++            return true;
++        }
++
++        differences.Add($"{label} : attendu {Show(expected)}, lu {Show(actual)}");
++        return false;
++    }
++
++    private static string Show(long? cents) => cents?.ToString(CultureInfo.InvariantCulture) ?? "(vide)";
++
++    private static bool ComparePayments(List<ExtractedPayment> expected, List<ExtractedPayment> actual, List<string> differences)
++    {
++        var wanted = expected.Select(payment => payment.AmountCents).OrderBy(amount => amount).ToList();
++        var read = actual.Select(payment => payment.AmountCents).OrderBy(amount => amount).ToList();
++        if (wanted.SequenceEqual(read))
++        {
++            return true;
++        }
++
++        differences.Add($"paiements : attendu [{string.Join("; ", wanted.Select(Show))}], lu [{string.Join("; ", read.Select(Show))}]");
++        return false;
++    }
++
++    private static (int Expected, int Returned, int Exact) CompareLines(List<ExtractedItem> expected, List<ExtractedItem> actual, List<string> differences)
++    {
++        var unused = actual.ToList();
++        var exact = 0;
++        foreach (var wanted in expected)
++        {
++            var match = unused.FirstOrDefault(candidate => SameLine(wanted, candidate));
++            if (match is not null)
++            {
++                unused.Remove(match);
++                exact++;
++            }
++            else
++            {
++                differences.Add($"ligne attendue sans correspondance exacte : {Describe(wanted)}");
++            }
++        }
++
++        foreach (var extra in unused)
++        {
++            differences.Add($"ligne lue en trop ou inexacte : {Describe(extra)}");
++        }
++
++        return (expected.Count, actual.Count, exact);
++    }
++
++    private static bool SameLine(ExtractedItem expected, ExtractedItem actual) =>
++        TextSearch.Normalize(expected.TechnicalName) == TextSearch.Normalize(actual.TechnicalName)
++        && expected.Quantity == actual.Quantity
++        && expected.UnitPriceCents == actual.UnitPriceCents
++        && (expected.DiscountCents ?? 0) == (actual.DiscountCents ?? 0);
++
++    private static string Describe(ExtractedItem item) =>
++        $"{item.TechnicalName} × {item.Quantity?.ToString(CultureInfo.InvariantCulture) ?? "?"} à {Show(item.UnitPriceCents)} (remise {Show(item.DiscountCents ?? 0)})";
++
++    private static bool SameMinute(string? expected, string? actual)
++    {
++        if (expected is null || actual is null)
++        {
++            return expected is null && actual is null;
++        }
++
++        return TryMinute(expected, out var left) && TryMinute(actual, out var right) && left == right;
++    }
++
++    private static bool TryMinute(string text, out DateTime minute)
++    {
++        minute = default;
++        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsed))
++        {
++            return false;
++        }
++
++        // L'heure imprimée sur le ticket (sans décalage) : on compare l'heure locale lue, pas l'instant UTC.
++        var local = parsed.DateTime;
++        minute = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0, DateTimeKind.Unspecified);
++        return true;
++    }
++}
+diff --git a/src/Wasl.Application/IReceiptExtractor.cs b/src/Wasl.Application/IReceiptExtractor.cs
+index 7782eb9..be0c709 100644
+--- a/src/Wasl.Application/IReceiptExtractor.cs
++++ b/src/Wasl.Application/IReceiptExtractor.cs
+@@ -26,6 +26,15 @@ public enum ExtractionStatus
+     InvalidResponse,
+ }
+ 
++/// <summary>Jetons consommés, tels que le fournisseur les annonce. Sert à estimer le coût (US-013).</summary>
++public readonly record struct ExtractionUsage(long InputTokens, long OutputTokens)
++{
++    public static ExtractionUsage None => default;
++
++    public static ExtractionUsage operator +(ExtractionUsage left, ExtractionUsage right) =>
++        new(left.InputTokens + right.InputTokens, left.OutputTokens + right.OutputTokens);
++}
++
+ /// <summary>Résultat d'une extraction. Le modèle et la version du prompt accompagnent toujours le résultat.</summary>
+ public sealed class ExtractionResult
+ {
+@@ -53,6 +62,9 @@ public sealed class ExtractionResult
+     /// <summary>Nombre d'appels faits au fournisseur : 1, ou 2 après une relance.</summary>
+     public int Attempts { get; init; }
+ 
++    /// <summary>Jetons de tous les appels faits (zéro si le fournisseur ne les annonce pas).</summary>
++    public ExtractionUsage Usage { get; init; }
++
+     public bool IsSuccess => Status == ExtractionStatus.Success;
+ }
+ 
+diff --git a/src/Wasl.UI/Pages/ExtractionTrial.razor b/src/Wasl.UI/Pages/ExtractionTrial.razor
+index b4dbe2c..5b30cdc 100644
+--- a/src/Wasl.UI/Pages/ExtractionTrial.razor
++++ b/src/Wasl.UI/Pages/ExtractionTrial.razor
+@@ -48,6 +48,10 @@
+         <h2>@L["Trial_Result"]</h2>
+         <p class="notice">@L["Trial_Draft"]</p>
+         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
++        @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
++        {
++            <p class="muted">@string.Format(L["Trial_Tokens"].Value, result.Usage.InputTokens, result.Usage.OutputTokens)</p>
++        }
+ 
+         @if (result.Warnings.Count > 0)
+         {
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 45598e4..e520801 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -374,4 +374,5 @@
+   <data name="Trial_Fail_Locked" xml:space="preserve"><value>La clé est verrouillée : saisis ta phrase secrète.</value></data>
+   <data name="Trial_Fail_NoKey" xml:space="preserve"><value>Aucune clé n'est enregistrée : saisis-la dans les réglages de l'IA.</value></data>
+   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
++  <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs b/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
+index a69c951..3fd21c6 100644
+--- a/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
++++ b/tests/Wasl.Application.Tests/AiReceiptExtractorTests.cs
+@@ -304,4 +304,44 @@ public class AiReceiptExtractorTests
+         // Assert
+         text.Should().Be(expected);
+     }
++
++    [Fact]
++    public async Task ExtractAsync_adds_up_the_tokens_of_every_call()
++    {
++        // Arrange
++        static HttpResponseMessage WithUsage(string content, int input, int output)
++        {
++            var response = OpenAiAnswer(content);
++            var body = JsonNode.Parse(response.Content.ReadAsStringAsync().Result)!.AsObject();
++            body["usage"] = new JsonObject { ["prompt_tokens"] = input, ["completion_tokens"] = output };
++            response.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
++            return response;
++        }
++
++        var handler = new ScriptedHandler(_ => WithUsage("pas du json", 1000, 50), _ => WithUsage(ValidTicket, 1200, 300));
++        var sut = await CreateAsync(handler);
++
++        // Act
++        var result = await sut.ExtractAsync(Image);
++
++        // Assert
++        result.Usage.Should().Be(new ExtractionUsage(2200, 350));
++    }
++
++    [Theory]
++    [InlineData("""{"usage":{"prompt_tokens":10,"completion_tokens":5}}""", AiProtocol.OpenAiCompatible, 10, 5)]
++    [InlineData("""{"usage":{"input_tokens":7,"output_tokens":3}}""", AiProtocol.AnthropicMessages, 7, 3)]
++    [InlineData("""{"usage":{"input_tokens":7}}""", AiProtocol.OpenAiCompatible, 0, 0)]
++    [InlineData("""{"choices":[]}""", AiProtocol.OpenAiCompatible, 0, 0)]
++    [InlineData("pas du json", AiProtocol.OpenAiCompatible, 0, 0)]
++    public void ReadUsage_follows_the_protocol_and_defaults_to_zero(string body, AiProtocol protocol, long input, long output)
++    {
++        // Arrange
++
++        // Act
++        var usage = AiReceiptExtractor.ReadUsage(protocol, body);
++
++        // Assert
++        usage.Should().Be(new ExtractionUsage(input, output));
++    }
+ }
+diff --git a/tests/Wasl.Application.Tests/ExtractionBenchmarkTests.cs b/tests/Wasl.Application.Tests/ExtractionBenchmarkTests.cs
+new file mode 100644
+index 0000000..4bc6102
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ExtractionBenchmarkTests.cs
+@@ -0,0 +1,147 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class ExtractionBenchmarkTests
++{
++    private static ExtractedReceipt Truth() => new()
++    {
++        Header = new ExtractedHeader { Store = "X", TotalCents = 200 },
++        Items = [new ExtractedItem { TechnicalName = "A", Quantity = 1, UnitPriceCents = 100 }, new ExtractedItem { TechnicalName = "B", Quantity = 1, UnitPriceCents = 100 }],
++        Payments = [new ExtractedPayment { AmountCents = 200 }],
++    };
++
++    private static TicketRun Run(string name, ExtractionResult result, double seconds, TicketComparison comparison) =>
++        new(name, result, TimeSpan.FromSeconds(seconds), comparison);
++
++    private static TicketRun Perfect(string name, double seconds = 10, int attempts = 1, long input = 1000, long output = 200) =>
++        Run(name,
++            new ExtractionResult { Status = ExtractionStatus.Success, Receipt = Truth(), Attempts = attempts, Usage = new ExtractionUsage(input, output) },
++            seconds,
++            ExtractionComparer.Compare(Truth(), Truth()));
++
++    private static TicketRun Failed(string name, double seconds = 30) =>
++        Run(name,
++            new ExtractionResult { Status = ExtractionStatus.InvalidResponse, Attempts = 2, Usage = new ExtractionUsage(2000, 100) },
++            seconds,
++            ExtractionComparer.CompareFailed(Truth()));
++
++    [Fact]
++    public void From_computes_the_measures_of_the_story()
++    {
++        // Arrange
++        var half = Truth();
++        half.Items!.RemoveAt(1);
++        var runs = new[]
++        {
++            Perfect("t1", 10),
++            Run("t2", new ExtractionResult { Status = ExtractionStatus.Success, Receipt = half, Attempts = 2, Usage = new ExtractionUsage(3000, 400) }, 20, ExtractionComparer.Compare(Truth(), half)),
++            Failed("t3", 30),
++        };
++
++        // Act
++        var summary = ModelSummary.From("Modèle A", "m-a", runs, new ModelPricing(2m, 10m, "EUR"));
++
++        // Assert
++        summary.Tickets.Should().Be(3);
++        summary.Extracted.Should().Be(2);
++        summary.Retried.Should().Be(2);
++        summary.LinesExpected.Should().Be(6);
++        summary.LinesExact.Should().Be(3);
++        summary.TotalLinesCounted.Should().Be(6);
++        summary.LinesExactRate.Should().BeApproximately(0.5, 0.0001);
++        summary.TicketsWithoutCorrection.Should().Be(1);
++        summary.TicketsTotalsExact.Should().Be(2);
++        summary.MeanDuration.Should().Be(TimeSpan.FromSeconds(20));
++        summary.MaxDuration.Should().Be(TimeSpan.FromSeconds(30));
++        (summary.InputTokens, summary.OutputTokens).Should().Be((6000L, 700L));
++        summary.TotalCost.Should().Be(0.019m);
++        summary.CostPerTicket!.Value.Should().BeApproximately(0.019m / 3, 0.0000001m);
++        summary.MeetsThreshold.Should().BeFalse();
++    }
++
++    [Fact]
++    public void MeetsThreshold_needs_both_enough_exact_lines_and_a_fast_enough_model()
++    {
++        // Arrange
++        var good = Enumerable.Range(1, 10).Select(index => Perfect($"t{index}", 20)).ToList();
++        var slow = Enumerable.Range(1, 10).Select(index => Perfect($"t{index}", 150)).ToList();
++
++        // Act
++        var fast = ModelSummary.From("A", "a", good, null);
++        var tooSlow = ModelSummary.From("B", "b", slow, null);
++
++        // Assert
++        fast.LinesExactRate.Should().Be(1);
++        fast.MeetsThreshold.Should().BeTrue();
++        tooSlow.MeetsThreshold.Should().BeFalse();
++    }
++
++    [Fact]
++    public void MeetsThreshold_is_false_without_any_ticket()
++    {
++        // Arrange
++
++        // Act
++        var summary = ModelSummary.From("A", "a", [], null);
++
++        // Assert
++        summary.MeetsThreshold.Should().BeFalse();
++        summary.TotalCost.Should().BeNull();
++        summary.CostPerTicket.Should().BeNull();
++    }
++
++    [Fact]
++    public void Cost_is_not_estimated_without_pricing()
++    {
++        // Arrange
++
++        // Act
++        var summary = ModelSummary.From("A", "a", [Perfect("t1")], null);
++
++        // Assert
++        summary.TotalCost.Should().BeNull();
++    }
++
++    [Fact]
++    public void Pricing_converts_tokens_per_million_into_a_cost()
++    {
++        // Arrange
++        var pricing = new ModelPricing(3m, 15m, "USD");
++
++        // Act
++        var cost = pricing.Cost(new ExtractionUsage(1_000_000, 200_000));
++
++        // Assert
++        cost.Should().Be(6m);
++    }
++
++    [Fact]
++    public void Report_compares_the_models_and_lists_the_differences_in_invariant_format()
++    {
++        // Arrange
++        var half = Truth();
++        half.Items!.RemoveAt(1);
++        var runsA = new[] { Perfect("ticket-1", 12.5), Failed("ticket-2") };
++        var runsB = new[] { Run("ticket-1", new ExtractionResult { Status = ExtractionStatus.Success, Receipt = half, Attempts = 1 }, 8, ExtractionComparer.Compare(Truth(), half)) };
++        var models = new (ModelSummary, IReadOnlyList<TicketRun>)[]
++        {
++            (ModelSummary.From("Alpha", "m-a", runsA, new ModelPricing(1m, 1m, "EUR")), runsA),
++            (ModelSummary.From("Beta", "m-b", runsB, null), runsB),
++        };
++
++        // Act
++        var markdown = BenchmarkReport.Build(new DateTimeOffset(2026, 12, 29, 9, 30, 0, TimeSpan.Zero), models);
++
++        // Assert
++        markdown.Should().Contain("# Mesure de la qualité d'extraction du 2026-12-29 09:30");
++        markdown.Should().Contain("| Alpha (m-a) |").And.Contain("| Beta (m-b) |");
++        markdown.Should().Contain("90 %").And.Contain("2 minutes");
++        markdown.Should().Contain("non renseigné", "Beta n'a pas de tarif");
++        markdown.Should().Contain("0.0017 EUR");
++        markdown.Should().Contain("- **ticket-1** : exact, 12.5 s, 1 appel(s)");
++        markdown.Should().Contain("- **ticket-2** : échec (InvalidResponse)");
++        markdown.Should().Contain("ligne attendue sans correspondance exacte : B");
++        markdown.Should().Contain("non atteint");
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/ExtractionComparerTests.cs b/tests/Wasl.Application.Tests/ExtractionComparerTests.cs
+new file mode 100644
+index 0000000..f90e050
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ExtractionComparerTests.cs
+@@ -0,0 +1,199 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class ExtractionComparerTests
++{
++    private static ExtractedReceipt Ticket() => new()
++    {
++        Header = new ExtractedHeader
++        {
++            PurchasedAt = "2026-12-05T17:42:00+01:00",
++            Store = "Carrefour",
++            TotalCents = 1470,
++            TotalExcludingTaxCents = 1300,
++            TaxCents = 170,
++            LoyaltyBalanceCents = 1240,
++        },
++        Items =
++        [
++            new ExtractedItem { TechnicalName = "LAIT XD2S 1L", Quantity = 6, UnitPriceCents = 105 },
++            new ExtractedItem { TechnicalName = "YAOURT", Quantity = 2, UnitPriceCents = 420, DiscountCents = 0 },
++        ],
++        Payments = [new ExtractedPayment { Method = "Carte bancaire", AmountCents = 1470 }],
++    };
++
++    [Fact]
++    public void Compare_finds_nothing_to_correct_on_an_identical_ticket()
++    {
++        // Arrange
++        var expected = Ticket();
++        var actual = Ticket();
++
++        // Act
++        var comparison = ExtractionComparer.Compare(expected, actual);
++
++        // Assert
++        comparison.NeedsNoCorrection.Should().BeTrue();
++        comparison.LinesExact.Should().Be(2);
++        comparison.Differences.Should().BeEmpty();
++    }
++
++    [Fact]
++    public void Compare_ignores_accents_case_line_order_a_missing_discount_and_the_payment_name()
++    {
++        // Arrange
++        var expected = Ticket();
++        var actual = Ticket();
++        actual.Items!.Reverse();
++        actual.Items[1].TechnicalName = "lait  xd2s 1l";
++        actual.Items[0].DiscountCents = null;
++        actual.Payments![0].Method = "CB";
++        actual.Header!.Store = "CARREFOUR";
++
++        // Act
++        var comparison = ExtractionComparer.Compare(expected, actual);
++
++        // Assert
++        comparison.NeedsNoCorrection.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Compare_counts_a_wrong_price_as_a_missing_line_and_an_extra_line()
++    {
++        // Arrange
++        var actual = Ticket();
++        actual.Items![0].UnitPriceCents = 150;
++
++        // Act
++        var comparison = ExtractionComparer.Compare(Ticket(), actual);
++
++        // Assert
++        comparison.LinesExpected.Should().Be(2);
++        comparison.LinesReturned.Should().Be(2);
++        comparison.LinesExact.Should().Be(1);
++        comparison.AllLinesExact.Should().BeFalse();
++        comparison.NeedsNoCorrection.Should().BeFalse();
++        comparison.Differences.Should().HaveCount(2);
++    }
++
++    [Fact]
++    public void Compare_penalizes_invented_lines_and_missing_lines()
++    {
++        // Arrange
++        var invented = Ticket();
++        invented.Items!.Add(new ExtractedItem { TechnicalName = "INVENTÉ", Quantity = 1, UnitPriceCents = 99 });
++        var missing = Ticket();
++        missing.Items!.RemoveAt(1);
++
++        // Act
++        var withExtra = ExtractionComparer.Compare(Ticket(), invented);
++        var withLoss = ExtractionComparer.Compare(Ticket(), missing);
++
++        // Assert
++        (withExtra.LinesExact, withExtra.LinesReturned, withExtra.AllLinesExact).Should().Be((2, 3, false));
++        (withLoss.LinesExact, withLoss.LinesReturned, withLoss.AllLinesExact).Should().Be((1, 1, false));
++    }
++
++    [Fact]
++    public void Compare_does_not_match_two_expected_lines_with_the_same_extracted_line()
++    {
++        // Arrange
++        var expected = Ticket();
++        expected.Items = [new ExtractedItem { TechnicalName = "PAIN", Quantity = 1, UnitPriceCents = 100 }, new ExtractedItem { TechnicalName = "PAIN", Quantity = 1, UnitPriceCents = 100 }];
++        var actual = Ticket();
++        actual.Items = [new ExtractedItem { TechnicalName = "PAIN", Quantity = 1, UnitPriceCents = 100 }];
++
++        // Act
++        var comparison = ExtractionComparer.Compare(expected, actual);
++
++        // Assert
++        comparison.LinesExact.Should().Be(1);
++    }
++
++    [Fact]
++    public void Compare_flags_each_wrong_total()
++    {
++        // Arrange
++        var actual = Ticket();
++        actual.Header!.TotalCents = 1407;
++        actual.Header.TaxCents = null;
++        actual.Header.TotalDiscountCents = 50;
++
++        // Act
++        var comparison = ExtractionComparer.Compare(Ticket(), actual);
++
++        // Assert
++        comparison.TotalsExact.Should().BeFalse();
++        comparison.Differences.Should().Contain(difference => difference.StartsWith("total TTC"))
++            .And.Contain(difference => difference.StartsWith("TVA"))
++            .And.Contain(difference => difference.StartsWith("remise totale"));
++    }
++
++    [Fact]
++    public void Compare_treats_a_missing_total_discount_as_zero()
++    {
++        // Arrange
++        var expected = Ticket();
++        expected.Header!.TotalDiscountCents = 0;
++
++        // Act
++        var comparison = ExtractionComparer.Compare(expected, Ticket());
++
++        // Assert
++        comparison.TotalsExact.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData("2026-12-05T17:42:30+01:00", true)]
++    [InlineData("2026-12-05T17:42:00", true)]
++    [InlineData("2026-12-05T17:43:00+01:00", false)]
++    [InlineData("2026-12-06T17:42:00+01:00", false)]
++    [InlineData(null, false)]
++    public void Compare_checks_the_date_to_the_minute_on_the_printed_clock_time(string? read, bool exact)
++    {
++        // Arrange
++        var actual = Ticket();
++        actual.Header!.PurchasedAt = read;
++
++        // Act
++        var comparison = ExtractionComparer.Compare(Ticket(), actual);
++
++        // Assert
++        comparison.DateExact.Should().Be(exact);
++    }
++
++    [Fact]
++    public void Compare_checks_payment_amounts_whatever_their_order()
++    {
++        // Arrange
++        var expected = Ticket();
++        expected.Payments = [new ExtractedPayment { AmountCents = 970 }, new ExtractedPayment { AmountCents = 500 }];
++        var swapped = Ticket();
++        swapped.Payments = [new ExtractedPayment { AmountCents = 500 }, new ExtractedPayment { AmountCents = 970 }];
++        var wrong = Ticket();
++        wrong.Payments = [new ExtractedPayment { AmountCents = 1470 }];
++
++        // Act
++        var same = ExtractionComparer.Compare(expected, swapped);
++        var different = ExtractionComparer.Compare(expected, wrong);
++
++        // Assert
++        same.PaymentsExact.Should().BeTrue();
++        different.PaymentsExact.Should().BeFalse();
++    }
++
++    [Fact]
++    public void CompareFailed_counts_every_expected_line_as_wrong()
++    {
++        // Arrange
++
++        // Act
++        var comparison = ExtractionComparer.CompareFailed(Ticket());
++
++        // Assert
++        (comparison.LinesExpected, comparison.LinesReturned, comparison.LinesExact).Should().Be((2, 0, 0));
++        comparison.NeedsNoCorrection.Should().BeFalse();
++        comparison.TotalsExact.Should().BeFalse();
++    }
++}
+diff --git a/tools/Wasl.ExtractionBenchmark/BenchmarkConfig.cs b/tools/Wasl.ExtractionBenchmark/BenchmarkConfig.cs
+new file mode 100644
+index 0000000..79c2f3f
+--- /dev/null
++++ b/tools/Wasl.ExtractionBenchmark/BenchmarkConfig.cs
+@@ -0,0 +1,38 @@
++using Wasl.Domain;
++
++namespace Wasl.ExtractionBenchmark;
++
++/// <summary>Fichier de configuration de la mesure. Les clés ne s'y trouvent jamais : on y nomme la variable d'environnement qui les contient.</summary>
++internal sealed class BenchmarkConfig
++{
++    /// <summary>Dossier des tickets de test : images et saisies de référence. Doit être hors de tout dépôt Git.</summary>
++    public string Tickets { get; set; } = string.Empty;
++
++    public List<ModelConfig> Models { get; set; } = [];
++}
++
++internal sealed class ModelConfig
++{
++    /// <summary>Nom court pour le rapport.</summary>
++    public string Name { get; set; } = string.Empty;
++
++    public AiProtocol Protocol { get; set; } = AiProtocol.OpenAiCompatible;
++
++    public string Endpoint { get; set; } = string.Empty;
++
++    public string Model { get; set; } = string.Empty;
++
++    public bool ReadsImages { get; set; } = true;
++
++    public bool StructuredOutput { get; set; }
++
++    /// <summary>Nom de la variable d'environnement qui contient la clé d'API.</summary>
++    public string ApiKeyVariable { get; set; } = string.Empty;
++
++    /// <summary>Prix par million de jetons d'entrée, en devise. Laisser vide pour ne pas estimer le coût.</summary>
++    public decimal? InputPricePerMillion { get; set; }
++
++    public decimal? OutputPricePerMillion { get; set; }
++
++    public string Currency { get; set; } = "EUR";
++}
+diff --git a/tools/Wasl.ExtractionBenchmark/Program.cs b/tools/Wasl.ExtractionBenchmark/Program.cs
+new file mode 100644
+index 0000000..7024c85
+--- /dev/null
++++ b/tools/Wasl.ExtractionBenchmark/Program.cs
+@@ -0,0 +1,243 @@
++using System.Diagnostics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Wasl.Application;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++using Wasl.ExtractionBenchmark;
++
++// Mesure de la qualité d'extraction (US-013).
++//   dotnet run --project tools/Wasl.ExtractionBenchmark -- <configuration.json> [--brouillons]
++// Voir docs/mesure-extraction.md.
++
++var arguments = args.ToList();
++var draftsOnly = arguments.Remove("--brouillons");
++if (arguments.Count != 1)
++{
++    Console.Error.WriteLine("Usage : Wasl.ExtractionBenchmark <configuration.json> [--brouillons]");
++    return 2;
++}
++
++var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
++{
++    Converters = { new JsonStringEnumConverter() },
++    WriteIndented = true,
++};
++
++BenchmarkConfig config;
++try
++{
++    config = JsonSerializer.Deserialize<BenchmarkConfig>(File.ReadAllText(arguments[0]), jsonOptions)
++        ?? throw new JsonException("Fichier vide.");
++}
++catch (Exception exception) when (exception is IOException or JsonException)
++{
++    Console.Error.WriteLine($"Configuration illisible : {exception.Message}");
++    return 2;
++}
++
++var folder = Path.GetFullPath(config.Tickets);
++if (!Directory.Exists(folder))
++{
++    Console.Error.WriteLine($"Dossier des tickets introuvable : {folder}");
++    return 2;
++}
++
++if (InsideGitWorkTree(folder))
++{
++    Console.Error.WriteLine("Le dossier des tickets est dans un dépôt Git. Ces tickets contiennent des données personnelles : place-les hors du dépôt.");
++    return 2;
++}
++
++if (config.Models.Count == 0)
++{
++    Console.Error.WriteLine("Aucun modèle dans la configuration.");
++    return 2;
++}
++
++var images = Directory.EnumerateFiles(folder)
++    .Where(path => MimeOf(path) is not null)
++    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
++    .ToList();
++if (images.Count == 0)
++{
++    Console.Error.WriteLine($"Aucune image (.jpg, .png, .webp) dans {folder}");
++    return 2;
++}
++
++using var http = new HttpClient();
++
++if (draftsOnly)
++{
++    return await WriteDraftsAsync(config.Models[0], images);
++}
++
++var tickets = new List<(string Name, string ImagePath, ExtractedReceipt Truth)>();
++foreach (var image in images)
++{
++    var truthPath = Path.ChangeExtension(image, ".verite.json");
++    var name = Path.GetFileNameWithoutExtension(image);
++    if (!File.Exists(truthPath))
++    {
++        Console.Error.WriteLine($"Ignoré (pas de saisie de référence {Path.GetFileName(truthPath)}) : {name}");
++        continue;
++    }
++
++    var parsed = ExtractionParser.Parse(File.ReadAllText(truthPath));
++    if (!parsed.IsValid)
++    {
++        Console.Error.WriteLine($"Ignoré (saisie de référence invalide) : {name} : {string.Join(" ", parsed.Problems)}");
++        continue;
++    }
++
++    tickets.Add((name, image, parsed.Receipt!));
++}
++
++if (tickets.Count == 0)
++{
++    Console.Error.WriteLine("Aucun ticket avec saisie de référence. Lance d'abord avec --brouillons, corrige les fichiers, puis renomme-les en .verite.json.");
++    return 2;
++}
++
++var results = Path.Combine(folder, "resultats");
++Directory.CreateDirectory(results);
++var report = new List<(ModelSummary Summary, IReadOnlyList<TicketRun> Runs)>();
++
++foreach (var model in config.Models)
++{
++    var extractor = await CreateExtractorAsync(model);
++    if (extractor is null)
++    {
++        continue;
++    }
++
++    Console.Error.WriteLine($"== {model.Name} ({model.Model}) : {tickets.Count} ticket(s)");
++    var runs = new List<TicketRun>();
++    var modelFolder = Path.Combine(results, SafeName(model.Name));
++    Directory.CreateDirectory(modelFolder);
++
++    foreach (var (name, imagePath, truth) in tickets)
++    {
++        var image = new ExtractionImage(Convert.ToBase64String(await File.ReadAllBytesAsync(imagePath)), MimeOf(imagePath)!);
++        var clock = Stopwatch.StartNew();
++        var result = await extractor.ExtractAsync(image);
++        clock.Stop();
++
++        var comparison = result.Receipt is null
++            ? ExtractionComparer.CompareFailed(truth)
++            : ExtractionComparer.Compare(truth, result.Receipt);
++        runs.Add(new TicketRun(name, result, clock.Elapsed, comparison));
++        await File.WriteAllTextAsync(Path.Combine(modelFolder, name + ".reponse.txt"), result.RawResponse ?? $"({result.Status})");
++        Console.Error.WriteLine($"   {name} : {(result.IsSuccess ? (comparison.NeedsNoCorrection ? "exact" : "à corriger") : result.Status.ToString())} en {clock.Elapsed.TotalSeconds:0.0} s");
++    }
++
++    ModelPricing? pricing = model.InputPricePerMillion is { } input && model.OutputPricePerMillion is { } output
++        ? new ModelPricing(input, output, model.Currency)
++        : null;
++    report.Add((ModelSummary.From(model.Name, model.Model, runs, pricing), runs));
++}
++
++if (report.Count == 0)
++{
++    Console.Error.WriteLine("Aucun modèle utilisable : vérifie les variables d'environnement des clés.");
++    return 2;
++}
++
++var now = DateTimeOffset.Now;
++var markdown = BenchmarkReport.Build(now, report);
++var reportPath = Path.Combine(results, $"rapport-{now:yyyyMMdd-HHmm}.md");
++await File.WriteAllTextAsync(reportPath, markdown);
++Console.WriteLine(markdown);
++Console.Error.WriteLine($"Rapport écrit : {reportPath}");
++return 0;
++
++// ---------------------------------------------------------------------------------------------
++
++async Task<AiReceiptExtractor?> CreateExtractorAsync(ModelConfig model)
++{
++    var key = Environment.GetEnvironmentVariable(model.ApiKeyVariable);
++    if (string.IsNullOrWhiteSpace(key))
++    {
++        Console.Error.WriteLine($"Ignoré : la variable d'environnement « {model.ApiKeyVariable} » est vide ({model.Name}).");
++        return null;
++    }
++
++    var settings = new InMemoryRepository<AppSettings>(TimeProvider.System);
++    var service = new AiConfigService(settings, new MemoryOnlyCipher(), new AiConnectionTester(http));
++    var saved = await service.SaveAsync(new AiConfigInput(
++        AiPresets.CustomId, model.Protocol, model.Endpoint, model.Model, model.ReadsImages, false, model.StructuredOutput,
++        key, "phrase-de-l-outil"));
++    if (!saved.Saved)
++    {
++        Console.Error.WriteLine($"Ignoré : réglages invalides pour {model.Name} ({string.Join(", ", saved.Errors)}).");
++        return null;
++    }
++
++    return new AiReceiptExtractor(service, http, TimeSpan.FromMinutes(5));
++}
++
++async Task<int> WriteDraftsAsync(ModelConfig model, List<string> imagePaths)
++{
++    var extractor = await CreateExtractorAsync(model);
++    if (extractor is null)
++    {
++        return 2;
++    }
++
++    foreach (var image in imagePaths)
++    {
++        var name = Path.GetFileNameWithoutExtension(image);
++        if (File.Exists(Path.ChangeExtension(image, ".verite.json")))
++        {
++            continue;
++        }
++
++        var result = await extractor.ExtractAsync(
++            new ExtractionImage(Convert.ToBase64String(await File.ReadAllBytesAsync(image)), MimeOf(image)!));
++        if (result.Receipt is null)
++        {
++            Console.Error.WriteLine($"{name} : pas de brouillon ({result.Status})");
++            continue;
++        }
++
++        var draft = Path.ChangeExtension(image, ".brouillon.json");
++        await File.WriteAllTextAsync(draft, JsonSerializer.Serialize(result.Receipt, jsonOptions));
++        Console.Error.WriteLine($"{name} : brouillon écrit. Corrige-le à la main d'après le ticket, puis renomme-le en .verite.json.");
++    }
++
++    return 0;
++}
++
++static string? MimeOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
++{
++    ".jpg" or ".jpeg" => "image/jpeg",
++    ".png" => "image/png",
++    ".webp" => "image/webp",
++    _ => null,
++};
++
++static string SafeName(string name) =>
++    string.Concat(name.Select(character => char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '_'));
++
++static bool InsideGitWorkTree(string path)
++{
++    for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
++    {
++        if (Directory.Exists(Path.Combine(directory.FullName, ".git")) || File.Exists(Path.Combine(directory.FullName, ".git")))
++        {
++            return true;
++        }
++    }
++
++    return false;
++}
++
++/// <summary>Chiffrement sans effet : l'outil garde la clé en mémoire le temps de la mesure et n'écrit rien.</summary>
++internal sealed class MemoryOnlyCipher : ISecretCipher
++{
++    public Task<string> EncryptAsync(string passphrase, string plaintext, CancellationToken cancellationToken = default) =>
++        Task.FromResult("non-persisté");
++
++    public Task<string?> DecryptAsync(string passphrase, string encrypted, CancellationToken cancellationToken = default) =>
++        Task.FromResult<string?>(null);
++}
+diff --git a/tools/Wasl.ExtractionBenchmark/Wasl.ExtractionBenchmark.csproj b/tools/Wasl.ExtractionBenchmark/Wasl.ExtractionBenchmark.csproj
+new file mode 100644
+index 0000000..7e5b486
+--- /dev/null
++++ b/tools/Wasl.ExtractionBenchmark/Wasl.ExtractionBenchmark.csproj
+@@ -0,0 +1,17 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <!-- Mesure de la qualité d'extraction (US-013). Outil à lancer à la main, jamais par la CI.
++       Il réutilise le même prompt, le même schéma et la même lecture stricte que l'application. -->
++
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++    <IsPackable>false</IsPackable>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\..\src\Wasl.Application\Wasl.Application.csproj" />
++    <ProjectReference Include="..\..\src\Wasl.Client.Core\Wasl.Client.Core.csproj" />
++    <ProjectReference Include="..\..\src\Wasl.Domain\Wasl.Domain.csproj" />
++  </ItemGroup>
++
++</Project>
+-- 
+2.43.0
+

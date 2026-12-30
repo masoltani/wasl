@@ -39,13 +39,15 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
 
         var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(), image) };
         var attempts = 0;
+        var usage = ExtractionUsage.None;
         ExtractionParseResult parsed = new(null, [], []);
         string? raw = null;
 
         while (attempts < 2)
         {
             attempts++;
-            var (text, failure) = await SendAsync(settings, key, turns, cancellationToken);
+            var (text, used, failure) = await SendAsync(settings, key, turns, cancellationToken);
+            usage += used;
             if (failure is not null)
             {
                 return new ExtractionResult
@@ -55,6 +57,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
                     HttpStatus = failure.HttpStatus,
                     Model = settings.Model,
                     Attempts = attempts,
+                    Usage = usage,
                     RawResponse = raw,
                 };
             }
@@ -71,6 +74,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
                     RawResponse = raw,
                     Model = settings.Model,
                     Attempts = attempts,
+                    Usage = usage,
                 };
             }
 
@@ -85,12 +89,13 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
             RawResponse = raw,
             Model = settings.Model,
             Attempts = attempts,
+            Usage = usage,
         };
     }
 
     private sealed record Turn(string Role, string Text, ExtractionImage? Image);
 
-    private async Task<(string? Text, AiTestResult? Failure)> SendAsync(
+    private async Task<(string? Text, ExtractionUsage Usage, AiTestResult? Failure)> SendAsync(
         AiSettings settings, string key, List<Turn> turns, CancellationToken cancellationToken)
     {
         using var request = BuildRequest(settings, key, turns);
@@ -102,19 +107,19 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
             using var response = await http.SendAsync(request, limit.Token);
             if (!response.IsSuccessStatusCode)
             {
-                return (null, new AiTestResult(AiConnectionTester.Classify(response.StatusCode), (int)response.StatusCode));
+                return (null, ExtractionUsage.None, new AiTestResult(AiConnectionTester.Classify(response.StatusCode), (int)response.StatusCode));
             }
 
             var body = await response.Content.ReadAsStringAsync(limit.Token);
-            return (ReadText(settings.Protocol, body), null);
+            return (ReadText(settings.Protocol, body), ReadUsage(settings.Protocol, body), null);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return (null, new AiTestResult(AiTestOutcome.Timeout));
+            return (null, ExtractionUsage.None, new AiTestResult(AiTestOutcome.Timeout));
         }
         catch (HttpRequestException)
         {
-            return (null, new AiTestResult(AiTestOutcome.Blocked));
+            return (null, ExtractionUsage.None, new AiTestResult(AiTestOutcome.Blocked));
         }
     }
 
@@ -198,6 +203,26 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
         var content = choices[0]?["message"]?["content"];
         return content is JsonArray parts ? JoinText(parts) : content?.GetValueKind() == JsonValueKind.String ? content.GetValue<string>() : null;
     }
+
+    /// <summary>Jetons annoncés par le fournisseur ; zéro si absents.</summary>
+    public static ExtractionUsage ReadUsage(AiProtocol protocol, string responseBody)
+    {
+        try
+        {
+            var usage = JsonNode.Parse(responseBody)?["usage"];
+            var (input, output) = protocol == AiProtocol.AnthropicMessages
+                ? ("input_tokens", "output_tokens")
+                : ("prompt_tokens", "completion_tokens");
+            return new ExtractionUsage(Count(usage?[input]), Count(usage?[output]));
+        }
+        catch (JsonException)
+        {
+            return ExtractionUsage.None;
+        }
+    }
+
+    private static long Count(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<long>(out var count) && count > 0 ? count : 0;
 
     private static string? JoinText(JsonArray? parts)
     {

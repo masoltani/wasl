@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Mesure de la qualité d'extraction (US-013). Outil à lancer à la main, jamais par la CI.
+       Il réutilise le même prompt, le même schéma et la même lecture stricte que l'application. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Wasl.Application\Wasl.Application.csproj" />
+    <ProjectReference Include="..\..\src\Wasl.Client.Core\Wasl.Client.Core.csproj" />
+    <ProjectReference Include="..\..\src\Wasl.Domain\Wasl.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

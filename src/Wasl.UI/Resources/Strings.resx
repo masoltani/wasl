@@ -374,4 +374,5 @@
   <data name="Trial_Fail_Locked" xml:space="preserve"><value>La clé est verrouillée : saisis ta phrase secrète.</value></data>
   <data name="Trial_Fail_NoKey" xml:space="preserve"><value>Aucune clé n'est enregistrée : saisis-la dans les réglages de l'IA.</value></data>
   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
+  <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
 </root>
