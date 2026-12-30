@@ -1,5 +1,6 @@
 @inject IStringLocalizer<Strings> L
 @inject PurchaseService Purchases
+@inject ReviewSettingsService ReviewSettings
 @inject TimeProvider Clock
 
 @if (_savedMessage is not null)
@@ -62,6 +63,20 @@
     <fieldset class="field">
         <legend>@L["Items_Title"]</legend>
         <p class="muted">@L["Items_Hint"]</p>
+        @if (_hasConfidence)
+        {
+            var doubtfulCount = _items.Count(IsDoubtful);
+            <div class="field">
+                <label for="doubt-threshold">@L["Doubt_Threshold"]</label>
+                <input id="doubt-threshold" type="number" inputmode="numeric" min="0" max="100" step="5"
+                       value="@Math.Round(_threshold * 100)" @onchange="OnThresholdChanged" />
+            </div>
+            <p role="status">@string.Format(L["Doubt_Count"].Value, doubtfulCount)</p>
+            @if (doubtfulCount > 0)
+            {
+                <button type="button" class="button button--secondary" @onclick="FocusNextDoubtfulAsync">@L["Doubt_Next"]</button>
+            }
+        }
         @for (var index = 0; index < _items.Count; index++)
         {
             var item = _items[index];
@@ -71,10 +86,18 @@
             var discountId = $"item-discount-{index}";
             var loyaltyId = $"item-loyalty-{index}";
             var lineTotal = item.ToInput().LineTotalCents;
-            <div class="payment-row" @key="item">
+            var doubtful = IsDoubtful(item);
+            <div class="@(doubtful ? "payment-row payment-row--doubtful" : "payment-row")" @key="item">
+                @if (doubtful)
+                {
+                    <p class="doubt" role="status">
+                        @string.Format(L["Doubt_Line"].Value, Math.Round(item.Confidence!.Value * 100))
+                        <button type="button" class="button button--secondary" @onclick="() => item.Reviewed = true">@L["Doubt_Ok"]</button>
+                    </p>
+                }
                 <div class="field">
                     <label for="@nameId">@L["Item_Name"]</label>
-                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" />
+                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" @ref="item.NameRef" />
                 </div>
                 <div class="field">
                     <label for="@quantityId">@L["Item_Quantity"]</label>
@@ -181,6 +204,17 @@
 
         public bool Warranty { get; set; }
 
+        /// <summary>Confiance de l'IA dans cette ligne (0 à 1) ; null pour une ligne saisie à la main.</summary>
+        public double? Confidence { get; set; }
+
+        /// <summary>Ligne telle que l'IA l'a lue : tant qu'elle n'a pas changé, elle reste signalée si elle est douteuse.</summary>
+        public ItemInput? Original { get; set; }
+
+        /// <summary>L'utilisateur a relu la ligne et la confirme telle quelle.</summary>
+        public bool Reviewed { get; set; }
+
+        public ElementReference NameRef { get; set; }
+
         public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
     }
 
@@ -219,6 +253,10 @@
     private string? _ticketModel;
     private string? _ticketPromptVersion;
 
+    private bool _hasConfidence;
+    private double _threshold = LineDoubt.DefaultThreshold;
+    private ItemRow? _lastFocused;
+
     protected override async Task OnInitializedAsync()
     {
         if (Initial is { } receipt)
@@ -244,8 +282,10 @@
             _when = draft.LocalDateTime;
             _amount = draft.Amount;
             _payments.AddRange(draft.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.Amount }));
-            _items.AddRange(draft.Items.Select(item => new ItemRow
+            _items.AddRange(draft.Items.Select((item, index) => new ItemRow
             {
+                Confidence = draft.ItemConfidences is { } scores && index < scores.Count ? scores[index] : null,
+                Original = item,
                 Name = item.Name,
                 Quantity = item.Quantity,
                 UnitPrice = item.UnitPrice,
@@ -255,6 +295,11 @@
                 Warranty = item.TwoYearWarranty,
             }));
             LoadTicket(draft.Ticket);
+            _hasConfidence = draft.ItemConfidences is not null;
+            if (_hasConfidence)
+            {
+                _threshold = await ReviewSettings.GetThresholdAsync();
+            }
         }
         else
         {
@@ -275,6 +320,42 @@
         }
 
         _knownStores = await Purchases.KnownStoresAsync();
+    }
+
+    /// <summary>Ligne signalée « à relire » : confiance sous le seuil, pas encore modifiée ni confirmée (US-016).</summary>
+    private bool IsDoubtful(ItemRow row) =>
+        !row.Reviewed && row.Original is { } original && row.ToInput() == original && LineDoubt.IsDoubtful(row.Confidence, _threshold);
+
+    private async Task OnThresholdChanged(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+            && percent is >= 0 and <= 100)
+        {
+            _threshold = percent / 100;
+            await ReviewSettings.SetThresholdAsync(_threshold);
+        }
+    }
+
+    /// <summary>Met le curseur sur la ligne douteuse suivante, en repartant du début après la dernière.</summary>
+    private async Task FocusNextDoubtfulAsync()
+    {
+        var doubtful = _items.Where(IsDoubtful).ToList();
+        if (doubtful.Count == 0)
+        {
+            return;
+        }
+
+        var after = _lastFocused is { } last ? _items.IndexOf(last) : -1;
+        var next = _items.Skip(after + 1).FirstOrDefault(IsDoubtful) ?? doubtful[0];
+        _lastFocused = next;
+        try
+        {
+            await next.NameRef.FocusAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            // La ligne n'est pas encore affichée : le signalement visuel reste.
+        }
     }
 
     private void LoadTicket(TicketInput ticket)

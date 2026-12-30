@@ -231,6 +231,16 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
+.payment-row--doubtful {
+  border-left: 4px solid var(--warning, #b45309);
+  padding-left: 12px;
+}
+
+.doubt {
+  margin: 0;
+  font-weight: 600;
+}
+
 button.button {
   border: 0;
   cursor: pointer;

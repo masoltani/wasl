@@ -119,4 +119,25 @@ public class ReceiptDraftTests
         held.Should().BeSameAs(draft);
         store.Current.Should().BeNull();
     }
+
+    [Fact]
+    public void From_keeps_the_confidence_of_each_line_in_order()
+    {
+        // Arrange
+        var extracted = new ExtractedReceipt
+        {
+            Items =
+            [
+                new ExtractedItem { TechnicalName = "A", UnitPriceCents = 100, Confidence = 0.95 },
+                new ExtractedItem { TechnicalName = "B", UnitPriceCents = 200 },
+                new ExtractedItem { TechnicalName = "C", UnitPriceCents = 300, Confidence = 0.4 },
+            ],
+        };
+
+        // Act
+        var draft = ReceiptDraft.From(extracted, null, null, Clock);
+
+        // Assert
+        draft.ItemConfidences.Should().Equal(0.95, null, 0.4);
+    }
 }

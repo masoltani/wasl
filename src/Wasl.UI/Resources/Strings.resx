@@ -397,4 +397,9 @@
   <data name="Check_Tax" xml:space="preserve"><value>Le total TTC diffère du total HT plus la TVA de {0}.</value></data>
   <data name="Check_Hint" xml:space="preserve"><value>Tu peux enregistrer quand même : l'achat reste « à vérifier » tant que l'écart n'est pas corrigé.</value></data>
   <data name="Check_Badge" xml:space="preserve"><value>à vérifier</value></data>
+  <data name="Doubt_Threshold" xml:space="preserve"><value>Signaler les lignes lues avec moins de (confiance, en %)</value></data>
+  <data name="Doubt_Count" xml:space="preserve"><value>Lignes à relire : {0}</value></data>
+  <data name="Doubt_Next" xml:space="preserve"><value>Ligne douteuse suivante</value></data>
+  <data name="Doubt_Line" xml:space="preserve"><value>À relire : l'IA n'est sûre qu'à {0} %.</value></data>
+  <data name="Doubt_Ok" xml:space="preserve"><value>C'est bon</value></data>
 </root>
