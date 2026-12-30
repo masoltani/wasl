@@ -1,0 +1,281 @@
+From 3b908b8a81848e7c1285a0be5cafec567ddbd662 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 11:48:51 +0000
+Subject: [PATCH] BUG-001 : la date et l'heure saisies ne sont pas prises en
+ compte
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Le champ datetime-local est lu à part (culture invariante) au lieu de
+@bind + @bind:format ; un texte illisible est signalé.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |  1 +
+ docs/specifications-techniques.md             |  7 ++
+ docs/user-stories.md                          |  8 ++
+ src/Wasl.Application/LocalDateTimeInput.cs    | 36 +++++++++
+ .../Components/DateTimeLocalInput.razor       | 43 +++++++++++
+ src/Wasl.UI/Components/PurchaseForm.razor     |  2 +-
+ src/Wasl.UI/Pages/QuickPurchase.razor         |  2 +-
+ src/Wasl.UI/Resources/Strings.resx            |  1 +
+ .../LocalDateTimeInputTests.cs                | 75 +++++++++++++++++++
+ 9 files changed, 173 insertions(+), 2 deletions(-)
+ create mode 100644 src/Wasl.Application/LocalDateTimeInput.cs
+ create mode 100644 src/Wasl.UI/Components/DateTimeLocalInput.razor
+ create mode 100644 tests/Wasl.Application.Tests/LocalDateTimeInputTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5071a15..4fda154 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -37,4 +37,5 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Corrigé
+ 
++- BUG-001 : la date et l'heure choisies à la saisie d'un achat (formulaire complet et saisie rapide) n'étaient pas prises en compte : le champ revenait à la valeur par défaut. Le champ est maintenant lu à part, sans dépendre de la langue de l'appareil (`DateTimeLocalInput`, `LocalDateTimeInput`) ; un texte illisible est signalé au lieu d'être ignoré.
+ - Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 0cfc180..a2b3fbf 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -607,3 +607,10 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Écran** : `ReceiptDraftPage` garde la saisie en attente (`_pending`). « Conserver quand même » l'enregistre avec `CheckDuplicate = false` puis suit le même chemin qu'un enregistrement normal (rattachement de l'original, § 31). « Annuler » efface seulement l'avertissement. Un nouvel « Enregistrer » revérifie.
+ - **Périmètre** : brouillons issus de l'extraction seulement ; la saisie manuelle et la modification n'envoient pas `CheckDuplicate`.
+ - **Tests** : `PurchaseServiceTicketTests` (tolérance ±1 min, au-delà, total différent, achat supprimé, accents et casse, plus proche, achat existant renvoyé).
++
++## 33. BUG-001 : date et heure de saisie
++
++- **Symptôme** : choisir une date ou une heure dans le sélecteur d'un achat ne change rien ; la valeur par défaut revient.
++- **Cause** : les deux champs (`PurchaseForm`, `QuickPurchase`) utilisaient `@bind` avec `@bind:format="yyyy-MM-ddTHH:mm"` sur `type="datetime-local"`. Blazor relit alors le texte du navigateur avec ce format *et la culture courante* ; si la lecture échoue, la valeur précédente est conservée sans aucune erreur, ce qui reproduit exactement le symptôme. La documentation Blazor déconseille d'ailleurs un format personnalisé pour les champs de date. Cause déduite de la lecture du code, non reproduite (aucun SDK .NET dans l'environnement de développement) : à confirmer par l'utilisateur.
++- **Correction** : `DateTimeLocalInput` (composant, `Value`/`ValueChanged`) écrit la valeur avec `LocalDateTimeInput.Format` et la relit avec `LocalDateTimeInput.TryParse` : formats HTML normalisés (avec ou sans secondes ni fraction), culture invariante, secondes ignorées. Un texte illisible conserve l'ancienne valeur et affiche le texte reçu (`When_Invalid`), pour ne plus échouer en silence.
++- **Tests** : `LocalDateTimeInputTests` (formats acceptés, refus, indépendance de la culture, aller-retour).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 11d1530..5289e22 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -597,3 +597,11 @@ Objectif : utiliser Wasl en famille, avec des données communes, partagées dans
+ - Faut-il saisir à la main les prix vus en rayon, en plus des prix issus des tickets ?
+ - Les images originales sont-elles conservées sans limite de durée ?
+ - Quelle licence pour le code, avant une éventuelle ouverture ?
++
++---
++
++## 7. Bugs
++
++| Id | Constat | Statut |
++|---|---|---|
++| BUG-001 | À la saisie d'un achat, la date et l'heure choisies dans le sélecteur ne sont pas conservées : après fermeture du sélecteur, le champ garde la valeur par défaut. | Corrigé (à confirmer sur appareil) |
+diff --git a/src/Wasl.Application/LocalDateTimeInput.cs b/src/Wasl.Application/LocalDateTimeInput.cs
+new file mode 100644
+index 0000000..14e5a51
+--- /dev/null
++++ b/src/Wasl.Application/LocalDateTimeInput.cs
+@@ -0,0 +1,36 @@
++using System.Globalization;
++
++namespace Wasl.Application;
++
++/// <summary>
++/// Texte d'un champ <c>datetime-local</c> du navigateur. Le format est fixé par la norme HTML (« 2026-12-30T14:05 »,
++/// avec des secondes ou non selon le navigateur), jamais par la langue de l'appareil : on le lit donc à part, sans culture.
++/// </summary>
++public static class LocalDateTimeInput
++{
++    private static readonly string[] Formats =
++    [
++        "yyyy-MM-dd'T'HH:mm",
++        "yyyy-MM-dd'T'HH:mm:ss",
++        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
++        "yyyy-MM-dd HH:mm",
++        "yyyy-MM-dd HH:mm:ss",
++    ];
++
++    /// <summary>Valeur à donner au champ, à la minute.</summary>
++    public static string Format(DateTime value) => value.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
++
++    /// <summary>Lit le texte du champ ; les secondes éventuelles sont ignorées (un achat se date à la minute). Faux si le texte est vide ou illisible.</summary>
++    public static bool TryParse(string? text, out DateTime value)
++    {
++        value = default;
++        if (string.IsNullOrWhiteSpace(text)
++            || !DateTime.TryParseExact(text.Trim(), Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
++        {
++            return false;
++        }
++
++        value = new DateTime(parsed.Year, parsed.Month, parsed.Day, parsed.Hour, parsed.Minute, 0, DateTimeKind.Unspecified);
++        return true;
++    }
++}
+diff --git a/src/Wasl.UI/Components/DateTimeLocalInput.razor b/src/Wasl.UI/Components/DateTimeLocalInput.razor
+new file mode 100644
+index 0000000..b02a03c
+--- /dev/null
++++ b/src/Wasl.UI/Components/DateTimeLocalInput.razor
+@@ -0,0 +1,43 @@
++@inject IStringLocalizer<Strings> L
++
++<input id="@Id" type="datetime-local" value="@LocalDateTimeInput.Format(Value)" @onchange="ChangedAsync" @key="_resets" />
++@if (_rejected is not null)
++{
++    <p class="notice notice--error" role="alert">@string.Format(L["When_Invalid"].Value, _rejected)</p>
++}
++
++@code {
++    /// <summary>Identifiant du champ, pour l'étiquette de la page.</summary>
++    [Parameter, EditorRequired]
++    public string Id { get; set; } = string.Empty;
++
++    [Parameter]
++    public DateTime Value { get; set; }
++
++    [Parameter]
++    public EventCallback<DateTime> ValueChanged { get; set; }
++
++    private string? _rejected;
++
++    /// <summary>Change à chaque texte refusé : recrée le champ, sinon il resterait vide à l'écran alors que la valeur gardée est l'ancienne.</summary>
++    private int _resets;
++
++    /// <summary>
++    /// Lit le texte du champ (voir <see cref="LocalDateTimeInput"/>). Un texte illisible n'est jamais ignoré en silence : l'ancienne date est gardée
++    /// et le texte reçu est affiché, pour comprendre pourquoi.
++    /// </summary>
++    private async Task ChangedAsync(ChangeEventArgs args)
++    {
++        var text = args.Value?.ToString();
++        if (LocalDateTimeInput.TryParse(text, out var value))
++        {
++            _rejected = null;
++            Value = value;
++            await ValueChanged.InvokeAsync(value);
++            return;
++        }
++
++        _rejected = string.IsNullOrWhiteSpace(text) ? string.Empty : text;
++        _resets++;
++    }
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index 068de11..fc1dc43 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -24,7 +24,7 @@
+ 
+     <div class="field">
+         <label for="when">@L["Purchase_When"]</label>
+-        <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
++        <DateTimeLocalInput Id="when" @bind-Value="_when" />
+     </div>
+ 
+     <div class="field">
+diff --git a/src/Wasl.UI/Pages/QuickPurchase.razor b/src/Wasl.UI/Pages/QuickPurchase.razor
+index d127bc9..d7ba1ec 100644
+--- a/src/Wasl.UI/Pages/QuickPurchase.razor
++++ b/src/Wasl.UI/Pages/QuickPurchase.razor
+@@ -46,7 +46,7 @@
+     {
+         <div class="field">
+             <label for="quick-when">@L["Purchase_When"]</label>
+-            <input id="quick-when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
++            <DateTimeLocalInput Id="quick-when" @bind-Value="_when" />
+         </div>
+     }
+ 
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 364110f..ede8c3e 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -449,4 +449,5 @@
+   <data name="Draft_Duplicate_View" xml:space="preserve"><value>Voir l'achat existant</value></data>
+   <data name="Draft_Duplicate_Keep" xml:space="preserve"><value>Conserver quand même</value></data>
+   <data name="Draft_Duplicate_Cancel" xml:space="preserve"><value>Annuler l'enregistrement</value></data>
++  <data name="When_Invalid" xml:space="preserve"><value>Date et heure non comprises (reçu : « {0} »). L'ancienne valeur est gardée ; choisis-les de nouveau.</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/LocalDateTimeInputTests.cs b/tests/Wasl.Application.Tests/LocalDateTimeInputTests.cs
+new file mode 100644
+index 0000000..3664d99
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/LocalDateTimeInputTests.cs
+@@ -0,0 +1,75 @@
++using AwesomeAssertions;
++
++namespace Wasl.Application.Tests;
++
++public class LocalDateTimeInputTests
++{
++    [Theory]
++    [InlineData("2026-12-30T14:05")]
++    [InlineData("2026-12-30T14:05:00")]
++    [InlineData("2026-12-30T14:05:37")]
++    [InlineData("2026-12-30T14:05:37.123")]
++    [InlineData("2026-12-30 14:05")]
++    [InlineData("  2026-12-30T14:05  ")]
++    public void TryParse_accepts_the_browser_formats_and_drops_seconds(string text)
++    {
++        // Arrange
++        // Act
++        var ok = LocalDateTimeInput.TryParse(text, out var value);
++
++        // Assert
++        ok.Should().BeTrue();
++        value.Should().Be(new DateTime(2026, 12, 30, 14, 5, 0));
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("   ")]
++    [InlineData("30/12/2026 14:05")]
++    [InlineData("2026-13-01T10:00")]
++    [InlineData("n'importe quoi")]
++    public void TryParse_refuses_empty_or_unreadable_text(string? text)
++    {
++        // Arrange
++        // Act
++        var ok = LocalDateTimeInput.TryParse(text, out _);
++
++        // Assert
++        ok.Should().BeFalse();
++    }
++
++    [Fact]
++    public void Format_is_independent_of_the_current_culture()
++    {
++        // Arrange
++        var previous = System.Globalization.CultureInfo.CurrentCulture;
++        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("ar-SA");
++        try
++        {
++            // Act
++            var text = LocalDateTimeInput.Format(new DateTime(2026, 1, 2, 3, 4, 59));
++
++            // Assert
++            text.Should().Be("2026-01-02T03:04");
++        }
++        finally
++        {
++            System.Globalization.CultureInfo.CurrentCulture = previous;
++        }
++    }
++
++    [Fact]
++    public void Format_then_TryParse_round_trips_to_the_minute()
++    {
++        // Arrange
++        var original = new DateTime(2026, 7, 9, 23, 59, 0);
++
++        // Act
++        var ok = LocalDateTimeInput.TryParse(LocalDateTimeInput.Format(original), out var back);
++
++        // Assert
++        ok.Should().BeTrue();
++        back.Should().Be(original);
++    }
++}
+-- 
+2.43.0
+

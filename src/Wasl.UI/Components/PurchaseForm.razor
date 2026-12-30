@@ -24,7 +24,7 @@
 
     <div class="field">
         <label for="when">@L["Purchase_When"]</label>
-        <input id="when" type="datetime-local" @bind="_when" @bind:format="yyyy-MM-ddTHH:mm" />
+        <DateTimeLocalInput Id="when" @bind-Value="_when" />
     </div>
 
     <div class="field">

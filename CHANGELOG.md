@@ -37,4 +37,5 @@ La version courante est définie dans `Directory.Build.props`.
 
 ### Corrigé
 
+- BUG-001 : la date et l'heure choisies à la saisie d'un achat (formulaire complet et saisie rapide) n'étaient pas prises en compte : le champ revenait à la valeur par défaut. Le champ est maintenant lu à part, sans dépendre de la langue de l'appareil (`DateTimeLocalInput`, `LocalDateTimeInput`) ; un texte illisible est signalé au lieu d'être ignoré.
 - Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
