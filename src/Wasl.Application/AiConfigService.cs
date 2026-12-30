@@ -45,6 +45,9 @@ public sealed class AiConfigService(
     /// <summary>La clé est disponible en mémoire pour cette session.</summary>
     public bool IsUnlocked => _sessionKey is not null;
 
+    /// <summary>La clé en clair si elle est déverrouillée, sinon null. Réservé aux appels au fournisseur choisi : ne jamais l'afficher, l'écrire ni l'envoyer ailleurs.</summary>
+    public string? GetUnlockedKey() => _sessionKey;
+
     /// <summary>Copie des réglages actuels (jamais la clé en clair).</summary>
     public async Task<AiSettings> GetAsync(CancellationToken cancellationToken = default) =>
         (await LoadAsync(cancellationToken)).Ai.Copy();

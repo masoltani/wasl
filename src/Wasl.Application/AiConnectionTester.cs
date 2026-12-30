@@ -85,36 +85,38 @@ public sealed class AiConnectionTester(HttpClient http, TimeSpan? timeout = null
 
     internal static HttpRequestMessage BuildRequest(AiSettings settings, string apiKey)
     {
-        var baseUrl = settings.Endpoint!.Trim().TrimEnd('/');
         var model = settings.Model!.Trim();
-
+        var body = new JsonObject { ["model"] = model, ["messages"] = Messages() };
         if (settings.Protocol == AiProtocol.AnthropicMessages)
         {
-            var anthropic = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/messages")
-            {
-                Content = Json(new JsonObject
-                {
-                    ["model"] = model,
-                    ["max_tokens"] = 16,
-                    ["messages"] = Messages(),
-                }),
-            };
-            anthropic.Headers.TryAddWithoutValidation("x-api-key", apiKey);
-            anthropic.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
-            anthropic.Headers.TryAddWithoutValidation("anthropic-dangerous-direct-browser-access", "true");
-            return anthropic;
+            body["max_tokens"] = 16;
         }
 
-        var openAi = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
+        var request = new HttpRequestMessage(HttpMethod.Post, RequestUrl(settings)) { Content = Json(body) };
+        Authenticate(request, settings, apiKey);
+        return request;
+    }
+
+    /// <summary>Adresse de l'appel « conversation » selon le protocole.</summary>
+    internal static string RequestUrl(AiSettings settings)
+    {
+        var baseUrl = settings.Endpoint!.Trim().TrimEnd('/');
+        return settings.Protocol == AiProtocol.AnthropicMessages ? $"{baseUrl}/v1/messages" : $"{baseUrl}/chat/completions";
+    }
+
+    /// <summary>Ajoute la clé dans l'en-tête que le protocole attend. La clé ne va nulle part ailleurs.</summary>
+    internal static void Authenticate(HttpRequestMessage request, AiSettings settings, string apiKey)
+    {
+        if (settings.Protocol == AiProtocol.AnthropicMessages)
         {
-            Content = Json(new JsonObject
-            {
-                ["model"] = model,
-                ["messages"] = Messages(),
-            }),
-        };
-        openAi.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
-        return openAi;
+            request.Headers.TryAddWithoutValidation("x-api-key", apiKey);
+            request.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+            request.Headers.TryAddWithoutValidation("anthropic-dangerous-direct-browser-access", "true");
+        }
+        else
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
+        }
     }
 
     internal static AiTestOutcome Classify(HttpStatusCode status) => (int)status switch
@@ -132,6 +134,6 @@ public sealed class AiConnectionTester(HttpClient http, TimeSpan? timeout = null
         [new JsonObject { ["role"] = "user", ["content"] = "Réponds seulement : ok" }];
 
     // JsonObject s'écrit sans réflexion : sûr même quand l'application est réduite à la publication.
-    private static StringContent Json(JsonObject body) =>
+    internal static StringContent Json(JsonObject body) =>
         new(body.ToJsonString(), Encoding.UTF8, "application/json");
 }

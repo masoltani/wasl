@@ -103,4 +103,19 @@ public class StorageModuleTests
         // Assert
         forbidden.Should().BeEmpty("le module chiffre seulement : il ne lit pas le réseau et n'écrit ni journal ni stockage");
     }
+
+    [Fact]
+    public void The_images_module_exports_resize_and_has_no_external_dependency()
+    {
+        // Arrange
+        var source = File.ReadAllText(Path.Combine(RepoPaths.Root, "src", "Wasl.Client.Web", "wwwroot", "js", "wasl-images.js"));
+
+        // Act
+        var exported = source.Contains("export async function resize(");
+        var forbidden = new[] { "import ", "require(", "fetch(", "XMLHttpRequest", "localStorage" }.Where(source.Contains).ToList();
+
+        // Assert
+        exported.Should().BeTrue("BrowserImageResizer appelle « resize »");
+        forbidden.Should().BeEmpty("l'image ne doit ni quitter l'appareil ni être gardée par ce module");
+    }
 }

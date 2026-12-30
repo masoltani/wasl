@@ -101,4 +101,17 @@ public class DependencyInjectionTests
         // Assert
         cipher.Should().BeOfType<BrowserSecretCipher>();
     }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_the_image_resizer()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var resizer = provider.GetService<IImageResizer>();
+
+        // Assert
+        resizer.Should().BeOfType<BrowserImageResizer>();
+    }
 }

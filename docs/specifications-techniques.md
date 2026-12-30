@@ -210,7 +210,7 @@ L'appel part du navigateur vers le fournisseur choisi, avec la clé de l'utilisa
 
 ### 4.4 Format de sortie
 
-Je retiens le **JSON avec schéma strict** : les tickets sont imbriqués (ticket, lignes, paiements), ce que les sorties structurées gèrent nativement et que CSV ou YAML représentent mal. Le schéma est dérivé des types C# (`JsonSchemaExporter`) : un seul endroit à maintenir.
+Je retiens le **JSON avec schéma strict** : les tickets sont imbriqués (ticket, lignes, paiements), ce que les sorties structurées gèrent nativement et que CSV ou YAML représentent mal. Le schéma est écrit à la main (`ExtractionSchema`) plutôt que dérivé par `JsonSchemaExporter`, pour éviter la réflexion une fois l'application réduite à la publication ; un test vérifie qu'il décrit exactement les propriétés des types (un seul endroit à tenir à jour, avec garde-fou).
 
 Conventions : montants en **centimes entiers**, dates en **ISO 8601**, quantités en décimal ; un champ illisible vaut `null` avec un score de confiance, jamais une valeur inventée.
 
@@ -520,3 +520,16 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Écran** : `/plus/ia` (`AiConfig.razor`), lien depuis « Plus ». Les champs de clé et de phrase secrète sont vidés après enregistrement.
 - **Tests** : `AiEndpointTests`, `AiConnectionTesterTests`, `AiConfigServiceTests`, `BrowserSecretCipherTests`, contrôles statiques du module, et dans Chromium `node tools/secrets-browser-test/run.mjs` (11 contrôles : aller-retour UTF-8, mauvaise phrase, contenu modifié, sel et vecteur aléatoires).
 - **Non couvert** : les appels réels vers les fournisseurs (clé et quota nécessaires) ; à vérifier à la main avec chaque préréglage, en particulier l'accès depuis un navigateur.
+
+## 24. Extraction d'un ticket (US-012)
+
+- **Contrats** (`Wasl.Application`) : `IReceiptExtractor.ExtractAsync(ExtractionImage)` renvoie un `ExtractionResult` (statut, ticket lu, alertes, réponse brute, problèmes, cause réseau, modèle, version du prompt, nombre d'appels). `IImageResizer` est fourni par l'hôte (canvas du navigateur : `BrowserImageResizer` et `wasl-images.js`).
+- **Types lus** : `ExtractedReceipt` (`ticket`, `lignes`, `paiements`), noms JSON français du § 4.4, tout champ nullable. `ExtractedItem.LineTotalCents` = quantité × prix unitaire arrondi − remise.
+- **Prompt et schéma** (`ExtractionSchema`) : prompt fixe en français, schéma strict recopié dedans (tous les champs obligatoires, `null` autorisé, `additionalProperties: false`). `PromptVersion` est à incrémenter à chaque changement du prompt ou du schéma ; elle est renvoyée avec chaque résultat. Le contenu du ticket est déclaré donnée, jamais instruction.
+- **Appel** (`AiReceiptExtractor`) : refus avant tout appel si l'IA n'est pas configurée, si le modèle ne lit pas les images, ou si la clé n'est pas déverrouillée. Compatible OpenAI : image en `image_url` (data URL) et, si déclaré, `response_format: json_schema` strict. Anthropic : image en bloc `image` base 64, `max_tokens` 8192, schéma par le prompt seulement. Délai de 120 s. Une erreur du fournisseur n'est jamais relancée.
+- **Lecture** (`ExtractionParser`) : on isole l'objet entre la première `{` et la dernière `}` (tolère balise de code et phrase autour), puis `System.Text.Json` strict (`UnmappedMemberHandling.Disallow`, nombres stricts). Problèmes bloquants : JSON absent ou invalide, section manquante, date non ISO 8601, montant négatif, quantité nulle ou négative, confiance hors de 0 à 1. Alertes non bloquantes (`ExtractionWarning`) : total absent, aucune ligne, lignes ≠ total (remise globale admise, 2 centimes de tolérance, RG-02), paiements ≠ total, HT + TVA ≠ TTC, ligne incomplète.
+- **Relance** : au plus une, avec la réponse invalide puis la liste des problèmes (l'image n'est pas renvoyée). Au-delà : `InvalidResponse` avec les problèmes et la réponse brute.
+- **Image** : grand côté ramené à 1 600 px (jamais agrandi), JPEG qualité 0,85 sur fond blanc, orientation EXIF appliquée. Aucune image n'est conservée.
+- **Écran** : `/plus/ia/extraction` (`ExtractionTrial.razor`), sans écriture dans l'historique.
+- **Tests** : `ExtractionSchemaTests` (le schéma décrit exactement les types), `ExtractionParserTests`, `AiReceiptExtractorTests` (forme des requêtes, relance unique, erreurs, clé absente des corps), `BrowserImageResizerTests`, contrôles statiques, et dans Chromium `node tools/images-browser-test/run.mjs` (8 contrôles : réduction, hauteur, pas d'agrandissement, transparence, images illisibles).
+- **Non couvert** : la qualité réelle de lecture, mesurée par US-013 sur de vrais tickets ; les PDF (US-018) ; le HEIC sur les navigateurs qui ne le décodent pas.
