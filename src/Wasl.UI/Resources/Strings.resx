@@ -150,8 +150,8 @@
   <data name="Detail_NotFound" xml:space="preserve"><value>Cet achat n'existe pas ou a été supprimé.</value></data>
   <data name="Edit_Title" xml:space="preserve"><value>Modifier l'achat</value></data>
   <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
-  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
-  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
+  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Sans ticket</value></data>
+  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Avec ticket</value></data>
 
   <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
   <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
@@ -256,8 +256,8 @@
   <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
   <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
   <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
-  <data name="Hub_Recent_Manual" xml:space="preserve"><value>saisi</value></data>
-  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>scanné</value></data>
+  <data name="Hub_Recent_Manual" xml:space="preserve"><value>sans ticket</value></data>
+  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>avec ticket</value></data>
   <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
   <data name="Quick_Title" xml:space="preserve"><value>Achat rapide</value></data>
   <data name="Quick_OtherStore" xml:space="preserve"><value>Autre…</value></data>
@@ -375,4 +375,21 @@
   <data name="Trial_Fail_NoKey" xml:space="preserve"><value>Aucune clé n'est enregistrée : saisis-la dans les réglages de l'IA.</value></data>
   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
   <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
+  <data name="Purchase_Error_TicketAmountInvalid" xml:space="preserve"><value>Un montant du ticket (HT, TVA, remise ou fidélité) est négatif ou démesuré.</value></data>
+  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total).</value></data>
+  <data name="Ticket_Title" xml:space="preserve"><value>Informations du ticket</value></data>
+  <data name="Ticket_Hint" xml:space="preserve"><value>Lues sur le ticket. Tu peux les corriger ou les laisser vides.</value></data>
+  <data name="Ticket_Address" xml:space="preserve"><value>Adresse</value></data>
+  <data name="Ticket_City" xml:space="preserve"><value>Ville</value></data>
+  <data name="Ticket_TotalHt" xml:space="preserve"><value>Total HT</value></data>
+  <data name="Ticket_Tax" xml:space="preserve"><value>TVA</value></data>
+  <data name="Ticket_Discount" xml:space="preserve"><value>Remise totale</value></data>
+  <data name="Ticket_Loyalty" xml:space="preserve"><value>Solde de fidélité</value></data>
+  <data name="Ticket_ReadBy" xml:space="preserve"><value>Lu par {0} (prompt version {1})</value></data>
+  <data name="Draft_Title" xml:space="preserve"><value>Relire le ticket</value></data>
+  <data name="Draft_None" xml:space="preserve"><value>Aucun brouillon en cours. Un brouillon se crée depuis l'essai d'extraction et disparaît quand tu fermes l'application.</value></data>
+  <data name="Draft_Intro" xml:space="preserve"><value>Voici ce que l'IA a lu. Relis, corrige, puis enregistre : tant que tu n'as pas enregistré, rien n'est compté dans ton historique.</value></data>
+  <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
+  <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
+  <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
 </root>

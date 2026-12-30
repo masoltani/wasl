@@ -120,6 +120,38 @@
         }
     </fieldset>
 
+    @if (_hasTicket)
+    {
+        <fieldset class="field">
+            <legend>@L["Ticket_Title"]</legend>
+            <p class="muted">@L["Ticket_Hint"]</p>
+            <div class="field">
+                <label for="ticket-address">@L["Ticket_Address"]</label>
+                <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
+            </div>
+            <div class="field">
+                <label for="ticket-city">@L["Ticket_City"]</label>
+                <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
+            </div>
+            <div class="field">
+                <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
+                <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
+            </div>
+            <div class="field">
+                <label for="ticket-tax">@L["Ticket_Tax"]</label>
+                <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
+            </div>
+            <div class="field">
+                <label for="ticket-discount">@L["Ticket_Discount"]</label>
+                <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
+            </div>
+            <div class="field">
+                <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
+                <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
+            </div>
+        </fieldset>
+    }
+
     <button type="submit" class="button">@L["Purchase_Save"]</button>
 </form>
 
@@ -154,6 +186,10 @@
     [Parameter]
     public Receipt? Initial { get; set; }
 
+    /// <summary>Brouillon issu d'un ticket (US-014) : préremplit le formulaire, comme <see cref="Initial"/>, avec les informations du ticket.</summary>
+    [Parameter]
+    public ReceiptDraft? Draft { get; set; }
+
     /// <summary>Enregistre la saisie (création ou modification, selon la page).</summary>
     [Parameter, EditorRequired]
     public Func<RecordPurchaseCommand, Task<RecordPurchaseResult>> Submit { get; set; } = default!;
@@ -170,6 +206,16 @@
     private IReadOnlyList<string> _knownStores = [];
     private IReadOnlyList<ReceiptError> _errors = [];
     private string? _savedMessage;
+
+    private bool _hasTicket;
+    private string? _ticketAddress;
+    private string? _ticketCity;
+    private decimal? _ticketExcludingTax;
+    private decimal? _ticketTax;
+    private decimal? _ticketDiscount;
+    private decimal? _ticketLoyalty;
+    private string? _ticketModel;
+    private string? _ticketPromptVersion;
 
     protected override async Task OnInitializedAsync()
     {
@@ -190,12 +236,56 @@
                 Warranty = item.TwoYearWarranty,
             }));
         }
+        else if (Draft is { } draft)
+        {
+            _store = draft.StoreName;
+            _when = draft.LocalDateTime;
+            _amount = draft.Amount;
+            _payments.AddRange(draft.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.Amount }));
+            _items.AddRange(draft.Items.Select(item => new ItemRow
+            {
+                Name = item.Name,
+                Quantity = item.Quantity,
+                UnitPrice = item.UnitPrice,
+                Discount = item.Discount,
+                Loyalty = item.LoyaltyGain,
+                MealVoucher = item.MealVoucherEligible,
+                Warranty = item.TwoYearWarranty,
+            }));
+            LoadTicket(draft.Ticket);
+        }
         else
         {
             _when = NowLocalToMinute();
         }
 
+        if (Initial?.Ticket is { } details)
+        {
+            LoadTicket(new TicketInput(
+                details.Address,
+                details.City,
+                details.TotalExcludingTaxCents / 100m,
+                details.TaxCents / 100m,
+                details.TotalDiscountCents / 100m,
+                details.LoyaltyBalanceCents / 100m,
+                details.Model,
+                details.PromptVersion));
+        }
+
         _knownStores = await Purchases.KnownStoresAsync();
+    }
+
+    private void LoadTicket(TicketInput ticket)
+    {
+        _hasTicket = true;
+        _ticketAddress = ticket.Address;
+        _ticketCity = ticket.City;
+        _ticketExcludingTax = ticket.TotalExcludingTax;
+        _ticketTax = ticket.Tax;
+        _ticketDiscount = ticket.TotalDiscount;
+        _ticketLoyalty = ticket.LoyaltyBalance;
+        _ticketModel = ticket.Model;
+        _ticketPromptVersion = ticket.PromptVersion;
     }
 
     private DateTime NowLocalToMinute()
@@ -226,14 +316,17 @@
             _when,
             _amount,
             _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList(),
-            _items.Select(row => row.ToInput()).ToList());
+            _items.Select(row => row.ToInput()).ToList(),
+            _hasTicket
+                ? new TicketInput(_ticketAddress, _ticketCity, _ticketExcludingTax, _ticketTax, _ticketDiscount, _ticketLoyalty, _ticketModel, _ticketPromptVersion)
+                : null);
 
         var result = await Submit(command);
         _errors = result.Errors;
 
         if (result.Receipt is { } receipt)
         {
-            if (Initial is null)
+            if (Initial is null && Draft is null)
             {
                 _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
                 _store = null;

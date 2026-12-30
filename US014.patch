@@ -1,0 +1,1124 @@
+From 9b5a441c1d08941c1a4d79717ac8aa4f32ec6cac Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 13:25:29 +0000
+Subject: [PATCH] =?UTF-8?q?US-014=20:=20cr=C3=A9er=20un=20achat=20=C3=A0?=
+ =?UTF-8?q?=20partir=20de=20l'extraction?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Brouillon prérempli (ReceiptDraft) sur /achats/brouillon, informations du ticket
+(TicketDetails), avertissement de doublon (RG-01), achat « avec ticket ».
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  10 ++
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/DependencyInjection.cs   |   1 +
+ src/Wasl.Application/PurchaseService.cs       |  57 +++++-
+ src/Wasl.Application/ReceiptDraft.cs          | 118 ++++++++++++
+ src/Wasl.Domain/Receipt.cs                    |   3 +
+ src/Wasl.Domain/ReceiptError.cs               |   6 +
+ src/Wasl.Domain/ReceiptRules.cs               |   7 +
+ src/Wasl.Domain/TicketDetails.cs              |  30 ++++
+ src/Wasl.UI/Components/PurchaseForm.razor     |  97 +++++++++-
+ src/Wasl.UI/Components/ReceiptErrors.razor    |   2 +
+ src/Wasl.UI/Pages/ExtractionTrial.razor       |  15 ++
+ src/Wasl.UI/Pages/PurchaseDetail.razor        |  32 ++++
+ src/Wasl.UI/Pages/ReceiptDraftPage.razor      |  70 ++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  25 ++-
+ .../PurchaseServiceTicketTests.cs             | 170 ++++++++++++++++++
+ .../ReceiptDraftTests.cs                      | 122 +++++++++++++
+ tests/Wasl.Domain.Tests/ReceiptRulesTests.cs  |  16 ++
+ 20 files changed, 777 insertions(+), 9 deletions(-)
+ create mode 100644 src/Wasl.Application/ReceiptDraft.cs
+ create mode 100644 src/Wasl.Domain/TicketDetails.cs
+ create mode 100644 src/Wasl.UI/Pages/ReceiptDraftPage.razor
+ create mode 100644 tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
+ create mode 100644 tests/Wasl.Application.Tests/ReceiptDraftTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e3339fe..59c7ce8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Créer un achat à partir de l'extraction (US-014) : après la lecture d'un ticket, « Créer un achat à partir de ce résultat » ouvre un brouillon prérempli que tu corriges (en-tête, lignes, paiements, adresse, HT, TVA, remise, fidélité) avec les totaux recalculés. Rien n'est compté avant « Enregistrer » ; tu peux abandonner le brouillon. Un achat identique déjà présent est signalé. L'achat enregistré est « Avec ticket ». `ReceiptDraft`, `TicketDetails`, `PurchaseService.FindDuplicateAsync`.
+ - Mesure de la qualité d'extraction (US-013) : un outil à lancer à la main compare la lecture de l'IA à une saisie de référence sur tes vrais tickets, pour deux ou trois modèles, et mesure lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket. Guide : `docs/mesure-extraction.md`. L'essai d'extraction affiche aussi les jetons consommés.
+ - Extraire les données d'un ticket (US-012) : « Plus » > Intelligence artificielle > Essayer l'extraction. Tu choisis une photo, elle est réduite sur ton appareil puis lue par ton IA, et tu vois ce qu'elle a compris (enseigne, date, totaux, articles, paiements, fidélité) avec des alertes si les montants ne collent pas. Une réponse inexploitable est redemandée une seule fois. Rien n'est ajouté à ton historique. `AiReceiptExtractor`, `ExtractionParser`, `ExtractionSchema`, module `wasl-images.js` (contrôle : `tools/images-browser-test/run.mjs`).
+ - Configurer mon IA (US-011) : « Plus » > Intelligence artificielle. Tu choisis ton fournisseur (préréglages ou adresse libre), ton modèle et ses capacités, et tu saisis ta clé : elle est chiffrée sur ton appareil avec une phrase secrète et ne s'affiche plus jamais. Un bouton teste la connexion et explique l'échec (clé refusée, quota, modèle introuvable, réseau ou accès navigateur refusé). Tu peux modifier ou supprimer la clé à tout moment. `AiConfigService`, `AiConnectionTester`, `BrowserSecretCipher`, module `wasl-secrets.js` (contrôle : `tools/secrets-browser-test/run.mjs`).
+diff --git a/README.md b/README.md
+index 1f499e9..7bc22fe 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-013 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-014 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index ff870c9..719363f 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -542,3 +542,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Seuil de décision (proposé, à confirmer après la première mesure)** : au moins **90 % de lignes exactes** et moins de **2 minutes par ticket** en moyenne (`BenchmarkThresholds`). Si aucun modèle n'atteint le seuil, on ne bâtit pas la suite sur l'extraction telle quelle : autre modèle ou autre prompt (`PromptVersion`), puis nouvelle mesure.
+ - **Résultat de la première mesure** : à noter ici une fois faite (modèles comparés, date, version du prompt, taux, durée, coût) ; le modèle conseillé par défaut s'en déduit.
+ - **Limites** : l'outil envoie les images telles quelles (à réduire à 1 600 px avant) ; les tarifs sont ceux que l'on saisit ; la qualité sur le jeu de test ne garantit pas celle sur tous les tickets.
++
++## 26. Créer un achat à partir de l'extraction (US-014)
++
++- **Brouillon** : `ReceiptDraft.From(ExtractedReceipt, modèle, version du prompt, horloge)` produit les valeurs du formulaire de saisie détaillée (euros). Champ illisible : vide ; date illisible : minute courante ; quantité illisible : 1 ; remise nulle ignorée ; heure = celle imprimée, sans conversion. `PaymentMethods.FromLabel` rapproche le libellé (accents et casse ignorés, par mots entiers) de titre-restaurant, espèces, carte ou autre. `ReceiptDraftStore` (singleton) garde le brouillon en mémoire : perdu au rechargement, jamais écrit en stockage (RG-14). La persistance du brouillon n'est pas faite.
++- **Données** : `Receipt.Ticket` (`TicketDetails`, tous champs nullables) : adresse, ville, total HT, TVA, remise totale, solde de fidélité (centimes), modèle, version du prompt. Un achat avec `Ticket` est `ReceiptSource.Scanned` (« Avec ticket »). Le document `receipts` gagne le champ `ticket` : la sauvegarde le copie tel quel, sans changement de version de format ni migration (un ancien achat n'a simplement pas le champ).
++- **Service** : `RecordPurchaseCommand` gagne `Ticket` et `CheckDuplicate`. Montant de ticket négatif ou supérieur à `Money.MaxTotalCents` : `TicketAmountInvalid`. À la modification, un `Ticket` nul conserve celui de l'achat et la source ne change pas.
++- **Doublon (RG-01)** : `FindDuplicateAsync` cherche un achat actif d'identifiant différent, même enseigne normalisée, même minute UTC et même total. Avec `CheckDuplicate`, l'enregistrement renvoie `PossibleDuplicate` sans rien écrire ; l'écran prévient une fois, un second clic enregistre.
++- **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
++- **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
++- **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), conservation de l'original (US-019), alertes d'incohérence dans le formulaire (US-015, US-016).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 161573d..a474634 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -401,6 +401,8 @@ Critères d'acceptation :
+ - Rien n'est compté dans l'historique tant que je n'ai pas validé ; je peux abandonner le brouillon.
+ - L'achat enregistré est marqué « avec ticket ».
+ 
++Statut : **fait dans la solution fournie.** Choix : le brouillon s'ouvre sur `/achats/brouillon`, avec le formulaire de saisie détaillée (US-007) prérempli ; pour l'instant on y arrive depuis « Plus » > Intelligence artificielle > Essayer l'extraction > « Créer un achat à partir de ce résultat » (les tuiles Scanner et Importer de l'accueil de l'ajout viendront avec US-017 et US-018). Ce qui est illisible reste vide ; une date illisible vaut « maintenant », une quantité illisible vaut 1, et le moyen de paiement imprimé est rapproché de carte, espèces, titre-restaurant ou autre. Les informations propres au ticket (adresse, ville, total HT, TVA, remise totale, solde de fidélité, modèle et version du prompt) sont modifiables dans le formulaire et affichées dans le détail de l'achat. Les totaux et l'écart se recalculent à chaque correction. Le brouillon n'est gardé qu'en mémoire (perdu au rechargement) et rien n'entre dans l'historique avant « Enregistrer » (RG-14) ; « Abandonner le brouillon » le supprime. Si un achat actif de même enseigne, même minute et même total existe déjà (RG-01), le premier « Enregistrer » prévient ; un second clic le garde quand même. L'achat enregistré est « Avec ticket ».
++
+ ### US-015 — Être averti quand le ticket est incohérent
+ 
+ En tant qu'utilisateur, je veux être averti quand les montants ne concordent pas afin d'éviter des statistiques fausses.
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index 9a7845c..8a0335c 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -14,6 +14,7 @@ public static class DependencyInjection
+         services.AddSingleton<SpendingService>();
+         services.AddSingleton(provider => new AiConnectionTester(provider.GetService<HttpClient>() ?? new HttpClient()));
+         services.AddSingleton<AiConfigService>();
++        services.AddSingleton<ReceiptDraftStore>();
+         services.AddSingleton<IReceiptExtractor>(provider => new AiReceiptExtractor(
+             provider.GetRequiredService<AiConfigService>(), provider.GetService<HttpClient>() ?? new HttpClient()));
+         return services;
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index f2256dc..8207c7b 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -43,18 +43,33 @@ public sealed record ItemInput(
+     }
+ }
+ 
++/// <summary>Informations lues sur un ticket (US-014). Montants en euros ; un champ vide vaut null.</summary>
++public sealed record TicketInput(
++    string? Address,
++    string? City,
++    decimal? TotalExcludingTax,
++    decimal? Tax,
++    decimal? TotalDiscount,
++    decimal? LoyaltyBalance,
++    string? Model,
++    string? PromptVersion);
++
+ /// <summary>Saisie d'un achat, telle que le formulaire la fournit.</summary>
+ /// <param name="StoreName">Enseigne, texte libre.</param>
+ /// <param name="LocalDateTime">Date et heure choisies, à l'heure locale de l'appareil.</param>
+ /// <param name="Amount">Total TTC en euros ; null si le champ est vide.</param>
+ /// <param name="Payments">Moyens de paiement, éventuellement aucun.</param>
+ /// <param name="Items">Lignes de l'achat, éventuellement aucune (null vaut aucune).</param>
++/// <param name="Ticket">Informations lues sur un ticket. Renseignées : l'achat est « avec ticket » ; null : saisi sans ticket (ou, à la modification, informations du ticket inchangées).</param>
++/// <param name="CheckDuplicate">Refuse l'enregistrement d'un achat identique à un achat existant (RG-01) en renvoyant <see cref="ReceiptError.PossibleDuplicate"/>.</param>
+ public sealed record RecordPurchaseCommand(
+     string? StoreName,
+     DateTime LocalDateTime,
+     decimal? Amount,
+     IReadOnlyList<PaymentInput> Payments,
+-    IReadOnlyList<ItemInput>? Items = null);
++    IReadOnlyList<ItemInput>? Items = null,
++    TicketInput? Ticket = null,
++    bool CheckDuplicate = false);
+ 
+ /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
+ public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
+@@ -92,6 +107,11 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             return new RecordPurchaseResult(null, errors);
+         }
+ 
++        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is not null)
++        {
++            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate]);
++        }
++
+         await receipts.AddAsync(candidate, cancellationToken);
+         return new RecordPurchaseResult(candidate, errors);
+     }
+@@ -117,6 +137,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+         existing.TotalCents = candidate.TotalCents;
+         existing.Payments = candidate.Payments;
+         existing.Items = candidate.Items;
++        existing.Ticket = candidate.Ticket ?? existing.Ticket;
+         await receipts.UpdateAsync(existing, cancellationToken);
+         return new RecordPurchaseResult(existing, errors);
+     }
+@@ -177,12 +198,44 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             StoreName = NormalizeName(command.StoreName),
+             PurchasedAt = ToUtc(command.LocalDateTime),
+             TotalCents = totalCents,
+-            Source = ReceiptSource.Manual,
++            Source = command.Ticket is null ? ReceiptSource.Manual : ReceiptSource.Scanned,
+             Payments = BuildPayments(command.Payments, totalCents),
+             Items = BuildItems(command.Items),
++            Ticket = command.Ticket is { } ticket ? BuildTicket(ticket) : null,
+         };
+     }
+ 
++    private static TicketDetails BuildTicket(TicketInput ticket) => new()
++    {
++        Address = NormalizeOptional(ticket.Address),
++        City = NormalizeOptional(ticket.City),
++        TotalExcludingTaxCents = ToCents(ticket.TotalExcludingTax),
++        TaxCents = ToCents(ticket.Tax),
++        TotalDiscountCents = ToCents(ticket.TotalDiscount),
++        LoyaltyBalanceCents = ToCents(ticket.LoyaltyBalance),
++        Model = NormalizeOptional(ticket.Model),
++        PromptVersion = NormalizeOptional(ticket.PromptVersion),
++    };
++
++    private static long? ToCents(decimal? euros) => euros is { } value ? Money.ToCents(value) : null;
++
++    private static string? NormalizeOptional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
++
++    /// <summary>
++    /// Achat actif de même enseigne (accents et casse ignorés), à la même minute et pour le même total (RG-01), ou null.
++    /// </summary>
++    public async Task<Receipt?> FindDuplicateAsync(Receipt candidate, CancellationToken cancellationToken = default)
++    {
++        var store = TextSearch.Normalize(candidate.StoreName);
++        var minute = candidate.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute;
++        var all = await receipts.ListAsync(cancellationToken);
++        return all.FirstOrDefault(receipt =>
++            receipt.Id != candidate.Id
++            && receipt.TotalCents == candidate.TotalCents
++            && receipt.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute == minute
++            && TextSearch.Normalize(receipt.StoreName) == store);
++    }
++
+     /// <summary>
+     /// Articles déjà saisis dont le nom contient tous les mots tapés (sans tenir compte des accents ni de la casse).
+     /// Ordre : nom qui commence par la recherche, puis article déjà acheté dans cette enseigne, puis le plus fréquent, puis le plus récent.
+diff --git a/src/Wasl.Application/ReceiptDraft.cs b/src/Wasl.Application/ReceiptDraft.cs
+new file mode 100644
+index 0000000..f8c6465
+--- /dev/null
++++ b/src/Wasl.Application/ReceiptDraft.cs
+@@ -0,0 +1,118 @@
++using System.Globalization;
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>
++/// Brouillon d'achat issu de la lecture d'un ticket (US-014). Ce n'est pas encore un achat : rien n'entre dans l'historique
++/// tant que l'utilisateur n'a pas relu, corrigé puis enregistré (RG-14). Les valeurs sont celles du formulaire de saisie détaillée.
++/// </summary>
++public sealed record ReceiptDraft(
++    string? StoreName,
++    DateTime LocalDateTime,
++    decimal? Amount,
++    IReadOnlyList<PaymentInput> Payments,
++    IReadOnlyList<ItemInput> Items,
++    TicketInput Ticket)
++{
++    /// <summary>
++    /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.
++    /// Exceptions pour que le formulaire soit utilisable : la date vaut « maintenant » si elle est illisible, et une quantité illisible vaut 1.
++    /// L'heure est celle imprimée sur le ticket, sans conversion de fuseau.
++    /// </summary>
++    public static ReceiptDraft From(ExtractedReceipt extracted, string? model, string? promptVersion, TimeProvider clock)
++    {
++        var header = extracted.Header ?? new ExtractedHeader();
++
++        var payments = (extracted.Payments ?? [])
++            .Where(payment => payment is not null)
++            .Select(payment => new PaymentInput(PaymentMethods.FromLabel(payment.Method), Euros(payment.AmountCents)))
++            .ToList();
++
++        var items = (extracted.Items ?? [])
++            .Where(item => item is not null)
++            .Select(item => new ItemInput(
++                string.IsNullOrWhiteSpace(item.TechnicalName) ? null : item.TechnicalName.Trim(),
++                item.Quantity ?? 1m,
++                Euros(item.UnitPriceCents),
++                item.DiscountCents is > 0 ? Euros(item.DiscountCents) : null,
++                item.MealVoucherEligible ?? false,
++                Euros(item.LoyaltyGainCents),
++                item.TwoYearWarranty ?? false))
++            .ToList();
++
++        var ticket = new TicketInput(
++            header.Address,
++            header.City,
++            Euros(header.TotalExcludingTaxCents),
++            Euros(header.TaxCents),
++            Euros(header.TotalDiscountCents),
++            Euros(header.LoyaltyBalanceCents),
++            model,
++            promptVersion);
++
++        return new ReceiptDraft(
++            string.IsNullOrWhiteSpace(header.Store) ? null : header.Store.Trim(),
++            ReadMinute(header.PurchasedAt) ?? NowToMinute(clock),
++            Euros(header.TotalCents),
++            payments,
++            items,
++            ticket);
++    }
++
++    private static decimal? Euros(long? cents) => cents is { } value ? value / 100m : null;
++
++    private static DateTime? ReadMinute(string? text)
++    {
++        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsed))
++        {
++            return null;
++        }
++
++        var clock = parsed.DateTime;
++        return new DateTime(clock.Year, clock.Month, clock.Day, clock.Hour, clock.Minute, 0, DateTimeKind.Unspecified);
++    }
++
++    private static DateTime NowToMinute(TimeProvider clock)
++    {
++        var now = clock.GetLocalNow().DateTime;
++        return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
++    }
++}
++
++/// <summary>Brouillon en cours, gardé en mémoire entre l'écran d'extraction et l'écran de relecture. Perdu au rechargement de l'application.</summary>
++public sealed class ReceiptDraftStore
++{
++    public ReceiptDraft? Current { get; private set; }
++
++    public void Set(ReceiptDraft draft) => Current = draft;
++
++    public void Clear() => Current = null;
++}
++
++/// <summary>Reconnaissance du moyen de paiement imprimé sur un ticket.</summary>
++public static class PaymentMethods
++{
++    private static readonly string[] MealVoucherWords = ["titre", "titres", "restaurant", "resto", "tr", "swile", "edenred", "conecs"];
++    private static readonly string[] CashWords = ["espece", "especes", "cash", "liquide"];
++    private static readonly string[] CardWords = ["cb", "carte", "visa", "mastercard", "maestro", "bancaire", "contactless"];
++
++    /// <summary>« Titre-restaurant » donne un titre-restaurant, « Espèces » du liquide, « CB » ou « Carte bancaire » une carte ; le reste est « autre ».</summary>
++    public static PaymentMethod FromLabel(string? label)
++    {
++        var words = TextSearch.Normalize(label)
++            .Split(new[] { ' ', '-', '_', '/', '.', ',', '\'', '\u2019' }, StringSplitOptions.RemoveEmptyEntries);
++
++        if (words.Any(word => MealVoucherWords.Contains(word)))
++        {
++            return PaymentMethod.MealVoucher;
++        }
++
++        if (words.Any(word => CashWords.Contains(word)))
++        {
++            return PaymentMethod.Cash;
++        }
++
++        return words.Any(word => CardWords.Contains(word)) ? PaymentMethod.Card : PaymentMethod.Other;
++    }
++}
+diff --git a/src/Wasl.Domain/Receipt.cs b/src/Wasl.Domain/Receipt.cs
+index b122791..da1021e 100644
+--- a/src/Wasl.Domain/Receipt.cs
++++ b/src/Wasl.Domain/Receipt.cs
+@@ -16,6 +16,9 @@ public sealed class Receipt : Entity
+ 
+     public ReceiptSource Source { get; set; } = ReceiptSource.Manual;
+ 
++    /// <summary>Informations lues sur le ticket ; null pour un achat saisi sans ticket.</summary>
++    public TicketDetails? Ticket { get; set; }
++
+     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
+     public List<Payment> Payments { get; set; } = [];
+ 
+diff --git a/src/Wasl.Domain/ReceiptError.cs b/src/Wasl.Domain/ReceiptError.cs
+index 2fce532..366295d 100644
+--- a/src/Wasl.Domain/ReceiptError.cs
++++ b/src/Wasl.Domain/ReceiptError.cs
+@@ -23,4 +23,10 @@ public enum ReceiptError
+     ItemDiscountInvalid,
+     ItemLoyaltyNegative,
+     ItemTooLarge,
++
++    /// <summary>Un montant du ticket (HT, TVA, remise totale, fidélité) est négatif ou démesuré.</summary>
++    TicketAmountInvalid,
++
++    /// <summary>Un achat identique (enseigne, date et heure, total) existe déjà (RG-01). Demandé seulement à l'enregistrement d'un ticket.</summary>
++    PossibleDuplicate,
+ }
+diff --git a/src/Wasl.Domain/ReceiptRules.cs b/src/Wasl.Domain/ReceiptRules.cs
+index 1328289..238e8ca 100644
+--- a/src/Wasl.Domain/ReceiptRules.cs
++++ b/src/Wasl.Domain/ReceiptRules.cs
+@@ -38,6 +38,13 @@ public static class ReceiptRules
+ 
+         ValidateItems(receipt.Items, errors);
+ 
++        if (receipt.Ticket is { } ticket
++            && new[] { ticket.TotalExcludingTaxCents, ticket.TaxCents, ticket.TotalDiscountCents, ticket.LoyaltyBalanceCents }
++                .Any(amount => amount < 0 || amount > Money.MaxTotalCents))
++        {
++            errors.Add(ReceiptError.TicketAmountInvalid);
++        }
++
+         return errors;
+     }
+ 
+diff --git a/src/Wasl.Domain/TicketDetails.cs b/src/Wasl.Domain/TicketDetails.cs
+new file mode 100644
+index 0000000..7a213d1
+--- /dev/null
++++ b/src/Wasl.Domain/TicketDetails.cs
+@@ -0,0 +1,30 @@
++namespace Wasl.Domain;
++
++/// <summary>
++/// Informations lues sur un ticket de caisse, en plus des champs communs à tous les achats (US-014).
++/// Présentes seulement pour un achat « avec ticket » ; un achat saisi sans ticket n'en a pas.
++/// </summary>
++public sealed class TicketDetails
++{
++    public string? Address { get; set; }
++
++    public string? City { get; set; }
++
++    /// <summary>Total hors taxes, en centimes.</summary>
++    public long? TotalExcludingTaxCents { get; set; }
++
++    /// <summary>Total de TVA, en centimes.</summary>
++    public long? TaxCents { get; set; }
++
++    /// <summary>Remise sur l'ensemble du ticket, en centimes.</summary>
++    public long? TotalDiscountCents { get; set; }
++
++    /// <summary>Nouveau solde de la cagnotte ou de la carte de fidélité, en centimes.</summary>
++    public long? LoyaltyBalanceCents { get; set; }
++
++    /// <summary>Modèle d'IA qui a lu le ticket, pour juger la qualité plus tard.</summary>
++    public string? Model { get; set; }
++
++    /// <summary>Version du prompt utilisée pour cette lecture.</summary>
++    public string? PromptVersion { get; set; }
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index e026955..86c8088 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -120,6 +120,38 @@
+         }
+     </fieldset>
+ 
++    @if (_hasTicket)
++    {
++        <fieldset class="field">
++            <legend>@L["Ticket_Title"]</legend>
++            <p class="muted">@L["Ticket_Hint"]</p>
++            <div class="field">
++                <label for="ticket-address">@L["Ticket_Address"]</label>
++                <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
++            </div>
++            <div class="field">
++                <label for="ticket-city">@L["Ticket_City"]</label>
++                <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
++            </div>
++            <div class="field">
++                <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
++                <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
++            </div>
++            <div class="field">
++                <label for="ticket-tax">@L["Ticket_Tax"]</label>
++                <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
++            </div>
++            <div class="field">
++                <label for="ticket-discount">@L["Ticket_Discount"]</label>
++                <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
++            </div>
++            <div class="field">
++                <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
++                <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
++            </div>
++        </fieldset>
++    }
++
+     <button type="submit" class="button">@L["Purchase_Save"]</button>
+ </form>
+ 
+@@ -154,6 +186,10 @@
+     [Parameter]
+     public Receipt? Initial { get; set; }
+ 
++    /// <summary>Brouillon issu d'un ticket (US-014) : préremplit le formulaire, comme <see cref="Initial"/>, avec les informations du ticket.</summary>
++    [Parameter]
++    public ReceiptDraft? Draft { get; set; }
++
+     /// <summary>Enregistre la saisie (création ou modification, selon la page).</summary>
+     [Parameter, EditorRequired]
+     public Func<RecordPurchaseCommand, Task<RecordPurchaseResult>> Submit { get; set; } = default!;
+@@ -171,6 +207,16 @@
+     private IReadOnlyList<ReceiptError> _errors = [];
+     private string? _savedMessage;
+ 
++    private bool _hasTicket;
++    private string? _ticketAddress;
++    private string? _ticketCity;
++    private decimal? _ticketExcludingTax;
++    private decimal? _ticketTax;
++    private decimal? _ticketDiscount;
++    private decimal? _ticketLoyalty;
++    private string? _ticketModel;
++    private string? _ticketPromptVersion;
++
+     protected override async Task OnInitializedAsync()
+     {
+         if (Initial is { } receipt)
+@@ -190,14 +236,58 @@
+                 Warranty = item.TwoYearWarranty,
+             }));
+         }
++        else if (Draft is { } draft)
++        {
++            _store = draft.StoreName;
++            _when = draft.LocalDateTime;
++            _amount = draft.Amount;
++            _payments.AddRange(draft.Payments.Select(payment => new PaymentRow { Method = payment.Method, Amount = payment.Amount }));
++            _items.AddRange(draft.Items.Select(item => new ItemRow
++            {
++                Name = item.Name,
++                Quantity = item.Quantity,
++                UnitPrice = item.UnitPrice,
++                Discount = item.Discount,
++                Loyalty = item.LoyaltyGain,
++                MealVoucher = item.MealVoucherEligible,
++                Warranty = item.TwoYearWarranty,
++            }));
++            LoadTicket(draft.Ticket);
++        }
+         else
+         {
+             _when = NowLocalToMinute();
+         }
+ 
++        if (Initial?.Ticket is { } details)
++        {
++            LoadTicket(new TicketInput(
++                details.Address,
++                details.City,
++                details.TotalExcludingTaxCents / 100m,
++                details.TaxCents / 100m,
++                details.TotalDiscountCents / 100m,
++                details.LoyaltyBalanceCents / 100m,
++                details.Model,
++                details.PromptVersion));
++        }
++
+         _knownStores = await Purchases.KnownStoresAsync();
+     }
+ 
++    private void LoadTicket(TicketInput ticket)
++    {
++        _hasTicket = true;
++        _ticketAddress = ticket.Address;
++        _ticketCity = ticket.City;
++        _ticketExcludingTax = ticket.TotalExcludingTax;
++        _ticketTax = ticket.Tax;
++        _ticketDiscount = ticket.TotalDiscount;
++        _ticketLoyalty = ticket.LoyaltyBalance;
++        _ticketModel = ticket.Model;
++        _ticketPromptVersion = ticket.PromptVersion;
++    }
++
+     private DateTime NowLocalToMinute()
+     {
+         var now = Clock.GetLocalNow().DateTime;
+@@ -226,14 +316,17 @@
+             _when,
+             _amount,
+             _payments.Select(row => new PaymentInput(row.Method, row.Amount)).ToList(),
+-            _items.Select(row => row.ToInput()).ToList());
++            _items.Select(row => row.ToInput()).ToList(),
++            _hasTicket
++                ? new TicketInput(_ticketAddress, _ticketCity, _ticketExcludingTax, _ticketTax, _ticketDiscount, _ticketLoyalty, _ticketModel, _ticketPromptVersion)
++                : null);
+ 
+         var result = await Submit(command);
+         _errors = result.Errors;
+ 
+         if (result.Receipt is { } receipt)
+         {
+-            if (Initial is null)
++            if (Initial is null && Draft is null)
+             {
+                 _savedMessage = string.Format(L["Purchase_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
+                 _store = null;
+diff --git a/src/Wasl.UI/Components/ReceiptErrors.razor b/src/Wasl.UI/Components/ReceiptErrors.razor
+index 8bbbfd7..236c25e 100644
+--- a/src/Wasl.UI/Components/ReceiptErrors.razor
++++ b/src/Wasl.UI/Components/ReceiptErrors.razor
+@@ -29,6 +29,8 @@
+         ReceiptError.ItemDiscountInvalid => L["Purchase_Error_ItemDiscountInvalid"].Value,
+         ReceiptError.ItemLoyaltyNegative => L["Purchase_Error_ItemLoyaltyNegative"].Value,
+         ReceiptError.ItemTooLarge => L["Purchase_Error_ItemTooLarge"].Value,
++        ReceiptError.TicketAmountInvalid => L["Purchase_Error_TicketAmountInvalid"].Value,
++        ReceiptError.PossibleDuplicate => L["Purchase_Error_PossibleDuplicate"].Value,
+         _ => L["Purchase_Error_PaymentsDifferFromTotal"].Value,
+     };
+ }
+diff --git a/src/Wasl.UI/Pages/ExtractionTrial.razor b/src/Wasl.UI/Pages/ExtractionTrial.razor
+index 5b30cdc..e993890 100644
+--- a/src/Wasl.UI/Pages/ExtractionTrial.razor
++++ b/src/Wasl.UI/Pages/ExtractionTrial.razor
+@@ -4,6 +4,9 @@
+ @inject AiConfigService Config
+ @inject IReceiptExtractor Extractor
+ @inject IImageResizer Resizer
++@inject ReceiptDraftStore Drafts
++@inject TimeProvider Clock
++@inject NavigationManager Navigation
+ 
+ <PageTitle>@L["Trial_Title"] · @L["App_Name"]</PageTitle>
+ 
+@@ -47,6 +50,7 @@
+     {
+         <h2>@L["Trial_Result"]</h2>
+         <p class="notice">@L["Trial_Draft"]</p>
++        <p><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></p>
+         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
+         @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
+         {
+@@ -157,6 +161,17 @@
+     private string? _preview;
+     private ExtractionResult? _result;
+ 
++    private void CreateDraft(ExtractionResult result)
++    {
++        if (result.Receipt is null)
++        {
++            return;
++        }
++
++        Drafts.Set(ReceiptDraft.From(result.Receipt, result.Model, result.PromptVersion, Clock));
++        Navigation.NavigateTo("achats/brouillon");
++    }
++
+     private string Show(string? value) => string.IsNullOrWhiteSpace(value) ? L["Trial_Unreadable"].Value : value;
+ 
+     private string Cents(long? value) => value is { } cents ? Money.Format(cents) : L["Trial_Unreadable"].Value;
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index 503bc8a..f15eabb 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -94,6 +94,38 @@
+                     </p>
+                 }
+             </dd>
++            @if (_receipt.Ticket is { } ticket)
++            {
++                <dt>@L["Ticket_Title"]</dt>
++                <dd>
++                    <ul class="plain">
++                        @if (!string.IsNullOrWhiteSpace(ticket.Address) || !string.IsNullOrWhiteSpace(ticket.City))
++                        {
++                            <li>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</li>
++                        }
++                        @if (ticket.TotalExcludingTaxCents is { } excludingTax)
++                        {
++                            <li>@L["Ticket_TotalHt"] : @Money.Format(excludingTax)</li>
++                        }
++                        @if (ticket.TaxCents is { } tax)
++                        {
++                            <li>@L["Ticket_Tax"] : @Money.Format(tax)</li>
++                        }
++                        @if (ticket.TotalDiscountCents is { } discount)
++                        {
++                            <li>@L["Ticket_Discount"] : @Money.Format(discount)</li>
++                        }
++                        @if (ticket.LoyaltyBalanceCents is { } loyalty)
++                        {
++                            <li>@L["Ticket_Loyalty"] : @Money.Format(loyalty)</li>
++                        }
++                        @if (!string.IsNullOrWhiteSpace(ticket.Model))
++                        {
++                            <li class="muted">@string.Format(L["Ticket_ReadBy"].Value, ticket.Model, ticket.PromptVersion)</li>
++                        }
++                    </ul>
++                </dd>
++            }
+             <dt>@L["Detail_Created"]</dt>
+             <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
+             <dt>@L["Detail_Updated"]</dt>
+diff --git a/src/Wasl.UI/Pages/ReceiptDraftPage.razor b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+new file mode 100644
+index 0000000..d9f3a24
+--- /dev/null
++++ b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+@@ -0,0 +1,70 @@
++@page "/achats/brouillon"
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++@inject ReceiptDraftStore Drafts
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Draft_Title"]</h1>
++
++    @if (_draft is null)
++    {
++        <p class="notice" role="status">@L["Draft_None"]</p>
++        <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
++    }
++    else
++    {
++        <p class="notice">@L["Draft_Intro"]</p>
++
++        @if (_duplicate)
++        {
++            <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
++        }
++
++        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSaved" />
++
++        <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
++    }
++</section>
++
++@code {
++    private ReceiptDraft? _draft;
++    private bool _checkDuplicate = true;
++    private bool _duplicate;
++
++    protected override void OnInitialized() => _draft = Drafts.Current;
++
++    /// <summary>
++    /// Enregistre l'achat « avec ticket ». Un achat identique déjà présent (RG-01) est signalé une fois : un second clic sur
++    /// « Enregistrer » le garde quand même.
++    /// </summary>
++    private async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command)
++    {
++        var result = await Purchases.RecordAsync(command with { CheckDuplicate = _checkDuplicate });
++        _duplicate = result.Errors.Contains(ReceiptError.PossibleDuplicate);
++        if (_duplicate)
++        {
++            _checkDuplicate = false;
++
++            // L'événement vient du formulaire : sans ceci, cette page n'afficherait pas l'avertissement.
++            StateHasChanged();
++            return new RecordPurchaseResult(null, []);
++        }
++
++        return result;
++    }
++
++    private void OnSaved(Receipt receipt)
++    {
++        Drafts.Clear();
++        Navigation.NavigateTo($"achats/{receipt.Id}");
++    }
++
++    private void Abandon()
++    {
++        Drafts.Clear();
++        Navigation.NavigateTo("achats/nouveau");
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index e520801..568440b 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -150,8 +150,8 @@
+   <data name="Detail_NotFound" xml:space="preserve"><value>Cet achat n'existe pas ou a été supprimé.</value></data>
+   <data name="Edit_Title" xml:space="preserve"><value>Modifier l'achat</value></data>
+   <data name="Edit_Cancel" xml:space="preserve"><value>Annuler les modifications</value></data>
+-  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Saisi à la main, sans ticket</value></data>
+-  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Ticket scanné</value></data>
++  <data name="Purchase_Source_Manual" xml:space="preserve"><value>Sans ticket</value></data>
++  <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Avec ticket</value></data>
+ 
+   <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
+   <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
+@@ -256,8 +256,8 @@
+   <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
+   <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
+   <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
+-  <data name="Hub_Recent_Manual" xml:space="preserve"><value>saisi</value></data>
+-  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>scanné</value></data>
++  <data name="Hub_Recent_Manual" xml:space="preserve"><value>sans ticket</value></data>
++  <data name="Hub_Recent_Scanned" xml:space="preserve"><value>avec ticket</value></data>
+   <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
+   <data name="Quick_Title" xml:space="preserve"><value>Achat rapide</value></data>
+   <data name="Quick_OtherStore" xml:space="preserve"><value>Autre…</value></data>
+@@ -375,4 +375,21 @@
+   <data name="Trial_Fail_NoKey" xml:space="preserve"><value>Aucune clé n'est enregistrée : saisis-la dans les réglages de l'IA.</value></data>
+   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
+   <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
++  <data name="Purchase_Error_TicketAmountInvalid" xml:space="preserve"><value>Un montant du ticket (HT, TVA, remise ou fidélité) est négatif ou démesuré.</value></data>
++  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total).</value></data>
++  <data name="Ticket_Title" xml:space="preserve"><value>Informations du ticket</value></data>
++  <data name="Ticket_Hint" xml:space="preserve"><value>Lues sur le ticket. Tu peux les corriger ou les laisser vides.</value></data>
++  <data name="Ticket_Address" xml:space="preserve"><value>Adresse</value></data>
++  <data name="Ticket_City" xml:space="preserve"><value>Ville</value></data>
++  <data name="Ticket_TotalHt" xml:space="preserve"><value>Total HT</value></data>
++  <data name="Ticket_Tax" xml:space="preserve"><value>TVA</value></data>
++  <data name="Ticket_Discount" xml:space="preserve"><value>Remise totale</value></data>
++  <data name="Ticket_Loyalty" xml:space="preserve"><value>Solde de fidélité</value></data>
++  <data name="Ticket_ReadBy" xml:space="preserve"><value>Lu par {0} (prompt version {1})</value></data>
++  <data name="Draft_Title" xml:space="preserve"><value>Relire le ticket</value></data>
++  <data name="Draft_None" xml:space="preserve"><value>Aucun brouillon en cours. Un brouillon se crée depuis l'essai d'extraction et disparaît quand tu fermes l'application.</value></data>
++  <data name="Draft_Intro" xml:space="preserve"><value>Voici ce que l'IA a lu. Relis, corrige, puis enregistre : tant que tu n'as pas enregistré, rien n'est compté dans ton historique.</value></data>
++  <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
++  <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
++  <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
+new file mode 100644
+index 0000000..4810cc2
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
+@@ -0,0 +1,170 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class PurchaseServiceTicketTests
++{
++    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
++    private static readonly DateTime Local = new(2026, 12, 26, 11, 30, 0);
++
++    private static (PurchaseService Service, InMemoryRepository<Receipt> Repository) CreateSut()
++    {
++        var repository = new InMemoryRepository<Receipt>(Clock);
++        return (new PurchaseService(repository, Clock), repository);
++    }
++
++    private static TicketInput Ticket(decimal? tax = 1.70m) =>
++        new(" 1 rue X ", "Lyon", 13.00m, tax, 0.50m, 3.20m, "modele", "1");
++
++    private static RecordPurchaseCommand Command(
++        string store = "Carrefour", decimal amount = 14.70m, DateTime? local = null, TicketInput? ticket = null, bool check = false) =>
++        new(store, local ?? Local, amount, [], null, ticket, check);
++
++    [Fact]
++    public async Task RecordAsync_with_ticket_details_saves_a_scanned_receipt()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(ticket: Ticket()));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        var saved = (await repository.ListAsync()).Single();
++        saved.Source.Should().Be(ReceiptSource.Scanned);
++        saved.Ticket.Should().NotBeNull();
++        saved.Ticket!.Address.Should().Be("1 rue X");
++        saved.Ticket.City.Should().Be("Lyon");
++        saved.Ticket.TotalExcludingTaxCents.Should().Be(1300);
++        saved.Ticket.TaxCents.Should().Be(170);
++        saved.Ticket.TotalDiscountCents.Should().Be(50);
++        saved.Ticket.LoyaltyBalanceCents.Should().Be(320);
++        saved.Ticket.Model.Should().Be("modele");
++        saved.Ticket.PromptVersion.Should().Be("1");
++    }
++
++    [Fact]
++    public async Task RecordAsync_without_ticket_stays_manual()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        await service.RecordAsync(Command());
++
++        // Assert
++        var saved = (await repository.ListAsync()).Single();
++        saved.Source.Should().Be(ReceiptSource.Manual);
++        saved.Ticket.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task RecordAsync_refuses_a_negative_ticket_amount()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++
++        // Act
++        var result = await service.RecordAsync(Command(ticket: Ticket(tax: -1m)));
++
++        // Assert
++        result.Errors.Should().Contain(ReceiptError.TicketAmountInvalid);
++        (await repository.ListAsync()).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task UpdateAsync_without_ticket_keeps_the_ticket_and_the_source()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var id = (await service.RecordAsync(Command(ticket: Ticket()))).Receipt!.Id;
++
++        // Act
++        await service.UpdateAsync(id, Command(amount: 15m));
++
++        // Assert
++        var saved = (await repository.ListAsync()).Single();
++        saved.TotalCents.Should().Be(1500);
++        saved.Source.Should().Be(ReceiptSource.Scanned);
++        saved.Ticket!.City.Should().Be("Lyon");
++    }
++
++    [Fact]
++    public async Task UpdateAsync_with_ticket_replaces_the_details()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        var id = (await service.RecordAsync(Command(ticket: Ticket()))).Receipt!.Id;
++
++        // Act
++        await service.UpdateAsync(id, Command(ticket: new TicketInput(null, "Paris", null, null, null, null, null, null)));
++
++        // Assert
++        (await repository.ListAsync()).Single().Ticket!.City.Should().Be("Paris");
++    }
++
++    [Fact]
++    public async Task RecordAsync_flags_a_duplicate_ignoring_case_and_accents()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await service.RecordAsync(Command(store: "Intermarché"));
++
++        // Act
++        var result = await service.RecordAsync(Command(store: "INTERMARCHE", check: true));
++
++        // Assert
++        result.Succeeded.Should().BeFalse();
++        result.Errors.Should().Equal(ReceiptError.PossibleDuplicate);
++        (await repository.ListAsync()).Should().HaveCount(1);
++    }
++
++    [Fact]
++    public async Task RecordAsync_keeps_the_duplicate_when_the_check_is_off()
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await service.RecordAsync(Command());
++
++        // Act
++        var result = await service.RecordAsync(Command(check: false));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++        (await repository.ListAsync()).Should().HaveCount(2);
++    }
++
++    [Fact]
++    public async Task RecordAsync_does_not_flag_a_different_total_or_minute()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(Command());
++
++        // Act
++        var otherTotal = await service.RecordAsync(Command(amount: 14.71m, check: true));
++        var otherMinute = await service.RecordAsync(Command(local: Local.AddMinutes(1), check: true));
++
++        // Assert
++        otherTotal.Succeeded.Should().BeTrue();
++        otherMinute.Succeeded.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task RecordAsync_ignores_a_deleted_receipt_when_looking_for_a_duplicate()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var first = (await service.RecordAsync(Command())).Receipt!;
++        await service.DeleteAsync(first.Id);
++
++        // Act
++        var result = await service.RecordAsync(Command(check: true));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++    }
++}
+diff --git a/tests/Wasl.Application.Tests/ReceiptDraftTests.cs b/tests/Wasl.Application.Tests/ReceiptDraftTests.cs
+new file mode 100644
+index 0000000..f0f7421
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ReceiptDraftTests.cs
+@@ -0,0 +1,122 @@
++using AwesomeAssertions;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class ReceiptDraftTests
++{
++    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 12, 26, 12, 7, 30, TimeSpan.Zero));
++
++    [Fact]
++    public void From_maps_header_lines_payments_and_ticket_details()
++    {
++        // Arrange
++        var extracted = new ExtractedReceipt
++        {
++            Header = new ExtractedHeader
++            {
++                PurchasedAt = "2026-12-05T17:42:00+01:00",
++                Store = " Carrefour ",
++                Address = "1 rue X",
++                City = "Lyon",
++                TotalCents = 1470,
++                TotalExcludingTaxCents = 1300,
++                TaxCents = 170,
++                TotalDiscountCents = 50,
++                LoyaltyBalanceCents = 320,
++            },
++            Items =
++            [
++                new ExtractedItem { TechnicalName = " LAIT XD2S ", Quantity = 2, UnitPriceCents = 109, DiscountCents = 10, LoyaltyGainCents = 5, MealVoucherEligible = true },
++            ],
++            Payments = [new ExtractedPayment { Method = "CB", AmountCents = 1470 }],
++        };
++
++        // Act
++        var draft = ReceiptDraft.From(extracted, "modele", "1", Clock);
++
++        // Assert
++        draft.StoreName.Should().Be("Carrefour");
++        draft.LocalDateTime.Should().Be(new DateTime(2026, 12, 5, 17, 42, 0));
++        draft.Amount.Should().Be(14.70m);
++        draft.Payments.Should().Equal(new PaymentInput(PaymentMethod.Card, 14.70m));
++        var item = draft.Items.Single();
++        item.Name.Should().Be("LAIT XD2S");
++        item.Quantity.Should().Be(2m);
++        item.UnitPrice.Should().Be(1.09m);
++        item.Discount.Should().Be(0.10m);
++        item.LoyaltyGain.Should().Be(0.05m);
++        item.MealVoucherEligible.Should().BeTrue();
++        draft.Ticket.Should().Be(new TicketInput("1 rue X", "Lyon", 13.00m, 1.70m, 0.50m, 3.20m, "modele", "1"));
++    }
++
++    [Fact]
++    public void From_uses_the_current_minute_when_the_date_is_unreadable()
++    {
++        // Arrange
++        var extracted = new ExtractedReceipt { Header = new ExtractedHeader { PurchasedAt = "hier soir" } };
++
++        // Act
++        var draft = ReceiptDraft.From(extracted, null, null, Clock);
++
++        // Assert
++        draft.LocalDateTime.Should().Be(new DateTime(2026, 12, 26, 13, 7, 0));
++        draft.StoreName.Should().BeNull();
++        draft.Amount.Should().BeNull();
++    }
++
++    [Fact]
++    public void From_defaults_a_missing_quantity_to_one_and_ignores_a_zero_discount()
++    {
++        // Arrange
++        var extracted = new ExtractedReceipt
++        {
++            Items = [new ExtractedItem { TechnicalName = "PAIN", UnitPriceCents = 120, DiscountCents = 0 }],
++        };
++
++        // Act
++        var draft = ReceiptDraft.From(extracted, null, null, Clock);
++
++        // Assert
++        var item = draft.Items.Single();
++        item.Quantity.Should().Be(1m);
++        item.Discount.Should().BeNull();
++        item.MealVoucherEligible.Should().BeFalse();
++        item.TwoYearWarranty.Should().BeFalse();
++    }
++
++    [Theory]
++    [InlineData("CB", PaymentMethod.Card)]
++    [InlineData("Carte bancaire", PaymentMethod.Card)]
++    [InlineData("VISA", PaymentMethod.Card)]
++    [InlineData("Espèces", PaymentMethod.Cash)]
++    [InlineData("Titre-restaurant", PaymentMethod.MealVoucher)]
++    [InlineData("SWILE", PaymentMethod.MealVoucher)]
++    [InlineData("Cheque", PaymentMethod.Other)]
++    [InlineData(null, PaymentMethod.Other)]
++    public void FromLabel_recognises_the_printed_payment_method(string? label, PaymentMethod expected)
++    {
++        // Arrange / Act
++        var method = PaymentMethods.FromLabel(label);
++
++        // Assert
++        method.Should().Be(expected);
++    }
++
++    [Fact]
++    public void Store_keeps_the_draft_until_it_is_cleared()
++    {
++        // Arrange
++        var store = new ReceiptDraftStore();
++        var draft = ReceiptDraft.From(new ExtractedReceipt(), null, null, Clock);
++
++        // Act
++        store.Set(draft);
++        var held = store.Current;
++        store.Clear();
++
++        // Assert
++        held.Should().BeSameAs(draft);
++        store.Current.Should().BeNull();
++    }
++}
+diff --git a/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+index c4f904b..d05c387 100644
+--- a/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
++++ b/tests/Wasl.Domain.Tests/ReceiptRulesTests.cs
+@@ -317,4 +317,20 @@ public class ReceiptRulesTests
+         // Assert
+         total.Should().Be(600);
+     }
++
++    [Theory]
++    [InlineData(-1)]
++    [InlineData(Money.MaxTotalCents + 1)]
++    public void Validate_refuses_a_ticket_amount_out_of_range(long cents)
++    {
++        // Arrange
++        var receipt = ValidReceipt();
++        receipt.Ticket = new TicketDetails { TaxCents = cents };
++
++        // Act
++        var errors = ReceiptRules.Validate(receipt, Now);
++
++        // Assert
++        errors.Should().Contain(ReceiptError.TicketAmountInvalid);
++    }
+ }
+-- 
+2.43.0
+
