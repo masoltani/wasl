@@ -428,6 +428,8 @@ Critères d'acceptation :
 - Je peux passer d'un champ douteux au suivant.
 - Un champ corrigé n'est plus signalé.
 
+Statut : **fait dans la solution fournie, par ligne** (l'IA donne un score par ligne, pas par champ). Choix : une ligne est « à relire » quand sa confiance est strictement inférieure au seuil ; le seuil se règle en pourcentage au-dessus des lignes (80 % par défaut) et reste mémorisé sur l'appareil (réglages locaux, jamais exportés). Une ligne douteuse a une barre colorée et le texte « À relire : l'IA n'est sûre qu'à N % » (pas seulement de la couleur). Elle cesse d'être signalée dès que tu modifies un de ses champs, ou si tu cliques « C'est bon ». Le bouton « Ligne douteuse suivante » place le curseur sur le nom de la ligne suivante, puis revient à la première ; il indique aussi le nombre de lignes à relire. Une ligne sans score n'est jamais signalée. Le signalement vaut seulement pour le brouillon en cours (il n'est pas conservé à l'enregistrement).
+
 ### US-017 — Prendre un ticket en photo
 
 En tant qu'utilisateur, je veux photographier un ticket depuis l'application afin de l'enregistrer en quelques secondes.

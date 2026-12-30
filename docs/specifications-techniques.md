@@ -560,3 +560,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Affichage** : composant `TicketCheckNotice` dans `PurchaseForm` (en direct, quand le formulaire porte des infos de ticket), `PurchaseDetail` et mention dans `Purchases`. Aucun blocage à l'enregistrement.
 - **Tests** : `TicketConsistencyTests`.
 - **Non couvert** : écart entre paiements et total (déjà signalé par l'extraction, § 24), score de confiance par ligne (US-016), filtre « à vérifier » dans l'historique.
+
+## 28. Lignes douteuses (US-016)
+
+- **Score** : `ExtractedItem.Confidence` (0 à 1, § 24) est recopié dans `ReceiptDraft.ItemConfidences` (même ordre que `Items`, null si absent).
+- **Règle** : `LineDoubt.IsDoubtful(confiance, seuil)` : confiance strictement inférieure au seuil ; sans score, jamais signalée.
+- **Seuil** : `AppSettings.ReviewConfidenceThreshold` (0,8 par défaut), lu et écrit par `ReviewSettingsService` (refus hors de 0 à 1). Réglages locaux : ni exportés, ni synchronisés.
+- **Formulaire** : chaque ligne du brouillon garde son `Original` ; elle est signalée tant que `ToInput() == Original`, qu'elle n'est pas confirmée (« C'est bon ») et que sa confiance est sous le seuil. « Ligne douteuse suivante » utilise `ElementReference.FocusAsync()` (aucun JavaScript propre), en bouclant.
+- **Tests** : `ReviewSettingsTests`, `ReceiptDraftTests`.
+- **Non couvert** : un score par champ (le schéma n'en donne qu'un par ligne), la conservation du signalement après enregistrement.

@@ -13,7 +13,8 @@ public sealed record ReceiptDraft(
     decimal? Amount,
     IReadOnlyList<PaymentInput> Payments,
     IReadOnlyList<ItemInput> Items,
-    TicketInput Ticket)
+    TicketInput Ticket,
+    IReadOnlyList<double?>? ItemConfidences = null)
 {
     /// <summary>
     /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.
@@ -29,8 +30,8 @@ public sealed record ReceiptDraft(
             .Select(payment => new PaymentInput(PaymentMethods.FromLabel(payment.Method), Euros(payment.AmountCents)))
             .ToList();
 
-        var items = (extracted.Items ?? [])
-            .Where(item => item is not null)
+        var readItems = (extracted.Items ?? []).Where(item => item is not null).ToList();
+        var items = readItems
             .Select(item => new ItemInput(
                 string.IsNullOrWhiteSpace(item.TechnicalName) ? null : item.TechnicalName.Trim(),
                 item.Quantity ?? 1m,
@@ -57,7 +58,8 @@ public sealed record ReceiptDraft(
             Euros(header.TotalCents),
             payments,
             items,
-            ticket);
+            ticket,
+            readItems.Select(item => item.Confidence).ToList());
     }
 
     private static decimal? Euros(long? cents) => cents is { } value ? value / 100m : null;

@@ -23,6 +23,9 @@ public sealed class AppSettings : Entity
     /// <summary>Le rappel est reporté jusqu'à cette date (bouton « Plus tard »).</summary>
     public DateTimeOffset? ReminderSnoozedUntil { get; set; }
 
+    /// <summary>Seuil de confiance (0 à 1) sous lequel une ligne lue par l'IA est signalée « à relire » (US-016).</summary>
+    public double ReviewConfidenceThreshold { get; set; } = 0.8;
+
     /// <summary>IA choisie pour lire les tickets (US-011). La clé y est chiffrée ; ce document n'est jamais exporté.</summary>
     public AiSettings Ai { get; set; } = new();
 }
