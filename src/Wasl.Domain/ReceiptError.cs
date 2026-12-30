@@ -23,4 +23,10 @@ public enum ReceiptError
     ItemDiscountInvalid,
     ItemLoyaltyNegative,
     ItemTooLarge,
+
+    /// <summary>Un montant du ticket (HT, TVA, remise totale, fidélité) est négatif ou démesuré.</summary>
+    TicketAmountInvalid,
+
+    /// <summary>Un achat identique (enseigne, date et heure, total) existe déjà (RG-01). Demandé seulement à l'enregistrement d'un ticket.</summary>
+    PossibleDuplicate,
 }

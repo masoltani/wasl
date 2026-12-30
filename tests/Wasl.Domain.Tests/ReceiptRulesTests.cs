@@ -317,4 +317,20 @@ public class ReceiptRulesTests
         // Assert
         total.Should().Be(600);
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(Money.MaxTotalCents + 1)]
+    public void Validate_refuses_a_ticket_amount_out_of_range(long cents)
+    {
+        // Arrange
+        var receipt = ValidReceipt();
+        receipt.Ticket = new TicketDetails { TaxCents = cents };
+
+        // Act
+        var errors = ReceiptRules.Validate(receipt, Now);
+
+        // Assert
+        errors.Should().Contain(ReceiptError.TicketAmountInvalid);
+    }
 }

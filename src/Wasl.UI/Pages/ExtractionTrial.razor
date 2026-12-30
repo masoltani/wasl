@@ -4,6 +4,9 @@
 @inject AiConfigService Config
 @inject IReceiptExtractor Extractor
 @inject IImageResizer Resizer
+@inject ReceiptDraftStore Drafts
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
 
 <PageTitle>@L["Trial_Title"] · @L["App_Name"]</PageTitle>
 
@@ -47,6 +50,7 @@
     {
         <h2>@L["Trial_Result"]</h2>
         <p class="notice">@L["Trial_Draft"]</p>
+        <p><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></p>
         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
         @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
         {
@@ -156,6 +160,17 @@
     private string? _problem;
     private string? _preview;
     private ExtractionResult? _result;
+
+    private void CreateDraft(ExtractionResult result)
+    {
+        if (result.Receipt is null)
+        {
+            return;
+        }
+
+        Drafts.Set(ReceiptDraft.From(result.Receipt, result.Model, result.PromptVersion, Clock));
+        Navigation.NavigateTo("achats/brouillon");
+    }
 
     private string Show(string? value) => string.IsNullOrWhiteSpace(value) ? L["Trial_Unreadable"].Value : value;
 

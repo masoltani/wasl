@@ -401,6 +401,8 @@ Critères d'acceptation :
 - Rien n'est compté dans l'historique tant que je n'ai pas validé ; je peux abandonner le brouillon.
 - L'achat enregistré est marqué « avec ticket ».
 
+Statut : **fait dans la solution fournie.** Choix : le brouillon s'ouvre sur `/achats/brouillon`, avec le formulaire de saisie détaillée (US-007) prérempli ; pour l'instant on y arrive depuis « Plus » > Intelligence artificielle > Essayer l'extraction > « Créer un achat à partir de ce résultat » (les tuiles Scanner et Importer de l'accueil de l'ajout viendront avec US-017 et US-018). Ce qui est illisible reste vide ; une date illisible vaut « maintenant », une quantité illisible vaut 1, et le moyen de paiement imprimé est rapproché de carte, espèces, titre-restaurant ou autre. Les informations propres au ticket (adresse, ville, total HT, TVA, remise totale, solde de fidélité, modèle et version du prompt) sont modifiables dans le formulaire et affichées dans le détail de l'achat. Les totaux et l'écart se recalculent à chaque correction. Le brouillon n'est gardé qu'en mémoire (perdu au rechargement) et rien n'entre dans l'historique avant « Enregistrer » (RG-14) ; « Abandonner le brouillon » le supprime. Si un achat actif de même enseigne, même minute et même total existe déjà (RG-01), le premier « Enregistrer » prévient ; un second clic le garde quand même. L'achat enregistré est « Avec ticket ».
+
 ### US-015 — Être averti quand le ticket est incohérent
 
 En tant qu'utilisateur, je veux être averti quand les montants ne concordent pas afin d'éviter des statistiques fausses.

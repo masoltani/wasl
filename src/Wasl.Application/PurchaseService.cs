@@ -43,18 +43,33 @@ public sealed record ItemInput(
     }
 }
 
+/// <summary>Informations lues sur un ticket (US-014). Montants en euros ; un champ vide vaut null.</summary>
+public sealed record TicketInput(
+    string? Address,
+    string? City,
+    decimal? TotalExcludingTax,
+    decimal? Tax,
+    decimal? TotalDiscount,
+    decimal? LoyaltyBalance,
+    string? Model,
+    string? PromptVersion);
+
 /// <summary>Saisie d'un achat, telle que le formulaire la fournit.</summary>
 /// <param name="StoreName">Enseigne, texte libre.</param>
 /// <param name="LocalDateTime">Date et heure choisies, à l'heure locale de l'appareil.</param>
 /// <param name="Amount">Total TTC en euros ; null si le champ est vide.</param>
 /// <param name="Payments">Moyens de paiement, éventuellement aucun.</param>
 /// <param name="Items">Lignes de l'achat, éventuellement aucune (null vaut aucune).</param>
+/// <param name="Ticket">Informations lues sur un ticket. Renseignées : l'achat est « avec ticket » ; null : saisi sans ticket (ou, à la modification, informations du ticket inchangées).</param>
+/// <param name="CheckDuplicate">Refuse l'enregistrement d'un achat identique à un achat existant (RG-01) en renvoyant <see cref="ReceiptError.PossibleDuplicate"/>.</param>
 public sealed record RecordPurchaseCommand(
     string? StoreName,
     DateTime LocalDateTime,
     decimal? Amount,
     IReadOnlyList<PaymentInput> Payments,
-    IReadOnlyList<ItemInput>? Items = null);
+    IReadOnlyList<ItemInput>? Items = null,
+    TicketInput? Ticket = null,
+    bool CheckDuplicate = false);
 
 /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
 public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
@@ -92,6 +107,11 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             return new RecordPurchaseResult(null, errors);
         }
 
+        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is not null)
+        {
+            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate]);
+        }
+
         await receipts.AddAsync(candidate, cancellationToken);
         return new RecordPurchaseResult(candidate, errors);
     }
@@ -117,6 +137,7 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
         existing.TotalCents = candidate.TotalCents;
         existing.Payments = candidate.Payments;
         existing.Items = candidate.Items;
+        existing.Ticket = candidate.Ticket ?? existing.Ticket;
         await receipts.UpdateAsync(existing, cancellationToken);
         return new RecordPurchaseResult(existing, errors);
     }
@@ -177,10 +198,42 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider 
             StoreName = NormalizeName(command.StoreName),
             PurchasedAt = ToUtc(command.LocalDateTime),
             TotalCents = totalCents,
-            Source = ReceiptSource.Manual,
+            Source = command.Ticket is null ? ReceiptSource.Manual : ReceiptSource.Scanned,
             Payments = BuildPayments(command.Payments, totalCents),
             Items = BuildItems(command.Items),
+            Ticket = command.Ticket is { } ticket ? BuildTicket(ticket) : null,
         };
+    }
+
+    private static TicketDetails BuildTicket(TicketInput ticket) => new()
+    {
+        Address = NormalizeOptional(ticket.Address),
+        City = NormalizeOptional(ticket.City),
+        TotalExcludingTaxCents = ToCents(ticket.TotalExcludingTax),
+        TaxCents = ToCents(ticket.Tax),
+        TotalDiscountCents = ToCents(ticket.TotalDiscount),
+        LoyaltyBalanceCents = ToCents(ticket.LoyaltyBalance),
+        Model = NormalizeOptional(ticket.Model),
+        PromptVersion = NormalizeOptional(ticket.PromptVersion),
+    };
+
+    private static long? ToCents(decimal? euros) => euros is { } value ? Money.ToCents(value) : null;
+
+    private static string? NormalizeOptional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>
+    /// Achat actif de même enseigne (accents et casse ignorés), à la même minute et pour le même total (RG-01), ou null.
+    /// </summary>
+    public async Task<Receipt?> FindDuplicateAsync(Receipt candidate, CancellationToken cancellationToken = default)
+    {
+        var store = TextSearch.Normalize(candidate.StoreName);
+        var minute = candidate.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute;
+        var all = await receipts.ListAsync(cancellationToken);
+        return all.FirstOrDefault(receipt =>
+            receipt.Id != candidate.Id
+            && receipt.TotalCents == candidate.TotalCents
+            && receipt.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute == minute
+            && TextSearch.Normalize(receipt.StoreName) == store);
     }
 
     /// <summary>

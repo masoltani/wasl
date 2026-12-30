@@ -16,6 +16,9 @@ public sealed class Receipt : Entity
 
     public ReceiptSource Source { get; set; } = ReceiptSource.Manual;
 
+    /// <summary>Informations lues sur le ticket ; null pour un achat saisi sans ticket.</summary>
+    public TicketDetails? Ticket { get; set; }
+
     /// <summary>Répartition du paiement. Vide si le moyen n'est pas connu.</summary>
     public List<Payment> Payments { get; set; } = [];
 

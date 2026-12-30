@@ -38,6 +38,13 @@ public static class ReceiptRules
 
         ValidateItems(receipt.Items, errors);
 
+        if (receipt.Ticket is { } ticket
+            && new[] { ticket.TotalExcludingTaxCents, ticket.TaxCents, ticket.TotalDiscountCents, ticket.LoyaltyBalanceCents }
+                .Any(amount => amount < 0 || amount > Money.MaxTotalCents))
+        {
+            errors.Add(ReceiptError.TicketAmountInvalid);
+        }
+
         return errors;
     }
 

@@ -1,0 +1,70 @@
+@page "/achats/brouillon"
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+@inject ReceiptDraftStore Drafts
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Draft_Title"]</h1>
+
+    @if (_draft is null)
+    {
+        <p class="notice" role="status">@L["Draft_None"]</p>
+        <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+    }
+    else
+    {
+        <p class="notice">@L["Draft_Intro"]</p>
+
+        @if (_duplicate)
+        {
+            <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
+        }
+
+        <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSaved" />
+
+        <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
+    }
+</section>
+
+@code {
+    private ReceiptDraft? _draft;
+    private bool _checkDuplicate = true;
+    private bool _duplicate;
+
+    protected override void OnInitialized() => _draft = Drafts.Current;
+
+    /// <summary>
+    /// Enregistre l'achat « avec ticket ». Un achat identique déjà présent (RG-01) est signalé une fois : un second clic sur
+    /// « Enregistrer » le garde quand même.
+    /// </summary>
+    private async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command)
+    {
+        var result = await Purchases.RecordAsync(command with { CheckDuplicate = _checkDuplicate });
+        _duplicate = result.Errors.Contains(ReceiptError.PossibleDuplicate);
+        if (_duplicate)
+        {
+            _checkDuplicate = false;
+
+            // L'événement vient du formulaire : sans ceci, cette page n'afficherait pas l'avertissement.
+            StateHasChanged();
+            return new RecordPurchaseResult(null, []);
+        }
+
+        return result;
+    }
+
+    private void OnSaved(Receipt receipt)
+    {
+        Drafts.Clear();
+        Navigation.NavigateTo($"achats/{receipt.Id}");
+    }
+
+    private void Abandon()
+    {
+        Drafts.Clear();
+        Navigation.NavigateTo("achats/nouveau");
+    }
+}

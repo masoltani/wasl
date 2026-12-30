@@ -94,6 +94,38 @@
                     </p>
                 }
             </dd>
+            @if (_receipt.Ticket is { } ticket)
+            {
+                <dt>@L["Ticket_Title"]</dt>
+                <dd>
+                    <ul class="plain">
+                        @if (!string.IsNullOrWhiteSpace(ticket.Address) || !string.IsNullOrWhiteSpace(ticket.City))
+                        {
+                            <li>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</li>
+                        }
+                        @if (ticket.TotalExcludingTaxCents is { } excludingTax)
+                        {
+                            <li>@L["Ticket_TotalHt"] : @Money.Format(excludingTax)</li>
+                        }
+                        @if (ticket.TaxCents is { } tax)
+                        {
+                            <li>@L["Ticket_Tax"] : @Money.Format(tax)</li>
+                        }
+                        @if (ticket.TotalDiscountCents is { } discount)
+                        {
+                            <li>@L["Ticket_Discount"] : @Money.Format(discount)</li>
+                        }
+                        @if (ticket.LoyaltyBalanceCents is { } loyalty)
+                        {
+                            <li>@L["Ticket_Loyalty"] : @Money.Format(loyalty)</li>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(ticket.Model))
+                        {
+                            <li class="muted">@string.Format(L["Ticket_ReadBy"].Value, ticket.Model, ticket.PromptVersion)</li>
+                        }
+                    </ul>
+                </dd>
+            }
             <dt>@L["Detail_Created"]</dt>
             <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
             <dt>@L["Detail_Updated"]</dt>
