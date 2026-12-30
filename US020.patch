@@ -1,0 +1,394 @@
+From 0c52c00bd7f0296ed8f021611f9f23144bc8e6c2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 07:02:08 +0000
+Subject: [PATCH] =?UTF-8?q?US-020=20:=20=C3=A9viter=20les=20doublons?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |  1 +
+ README.md                                     |  2 +-
+ docs/specifications-fonctionnelles.md         |  2 +-
+ docs/specifications-techniques.md             | 10 ++-
+ docs/user-stories.md                          |  2 +
+ src/Wasl.Application/PurchaseService.cs       | 26 ++++---
+ src/Wasl.UI/Pages/ReceiptDraftPage.razor      | 66 ++++++++++++++---
+ src/Wasl.UI/Resources/Strings.resx            |  8 +-
+ .../PurchaseServiceTicketTests.cs             | 73 +++++++++++++++++--
+ 9 files changed, 160 insertions(+), 30 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ffc228e..5071a15 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Éviter les doublons (US-020) : avant d'enregistrer un ticket lu par l'IA, Wasl vérifie qu'aucun achat n'a la même enseigne, le même total et la même heure (à une minute près). S'il existe, l'avertissement le rappelle avec un lien et propose « Conserver quand même » ou « Annuler l'enregistrement ».
+ - Conserver l'original du ticket (US-019) : la photo ou le PDF d'origine est gardé sur ton appareil avec l'achat, comme preuve d'achat (garantie), et s'affiche depuis le détail. Case « Conserver l'original » sur le brouillon, taille limitée (PDF de 3 Mo au plus), indicateur d'espace dans Sauvegarde, effacement avec l'achat (annulable un jour), et option « Inclure les originaux » dans la sauvegarde. Nouvelle collection locale (migration 3).
+ - Importer un PDF (US-018) : la tuile « Importer un fichier » accepte une image ou un PDF exporté depuis l'application d'une enseigne. Le PDF est envoyé tel quel si ton modèle les lit, sinon toutes ses pages (8 au plus) sont converties en images sur ton appareil. Un fichier illisible ou d'un autre type est refusé avec un message clair. Embarque pdf.js (Apache-2.0, `THIRD-PARTY-NOTICES.md`) ; contrôle : `tools/pdf-browser-test/run.mjs`. `IPdfRenderer`, `IntakeFiles`.
+ - Prendre un ticket en photo (US-017) : la tuile « Scanner un ticket » ouvre l'appareil photo, propose de refaire ou de valider la photo, permet d'ajouter une deuxième photo pour un ticket long (jusqu'à 4, lues ensemble), et garde l'import d'une image si l'appareil photo est refusé. La lecture réussie ouvre le brouillon à relire. `IReceiptExtractor.ExtractAsync` accepte plusieurs images.
+diff --git a/README.md b/README.md
+index d92602e..ef98f57 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-019 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-020 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-fonctionnelles.md b/docs/specifications-fonctionnelles.md
+index 620d743..54c73bc 100644
+--- a/docs/specifications-fonctionnelles.md
++++ b/docs/specifications-fonctionnelles.md
+@@ -124,7 +124,7 @@ Le catalogue s'enrichit à chaque ticket : chaque confirmation de l'utilisateur
+ 
+ | N° | Règle |
+ |---|---|
+-| RG-01 | Un ticket est unique par couple enseigne, date et heure, total TTC. Un doublon détecté est signalé avant enregistrement. |
++| RG-01 | Un ticket est unique par couple enseigne, date et heure, total TTC. L'heure est comparée à une minute près (écart de lecture). Un doublon détecté est signalé avant enregistrement ; l'utilisateur peut annuler ou le conserver quand même. |
+ | RG-02 | Le total TTC doit égaler la somme des lignes moins les remises, à 0,02 € près ; sinon le ticket est marqué « à vérifier ». |
+ | RG-03 | Une ligne de remise du ticket est rattachée à l'article qui la précède ; une remise globale reste au niveau du ticket. |
+ | RG-04 | Un article est identifié par le couple (enseigne, nom technique normalisé). Si le couple est connu, le produit lisible est appliqué automatiquement. |
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index aba861d..0cfc180 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -548,7 +548,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Brouillon** : `ReceiptDraft.From(ExtractedReceipt, modèle, version du prompt, horloge)` produit les valeurs du formulaire de saisie détaillée (euros). Champ illisible : vide ; date illisible : minute courante ; quantité illisible : 1 ; remise nulle ignorée ; heure = celle imprimée, sans conversion. `PaymentMethods.FromLabel` rapproche le libellé (accents et casse ignorés, par mots entiers) de titre-restaurant, espèces, carte ou autre. `ReceiptDraftStore` (singleton) garde le brouillon en mémoire : perdu au rechargement, jamais écrit en stockage (RG-14). La persistance du brouillon n'est pas faite.
+ - **Données** : `Receipt.Ticket` (`TicketDetails`, tous champs nullables) : adresse, ville, total HT, TVA, remise totale, solde de fidélité (centimes), modèle, version du prompt. Un achat avec `Ticket` est `ReceiptSource.Scanned` (« Avec ticket »). Le document `receipts` gagne le champ `ticket` : la sauvegarde le copie tel quel, sans changement de version de format ni migration (un ancien achat n'a simplement pas le champ).
+ - **Service** : `RecordPurchaseCommand` gagne `Ticket` et `CheckDuplicate`. Montant de ticket négatif ou supérieur à `Money.MaxTotalCents` : `TicketAmountInvalid`. À la modification, un `Ticket` nul conserve celui de l'achat et la source ne change pas.
+-- **Doublon (RG-01)** : `FindDuplicateAsync` cherche un achat actif d'identifiant différent, même enseigne normalisée, même minute UTC et même total. Avec `CheckDuplicate`, l'enregistrement renvoie `PossibleDuplicate` sans rien écrire ; l'écran prévient une fois, un second clic enregistre.
++- **Doublon (RG-01)** : `FindDuplicateAsync` cherche un achat actif d'identifiant différent, même enseigne normalisée, même total, à `DuplicateTimeTolerance` (une minute) près (§ 32). Avec `CheckDuplicate`, l'enregistrement renvoie `PossibleDuplicate` sans rien écrire ; l'écran propose de conserver quand même ou d'annuler (§ 32).
+ - **Écran** : `/achats/brouillon` (`ReceiptDraftPage`) héberge `PurchaseForm` avec le paramètre `Draft` ; « Abandonner » vide le brouillon.
+ - **Tests** : `ReceiptDraftTests`, `PurchaseServiceTicketTests`, `ReceiptRulesTests`.
+ - **Non couvert** : point d'entrée depuis Scanner et Importer (US-017, US-018), alertes d'incohérence dans le formulaire (US-015, US-016).
+@@ -599,3 +599,11 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Écrans** : case et indicateur sur `ReceiptDraftPage` ; section « Original du ticket » dans `PurchaseDetail` (image affichée, PDF en lien `download`, sans API de fichier supplémentaire) ; usage et case « Inclure les originaux » dans `Backup`.
+ - **Limites connues** : `PurgeDeletedAsync` et l'export avec originaux lisent tous les originaux en mémoire (acceptable pour quelques centaines de tickets ; à revoir avec un stockage de fichiers séparé, par exemple OPFS) ; l'indicateur compte nos fichiers, pas le quota du navigateur ; les originaux ne se synchronisent pas (US-031) ; pas de recadrage ni d'ajout d'un original après coup à un achat déjà enregistré.
+ - **Tests** : `ReceiptOriginalsTests`, `PurchaseServiceOriginalsTests`, `BackupServiceTests` (export avec ou sans originaux, restauration), `SchemaMigrationsTests` (migration 3 figée, classement des collections).
++
++## 32. Doublons (US-020)
++
++- **Règle** : `PurchaseService.FindDuplicateAsync(candidat)` : achat actif d'un autre identifiant, enseigne égale après `TextSearch.Normalize`, même `TotalCents`, et `|écart d'heure| <= DuplicateTimeTolerance` (1 min, bornes comprises, comparaison à la tick près sur l'instant UTC, donc sans effet de bord entre deux minutes civiles). Plusieurs candidats : le plus proche dans le temps. Les achats supprimés sont ignorés. L'heure d'un ticket n'ayant pas de secondes, 17:42 et 17:43 sont des doublons, pas 17:42 et 17:44.
++- **Résultat** : `RecordPurchaseResult.Duplicate` porte l'achat existant avec `ReceiptError.PossibleDuplicate` ; rien n'est écrit.
++- **Écran** : `ReceiptDraftPage` garde la saisie en attente (`_pending`). « Conserver quand même » l'enregistre avec `CheckDuplicate = false` puis suit le même chemin qu'un enregistrement normal (rattachement de l'original, § 31). « Annuler » efface seulement l'avertissement. Un nouvel « Enregistrer » revérifie.
++- **Périmètre** : brouillons issus de l'extraction seulement ; la saisie manuelle et la modification n'envoient pas `CheckDuplicate`.
++- **Tests** : `PurchaseServiceTicketTests` (tolérance ±1 min, au-delà, total différent, achat supprimé, accents et casse, plus proche, achat existant renvoyé).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 4e03877..11d1530 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -482,6 +482,8 @@ Critères d'acceptation :
+ - Si un achat a la même enseigne, la même date et heure et le même total TTC, un avertissement propose d'annuler ou de conserver quand même.
+ - La comparaison tolère l'écart de lecture d'une minute sur l'heure.
+ 
++Statut : **fait dans la solution fournie** (la détection de base avait été posée avec US-014). Choix : deux achats sont jugés identiques si l'enseigne est la même (accents et casse ignorés), le total TTC le même, et l'heure à une minute près, bornes comprises (17:42 et 17:43 : doublon ; 17:42 et 17:44 : non). S'il y en a plusieurs, le plus proche dans le temps est montré. L'avertissement s'affiche sur le brouillon d'un ticket lu par l'IA : il rappelle l'achat existant (enseigne, date et heure, total), avec un lien pour l'ouvrir, et propose « Conserver quand même » ou « Annuler l'enregistrement » (rien n'est écrit ; le brouillon reste à corriger ou à abandonner). Une saisie modifiée et ré-enregistrée est revérifiée. Non appliqué : la saisie manuelle (rapide ou détaillée) et la modification d'un achat, où deux achats identiques peuvent être voulus (deux cafés) ; à revoir si tu veux l'avertissement aussi là.
++
+ ### US-021 — Scanner hors ligne, extraire plus tard
+ 
+ En tant qu'utilisateur, je veux prendre un ticket sans réseau afin de ne pas perdre une photo en magasin.
+diff --git a/src/Wasl.Application/PurchaseService.cs b/src/Wasl.Application/PurchaseService.cs
+index bd7ddc3..1be3e2d 100644
+--- a/src/Wasl.Application/PurchaseService.cs
++++ b/src/Wasl.Application/PurchaseService.cs
+@@ -72,7 +72,8 @@ public sealed record RecordPurchaseCommand(
+     bool CheckDuplicate = false);
+ 
+ /// <summary>Résultat de l'enregistrement : l'achat créé, ou les raisons du refus. Rien n'est écrit en cas de refus.</summary>
+-public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors)
++/// <param name="Duplicate">Avec <see cref="ReceiptError.PossibleDuplicate"/> : l'achat déjà enregistré qui ressemble à celui-ci (US-020).</param>
++public sealed record RecordPurchaseResult(Receipt? Receipt, IReadOnlyList<ReceiptError> Errors, Receipt? Duplicate = null)
+ {
+     public bool Succeeded => Receipt is not null;
+ }
+@@ -107,9 +108,9 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+             return new RecordPurchaseResult(null, errors);
+         }
+ 
+-        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is not null)
++        if (command.CheckDuplicate && await FindDuplicateAsync(candidate, cancellationToken) is { } duplicate)
+         {
+-            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate]);
++            return new RecordPurchaseResult(null, [ReceiptError.PossibleDuplicate], duplicate);
+         }
+ 
+         await receipts.AddAsync(candidate, cancellationToken);
+@@ -236,19 +237,24 @@ public sealed class PurchaseService(IRepository<Receipt> receipts, TimeProvider
+ 
+     private static string? NormalizeOptional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+ 
++    /// <summary>Écart d'heure toléré entre deux tickets pour les juger identiques : l'heure imprimée peut être mal lue d'une minute (US-020).</summary>
++    public static readonly TimeSpan DuplicateTimeTolerance = TimeSpan.FromMinutes(1);
++
+     /// <summary>
+-    /// Achat actif de même enseigne (accents et casse ignorés), à la même minute et pour le même total (RG-01), ou null.
++    /// Achat actif de même enseigne (accents et casse ignorés), pour le même total, à une minute près au plus (RG-01), ou null.
++    /// S'il y en a plusieurs, le plus proche dans le temps.
+     /// </summary>
+     public async Task<Receipt?> FindDuplicateAsync(Receipt candidate, CancellationToken cancellationToken = default)
+     {
+         var store = TextSearch.Normalize(candidate.StoreName);
+-        var minute = candidate.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute;
+         var all = await receipts.ListAsync(cancellationToken);
+-        return all.FirstOrDefault(receipt =>
+-            receipt.Id != candidate.Id
+-            && receipt.TotalCents == candidate.TotalCents
+-            && receipt.PurchasedAt.UtcTicks / TimeSpan.TicksPerMinute == minute
+-            && TextSearch.Normalize(receipt.StoreName) == store);
++        return all
++            .Where(receipt => receipt.Id != candidate.Id
++                && receipt.TotalCents == candidate.TotalCents
++                && (receipt.PurchasedAt - candidate.PurchasedAt).Duration() <= DuplicateTimeTolerance
++                && TextSearch.Normalize(receipt.StoreName) == store)
++            .OrderBy(receipt => (receipt.PurchasedAt - candidate.PurchasedAt).Duration())
++            .FirstOrDefault();
+     }
+ 
+     /// <summary>
+diff --git a/src/Wasl.UI/Pages/ReceiptDraftPage.razor b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+index ea85d8c..a295e7b 100644
+--- a/src/Wasl.UI/Pages/ReceiptDraftPage.razor
++++ b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+@@ -3,6 +3,7 @@
+ @inject PurchaseService Purchases
+ @inject ReceiptDraftStore Drafts
+ @inject IReceiptOriginals Originals
++@inject TimeProvider Clock
+ @inject NavigationManager Navigation
+ 
+ <PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
+@@ -29,9 +30,19 @@
+     {
+         <p class="notice">@L["Draft_Intro"]</p>
+ 
+-        @if (_duplicate)
++        @if (_existing is { } existing)
+         {
+-            <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
++            <div class="notice notice--error" role="alert">
++                <strong>@L["Draft_Duplicate_Title"]</strong>
++                <p>@string.Format(L["Draft_Duplicate_Existing"].Value, existing.StoreName, LocalTime.Format(existing.PurchasedAt, Clock.LocalTimeZone), Money.Format(existing.TotalCents))</p>
++                <p>
++                    <a href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
++                </p>
++                <p>
++                    <button type="button" class="button" disabled="@_keeping" @onclick="KeepAnywayAsync">@L["Draft_Duplicate_Keep"]</button>
++                    <button type="button" class="button button--secondary" disabled="@_keeping" @onclick="CancelDuplicate">@L["Draft_Duplicate_Cancel"]</button>
++                </p>
++            </div>
+         }
+ 
+         @if (_draft.OriginalsSkipped)
+@@ -57,8 +68,9 @@
+ 
+ @code {
+     private ReceiptDraft? _draft;
+-    private bool _checkDuplicate = true;
+-    private bool _duplicate;
++    private RecordPurchaseCommand? _pending;
++    private Receipt? _existing;
++    private bool _keeping;
+     private bool _keepOriginal = true;
+     private bool _originalFailed;
+     private Guid? _savedId;
+@@ -66,25 +78,59 @@
+     protected override void OnInitialized() => _draft = Drafts.Current;
+ 
+     /// <summary>
+-    /// Enregistre l'achat « avec ticket ». Un achat identique déjà présent (RG-01) est signalé une fois : un second clic sur
+-    /// « Enregistrer » le garde quand même.
++    /// Enregistre l'achat « avec ticket ». Si un achat identique existe déjà (RG-01, US-020), rien n'est écrit : l'avertissement
++    /// propose de le conserver quand même ou d'annuler.
+     /// </summary>
+     private async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command)
+     {
+-        var result = await Purchases.RecordAsync(command with { CheckDuplicate = _checkDuplicate });
+-        _duplicate = result.Errors.Contains(ReceiptError.PossibleDuplicate);
+-        if (_duplicate)
++        var result = await Purchases.RecordAsync(command with { CheckDuplicate = true });
++        if (result.Errors.Contains(ReceiptError.PossibleDuplicate))
+         {
+-            _checkDuplicate = false;
++            _pending = command;
++            _existing = result.Duplicate;
+ 
+             // L'événement vient du formulaire : sans ceci, cette page n'afficherait pas l'avertissement.
+             StateHasChanged();
+             return new RecordPurchaseResult(null, []);
+         }
+ 
++        _pending = null;
++        _existing = null;
+         return result;
+     }
+ 
++    /// <summary>« Conserver quand même » : enregistre la saisie mise en attente, sans nouvelle vérification.</summary>
++    private async Task KeepAnywayAsync()
++    {
++        if (_pending is not { } command)
++        {
++            return;
++        }
++
++        _keeping = true;
++        try
++        {
++            var result = await Purchases.RecordAsync(command with { CheckDuplicate = false });
++            _pending = null;
++            _existing = null;
++            if (result.Receipt is { } receipt)
++            {
++                await OnSavedAsync(receipt);
++            }
++        }
++        finally
++        {
++            _keeping = false;
++        }
++    }
++
++    /// <summary>« Annuler » : rien n'est enregistré, le brouillon reste à corriger ou à abandonner.</summary>
++    private void CancelDuplicate()
++    {
++        _pending = null;
++        _existing = null;
++    }
++
+     /// <summary>L'achat est enregistré ; l'original (photo ou PDF) est ensuite rangé et rattaché si l'utilisateur l'a gardé coché (US-019).</summary>
+     private async Task OnSavedAsync(Receipt receipt)
+     {
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index d31b445..364110f 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -375,7 +375,7 @@
+   <data name="Trial_Fail_Invalid" xml:space="preserve"><value>L'IA a répondu deux fois de façon inexploitable. Problèmes : {0}</value></data>
+   <data name="Trial_Tokens" xml:space="preserve"><value>Jetons consommés : {0} en entrée, {1} en sortie.</value></data>
+   <data name="Purchase_Error_TicketAmountInvalid" xml:space="preserve"><value>Un montant du ticket (HT, TVA, remise ou fidélité) est négatif ou démesuré.</value></data>
+-  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total).</value></data>
++  <data name="Purchase_Error_PossibleDuplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même total, à la même heure à une minute près).</value></data>
+   <data name="Ticket_Title" xml:space="preserve"><value>Informations du ticket</value></data>
+   <data name="Ticket_Hint" xml:space="preserve"><value>Lues sur le ticket. Tu peux les corriger ou les laisser vides.</value></data>
+   <data name="Ticket_Address" xml:space="preserve"><value>Adresse</value></data>
+@@ -388,7 +388,6 @@
+   <data name="Draft_Title" xml:space="preserve"><value>Relire le ticket</value></data>
+   <data name="Draft_None" xml:space="preserve"><value>Aucun brouillon en cours. Un brouillon se crée depuis l'essai d'extraction et disparaît quand tu fermes l'application.</value></data>
+   <data name="Draft_Intro" xml:space="preserve"><value>Voici ce que l'IA a lu. Relis, corrige, puis enregistre : tant que tu n'as pas enregistré, rien n'est compté dans ton historique.</value></data>
+-  <data name="Draft_Duplicate" xml:space="preserve"><value>Un achat identique existe déjà (même enseigne, même date et heure, même total). Clique de nouveau sur « Enregistrer » pour le garder quand même, ou abandonne ce brouillon.</value></data>
+   <data name="Draft_Abandon" xml:space="preserve"><value>Abandonner le brouillon</value></data>
+   <data name="Trial_CreateDraft" xml:space="preserve"><value>Créer un achat à partir de ce résultat</value></data>
+   <data name="Check_Title" xml:space="preserve"><value>À vérifier : les montants du ticket ne concordent pas</value></data>
+@@ -445,4 +444,9 @@
+   <data name="Backup_Originals_Usage" xml:space="preserve"><value>Originaux de tickets conservés sur cet appareil : {0} fichier(s), {1}.</value></data>
+   <data name="Backup_Originals_Include" xml:space="preserve"><value>Inclure les originaux dans la sauvegarde ({0})</value></data>
+   <data name="Backup_Originals_Hint" xml:space="preserve"><value>Les photos et PDF alourdissent le fichier. Décoche pour une sauvegarde légère : les achats gardent leurs données, mais pas leurs originaux.</value></data>
++  <data name="Draft_Duplicate_Title" xml:space="preserve"><value>Cet achat existe peut-être déjà</value></data>
++  <data name="Draft_Duplicate_Existing" xml:space="preserve"><value>Même enseigne, même total, à la même heure à une minute près : {0}, {1}, {2}.</value></data>
++  <data name="Draft_Duplicate_View" xml:space="preserve"><value>Voir l'achat existant</value></data>
++  <data name="Draft_Duplicate_Keep" xml:space="preserve"><value>Conserver quand même</value></data>
++  <data name="Draft_Duplicate_Cancel" xml:space="preserve"><value>Annuler l'enregistrement</value></data>
+ </root>
+diff --git a/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs b/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
+index 4810cc2..efb52e8 100644
+--- a/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
++++ b/tests/Wasl.Application.Tests/PurchaseServiceTicketTests.cs
+@@ -138,19 +138,82 @@ public class PurchaseServiceTicketTests
+     }
+ 
+     [Fact]
+-    public async Task RecordAsync_does_not_flag_a_different_total_or_minute()
++    public async Task RecordAsync_does_not_flag_a_different_total()
+     {
+         // Arrange
+         var (service, _) = CreateSut();
+         await service.RecordAsync(Command());
+ 
+         // Act
+-        var otherTotal = await service.RecordAsync(Command(amount: 14.71m, check: true));
+-        var otherMinute = await service.RecordAsync(Command(local: Local.AddMinutes(1), check: true));
++        var result = await service.RecordAsync(Command(amount: 14.71m, check: true));
+ 
+         // Assert
+-        otherTotal.Succeeded.Should().BeTrue();
+-        otherMinute.Succeeded.Should().BeTrue();
++        result.Succeeded.Should().BeTrue();
++    }
++
++    [Theory]
++    [InlineData(-1)]
++    [InlineData(1)]
++    public async Task RecordAsync_flags_a_time_read_one_minute_off(int minutes)
++    {
++        // Arrange
++        var (service, repository) = CreateSut();
++        await service.RecordAsync(Command());
++
++        // Act
++        var result = await service.RecordAsync(Command(local: Local.AddMinutes(minutes), check: true));
++
++        // Assert
++        result.Errors.Should().Equal(ReceiptError.PossibleDuplicate);
++        (await repository.ListAsync()).Should().HaveCount(1);
++    }
++
++    [Theory]
++    [InlineData(-2)]
++    [InlineData(2)]
++    [InlineData(60)]
++    public async Task RecordAsync_does_not_flag_a_time_more_than_one_minute_away(int minutes)
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.RecordAsync(Command());
++
++        // Act
++        var result = await service.RecordAsync(Command(local: Local.AddMinutes(minutes), check: true));
++
++        // Assert
++        result.Succeeded.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task RecordAsync_returns_the_existing_receipt_with_the_warning()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var first = (await service.RecordAsync(Command())).Receipt!;
++
++        // Act
++        var result = await service.RecordAsync(Command(check: true));
++
++        // Assert
++        result.Duplicate!.Id.Should().Be(first.Id);
++    }
++
++    [Fact]
++    public async Task FindDuplicateAsync_prefers_the_closest_in_time()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var before = (await service.RecordAsync(Command(local: Local.AddMinutes(-1)))).Receipt!;
++        var exact = (await service.RecordAsync(Command())).Receipt!;
++        var candidate = new Receipt { StoreName = "Carrefour", PurchasedAt = exact.PurchasedAt.AddSeconds(20), TotalCents = exact.TotalCents };
++
++        // Act
++        var found = await service.FindDuplicateAsync(candidate);
++
++        // Assert
++        found!.Id.Should().Be(exact.Id);
++        found.Id.Should().NotBe(before.Id);
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

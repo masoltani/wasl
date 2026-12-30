@@ -3,6 +3,7 @@
 @inject PurchaseService Purchases
 @inject ReceiptDraftStore Drafts
 @inject IReceiptOriginals Originals
+@inject TimeProvider Clock
 @inject NavigationManager Navigation
 
 <PageTitle>@L["Draft_Title"] · @L["App_Name"]</PageTitle>
@@ -29,9 +30,19 @@
     {
         <p class="notice">@L["Draft_Intro"]</p>
 
-        @if (_duplicate)
+        @if (_existing is { } existing)
         {
-            <p class="notice notice--error" role="alert">@L["Draft_Duplicate"]</p>
+            <div class="notice notice--error" role="alert">
+                <strong>@L["Draft_Duplicate_Title"]</strong>
+                <p>@string.Format(L["Draft_Duplicate_Existing"].Value, existing.StoreName, LocalTime.Format(existing.PurchasedAt, Clock.LocalTimeZone), Money.Format(existing.TotalCents))</p>
+                <p>
+                    <a href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
+                </p>
+                <p>
+                    <button type="button" class="button" disabled="@_keeping" @onclick="KeepAnywayAsync">@L["Draft_Duplicate_Keep"]</button>
+                    <button type="button" class="button button--secondary" disabled="@_keeping" @onclick="CancelDuplicate">@L["Draft_Duplicate_Cancel"]</button>
+                </p>
+            </div>
         }
 
         @if (_draft.OriginalsSkipped)
@@ -57,8 +68,9 @@
 
 @code {
     private ReceiptDraft? _draft;
-    private bool _checkDuplicate = true;
-    private bool _duplicate;
+    private RecordPurchaseCommand? _pending;
+    private Receipt? _existing;
+    private bool _keeping;
     private bool _keepOriginal = true;
     private bool _originalFailed;
     private Guid? _savedId;
@@ -66,23 +78,57 @@
     protected override void OnInitialized() => _draft = Drafts.Current;
 
     /// <summary>
-    /// Enregistre l'achat « avec ticket ». Un achat identique déjà présent (RG-01) est signalé une fois : un second clic sur
-    /// « Enregistrer » le garde quand même.
+    /// Enregistre l'achat « avec ticket ». Si un achat identique existe déjà (RG-01, US-020), rien n'est écrit : l'avertissement
+    /// propose de le conserver quand même ou d'annuler.
     /// </summary>
     private async Task<RecordPurchaseResult> RecordAsync(RecordPurchaseCommand command)
     {
-        var result = await Purchases.RecordAsync(command with { CheckDuplicate = _checkDuplicate });
-        _duplicate = result.Errors.Contains(ReceiptError.PossibleDuplicate);
-        if (_duplicate)
+        var result = await Purchases.RecordAsync(command with { CheckDuplicate = true });
+        if (result.Errors.Contains(ReceiptError.PossibleDuplicate))
         {
-            _checkDuplicate = false;
+            _pending = command;
+            _existing = result.Duplicate;
 
             // L'événement vient du formulaire : sans ceci, cette page n'afficherait pas l'avertissement.
             StateHasChanged();
             return new RecordPurchaseResult(null, []);
         }
 
+        _pending = null;
+        _existing = null;
         return result;
+    }
+
+    /// <summary>« Conserver quand même » : enregistre la saisie mise en attente, sans nouvelle vérification.</summary>
+    private async Task KeepAnywayAsync()
+    {
+        if (_pending is not { } command)
+        {
+            return;
+        }
+
+        _keeping = true;
+        try
+        {
+            var result = await Purchases.RecordAsync(command with { CheckDuplicate = false });
+            _pending = null;
+            _existing = null;
+            if (result.Receipt is { } receipt)
+            {
+                await OnSavedAsync(receipt);
+            }
+        }
+        finally
+        {
+            _keeping = false;
+        }
+    }
+
+    /// <summary>« Annuler » : rien n'est enregistré, le brouillon reste à corriger ou à abandonner.</summary>
+    private void CancelDuplicate()
+    {
+        _pending = null;
+        _existing = null;
     }
 
     /// <summary>L'achat est enregistré ; l'original (photo ou PDF) est ensuite rangé et rattaché si l'utilisateur l'a gardé coché (US-019).</summary>

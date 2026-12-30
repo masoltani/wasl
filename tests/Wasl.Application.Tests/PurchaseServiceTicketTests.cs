@@ -138,19 +138,82 @@ public class PurchaseServiceTicketTests
     }
 
     [Fact]
-    public async Task RecordAsync_does_not_flag_a_different_total_or_minute()
+    public async Task RecordAsync_does_not_flag_a_different_total()
     {
         // Arrange
         var (service, _) = CreateSut();
         await service.RecordAsync(Command());
 
         // Act
-        var otherTotal = await service.RecordAsync(Command(amount: 14.71m, check: true));
-        var otherMinute = await service.RecordAsync(Command(local: Local.AddMinutes(1), check: true));
+        var result = await service.RecordAsync(Command(amount: 14.71m, check: true));
 
         // Assert
-        otherTotal.Succeeded.Should().BeTrue();
-        otherMinute.Succeeded.Should().BeTrue();
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task RecordAsync_flags_a_time_read_one_minute_off(int minutes)
+    {
+        // Arrange
+        var (service, repository) = CreateSut();
+        await service.RecordAsync(Command());
+
+        // Act
+        var result = await service.RecordAsync(Command(local: Local.AddMinutes(minutes), check: true));
+
+        // Assert
+        result.Errors.Should().Equal(ReceiptError.PossibleDuplicate);
+        (await repository.ListAsync()).Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(2)]
+    [InlineData(60)]
+    public async Task RecordAsync_does_not_flag_a_time_more_than_one_minute_away(int minutes)
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        await service.RecordAsync(Command());
+
+        // Act
+        var result = await service.RecordAsync(Command(local: Local.AddMinutes(minutes), check: true));
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RecordAsync_returns_the_existing_receipt_with_the_warning()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var first = (await service.RecordAsync(Command())).Receipt!;
+
+        // Act
+        var result = await service.RecordAsync(Command(check: true));
+
+        // Assert
+        result.Duplicate!.Id.Should().Be(first.Id);
+    }
+
+    [Fact]
+    public async Task FindDuplicateAsync_prefers_the_closest_in_time()
+    {
+        // Arrange
+        var (service, _) = CreateSut();
+        var before = (await service.RecordAsync(Command(local: Local.AddMinutes(-1)))).Receipt!;
+        var exact = (await service.RecordAsync(Command())).Receipt!;
+        var candidate = new Receipt { StoreName = "Carrefour", PurchasedAt = exact.PurchasedAt.AddSeconds(20), TotalCents = exact.TotalCents };
+
+        // Act
+        var found = await service.FindDuplicateAsync(candidate);
+
+        // Assert
+        found!.Id.Should().Be(exact.Id);
+        found.Id.Should().NotBe(before.Id);
     }
 
     [Fact]
