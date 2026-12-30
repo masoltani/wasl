@@ -501,7 +501,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 
 ## 22. Ajout d'un achat (US-062)
 
-- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner et importer désactivés « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
+- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer désactivé « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
 - **Principe** : pas de brouillon. La saisie rapide enregistre l'achat (`RecordAsync`, un seul paiement sans montant, qui reçoit le total) puis, au choix, ouvre le détail ; le détail relit l'achat et l'enregistre par `UpdateAsync` en conservant enseigne, date, total et paiements.
 - **`AmountEntry`** (`Wasl.Application`) : valeur immuable du pavé numérique. Deux décimales au plus, pas de zéro de tête, une seule virgule, refus au-delà de `Money.MaxTotalCents`. Le montant saisi reste en texte jusqu'au calcul des centimes : aucune erreur d'arrondi.
 - **`TextSearch`** : normalisation (minuscules, accents français retirés à la main, espaces réduits) sans `string.Normalize`, car la globalisation invariante de Blazor WASM peut ne pas le prendre en charge. `ContainsAllWords` : tous les mots de la requête, dans n'importe quel ordre.
@@ -569,3 +569,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Formulaire** : chaque ligne du brouillon garde son `Original` ; elle est signalée tant que `ToInput() == Original`, qu'elle n'est pas confirmée (« C'est bon ») et que sa confiance est sous le seuil. « Ligne douteuse suivante » utilise `ElementReference.FocusAsync()` (aucun JavaScript propre), en bouclant.
 - **Tests** : `ReviewSettingsTests`, `ReceiptDraftTests`.
 - **Non couvert** : un score par champ (le schéma n'en donne qu'un par ligne), la conservation du signalement après enregistrement.
+
+## 29. Photo d'un ticket (US-017)
+
+- **Écran** : `/achats/scanner` (`ScanTicket.razor`). Deux `InputFile` : l'un avec `capture="environment"` (ouvre l'appareil photo arrière sur mobile), l'autre sans (galerie ou fichiers). Aucune API caméra (`getUserMedia`) n'est utilisée : l'autorisation relève du système, et le second champ couvre le refus. Comportement exact selon l'appareil à confirmer à la première utilisation (Android Chrome, iOS Safari et PWA installée).
+- **Photos** : au plus `MaxPhotos` = 4, chacune lue (20 Mo au plus) puis réduite par `IImageResizer` (§ 24). Conservées en mémoire dans la page seulement ; quitter l'écran les perd. Refaire retire la dernière photo.
+- **Extraction** : `IReceiptExtractor.ExtractAsync(IReadOnlyList<ExtractionImage>)`, un seul appel avec toutes les images en tête du premier message (OpenAI : plusieurs `image_url` ; Anthropic : plusieurs blocs `image`), puis le texte. `ExtractionSchema.BuildPrompt(n)` ajoute, pour n ≥ 2, une phrase indiquant un seul ticket lu de haut en bas ; avec une seule image c'est exactement le prompt existant, donc `PromptVersion` reste « 1 ». La relance éventuelle ne renvoie pas les images (§ 24).
+- **Suite** : succès → `ReceiptDraftStore` puis `/achats/brouillon` (§ 26) ; échec → message (mêmes causes qu'à l'essai) et photos conservées.
+- **Tests** : `AiReceiptExtractorTests` (plusieurs images, deux protocoles, liste vide, prompt à une image inchangé).
+- **Non couvert** : test sur appareils réels, recadrage ou redressement, conservation de l'original (US-019), import de PDF (US-018), lecture hors ligne différée (US-021).

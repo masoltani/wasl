@@ -1,0 +1,266 @@
+@page "/achats/scanner"
+@using Microsoft.AspNetCore.Components.Forms
+@inject IStringLocalizer<Strings> L
+@inject AiConfigService Config
+@inject IReceiptExtractor Extractor
+@inject IImageResizer Resizer
+@inject ReceiptDraftStore Drafts
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Scan_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Scan_Title"]</h1>
+    <p class="muted">@L["Scan_Intro"]</p>
+
+    @if (!Config.IsUnlocked)
+    {
+        <form class="form" @onsubmit="UnlockAsync">
+            <div class="field">
+                <label for="scan-passphrase">@L["Ai_Passphrase"]</label>
+                <input id="scan-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
+                <p class="muted">@L["Trial_Unlock_Hint"]</p>
+            </div>
+            <button type="submit" class="button" disabled="@_busy">@L["Trial_Unlock"]</button>
+        </form>
+    }
+
+    @if (_problem is not null)
+    {
+        <p class="notice notice--error" role="alert">@_problem</p>
+        @if (_notConfigured)
+        {
+            <p><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></p>
+        }
+    }
+
+    @if (_stage is not null)
+    {
+        <p class="muted" role="status">@_stage</p>
+    }
+
+    @if (_photos.Count > 0)
+    {
+        <h2>@string.Format(L["Scan_Photos"].Value, _photos.Count)</h2>
+        <ol class="plain scan__photos">
+            @for (var index = 0; index < _photos.Count; index++)
+            {
+                var photo = _photos[index];
+                var position = index + 1;
+                <li class="scan__photo" @key="photo">
+                    <img class="trial__preview" src="@photo.DataUrl" alt="@string.Format(L["Scan_PhotoAlt"].Value, position)" />
+                    <div class="scan__actions">
+                        @if (position == _photos.Count)
+                        {
+                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="RedoLast">@L["Scan_Redo"]</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => Remove(photo)">@L["Scan_Remove"]</button>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+
+    @if (_showPicker)
+    {
+        <div class="field">
+            <label for="scan-camera">@(_photos.Count == 0 ? L["Scan_Camera"] : L["Scan_CameraNext"])</label>
+            <InputFile id="scan-camera" accept="image/*" capture="environment" OnChange="FileChosenAsync" disabled="@_busy" />
+        </div>
+        <div class="field">
+            <label for="scan-file">@L["Scan_File"]</label>
+            <InputFile id="scan-file" accept="image/*" OnChange="FileChosenAsync" disabled="@_busy" />
+            <p class="muted">@L["Scan_File_Hint"]</p>
+        </div>
+    }
+
+    @if (_photos.Count > 0)
+    {
+        <div class="scan__actions">
+            <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
+            @if (!_showPicker && _photos.Count < MaxPhotos)
+            {
+                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _showPicker = true">@L["Scan_AddPhoto"]</button>
+            }
+        </div>
+        @if (_photos.Count >= MaxPhotos)
+        {
+            <p class="muted">@string.Format(L["Scan_Max"].Value, MaxPhotos)</p>
+        }
+    }
+
+    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+</section>
+
+@code {
+    private const long MaxFileBytes = 20 * 1024 * 1024;
+    private const int MaxSide = 1600;
+
+    /// <summary>Au plus quatre photos : au-delà, la requête devient lourde pour un ticket qui reste lisible en quatre parties.</summary>
+    private const int MaxPhotos = 4;
+
+    private sealed record Photo(string Base64, string MimeType)
+    {
+        public string DataUrl => $"data:{MimeType};base64,{Base64}";
+    }
+
+    private readonly List<Photo> _photos = [];
+    private string? _passphrase;
+    private bool _busy;
+    private bool _showPicker = true;
+    private bool _notConfigured;
+    private string? _stage;
+    private string? _problem;
+
+    private void RedoLast()
+    {
+        if (_photos.Count > 0)
+        {
+            _photos.RemoveAt(_photos.Count - 1);
+        }
+
+        _problem = null;
+        _showPicker = true;
+    }
+
+    private void Remove(Photo photo)
+    {
+        _photos.Remove(photo);
+        _problem = null;
+        if (_photos.Count == 0)
+        {
+            _showPicker = true;
+        }
+    }
+
+    private async Task UnlockAsync()
+    {
+        _problem = null;
+        _busy = true;
+        try
+        {
+            if (!await Config.UnlockAsync(_passphrase))
+            {
+                _problem = L["Ai_Result_WrongPassphrase"].Value;
+            }
+            else
+            {
+                _passphrase = null;
+            }
+        }
+        catch (SecretCipherException)
+        {
+            _problem = L["Ai_Error_Cipher"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task FileChosenAsync(InputFileChangeEventArgs args)
+    {
+        _problem = null;
+        _notConfigured = false;
+        if (_photos.Count >= MaxPhotos)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _stage = L["Trial_Stage_Prepare"].Value;
+            byte[] content;
+            try
+            {
+                using var stream = args.File.OpenReadStream(MaxFileBytes);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                content = buffer.ToArray();
+            }
+            catch (IOException)
+            {
+                _problem = L["Trial_TooBig"].Value;
+                return;
+            }
+
+            var image = await Resizer.ResizeAsync(content, args.File.ContentType, MaxSide);
+            if (image is null)
+            {
+                _problem = L["Trial_Unreadable_Image"].Value;
+                return;
+            }
+
+            _photos.Add(new Photo(image.Base64, image.MimeType));
+            _showPicker = false;
+        }
+        finally
+        {
+            _stage = null;
+            _busy = false;
+        }
+    }
+
+    private async Task ReadAsync()
+    {
+        if (_photos.Count == 0)
+        {
+            return;
+        }
+
+        _problem = null;
+        _notConfigured = false;
+        _busy = true;
+        _stage = L["Trial_Stage_Read"].Value;
+        try
+        {
+            var images = _photos.Select(photo => new ExtractionImage(photo.Base64, photo.MimeType)).ToList();
+            var result = await Extractor.ExtractAsync(images);
+            if (result.IsSuccess && result.Receipt is { } receipt)
+            {
+                Drafts.Set(ReceiptDraft.From(receipt, result.Model, result.PromptVersion, Clock));
+                Navigation.NavigateTo("achats/brouillon");
+                return;
+            }
+
+            _notConfigured = result.Status is ExtractionStatus.NotConfigured or ExtractionStatus.ImagesNotSupported;
+            _problem = FailureText(result);
+        }
+        finally
+        {
+            _stage = null;
+            _busy = false;
+        }
+    }
+
+    private string FailureText(ExtractionResult result) => result.Status switch
+    {
+        ExtractionStatus.NotConfigured => L["Trial_Fail_NotConfigured"].Value,
+        ExtractionStatus.ImagesNotSupported => L["Trial_Fail_NoImages"].Value,
+        ExtractionStatus.KeyLocked => L["Trial_Fail_Locked"].Value,
+        ExtractionStatus.NoKey => L["Trial_Fail_NoKey"].Value,
+        ExtractionStatus.InvalidResponse => string.Format(L["Trial_Fail_Invalid"].Value, string.Join(" ", result.Problems)),
+        _ => TransportText(result),
+    };
+
+    private string TransportText(ExtractionResult result)
+    {
+        var status = result.HttpStatus?.ToString() ?? string.Empty;
+        return result.Transport switch
+        {
+            AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, status),
+            AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, status),
+            AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, status),
+            AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, status),
+            AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, status),
+            AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
+            AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
+            _ => string.Format(L["Ai_Result_Unexpected"].Value, status),
+        };
+    }
+}

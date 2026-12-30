@@ -14,8 +14,17 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(120);
 
-    public async Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default)
+    public Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default) =>
+        ExtractAsync(new[] { image }, cancellationToken);
+
+    public async Task<ExtractionResult> ExtractAsync(IReadOnlyList<ExtractionImage> images, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0)
+        {
+            throw new ArgumentException("Au moins une image est nécessaire.", nameof(images));
+        }
+
         var settings = await config.GetAsync(cancellationToken);
         if (!AiEndpoint.IsAcceptable(settings.Endpoint) || string.IsNullOrWhiteSpace(settings.Model))
         {
@@ -37,7 +46,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
             };
         }
 
-        var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(), image) };
+        var turns = new List<Turn> { new("user", ExtractionSchema.BuildPrompt(images.Count), images) };
         var attempts = 0;
         var usage = ExtractionUsage.None;
         ExtractionParseResult parsed = new(null, [], []);
@@ -93,7 +102,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
         };
     }
 
-    private sealed record Turn(string Role, string Text, ExtractionImage? Image);
+    private sealed record Turn(string Role, string Text, IReadOnlyList<ExtractionImage>? Images);
 
     private async Task<(string? Text, ExtractionUsage Usage, AiTestResult? Failure)> SendAsync(
         AiSettings settings, string key, List<Turn> turns, CancellationToken cancellationToken)
@@ -130,7 +139,7 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
         foreach (var turn in turns)
         {
             var content = new JsonArray();
-            if (turn.Image is { } image)
+            foreach (var image in turn.Images ?? [])
             {
                 content.Add(anthropic
                     ? new JsonObject

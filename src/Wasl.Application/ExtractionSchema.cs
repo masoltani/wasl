@@ -46,6 +46,15 @@ public static class ExtractionSchema
                 ("montant_cts", Nullable("integer"))),
         }));
 
+    /// <summary>
+    /// Prompt pour plusieurs images (ticket long photographié en plusieurs fois, US-017) : une phrase précise qu'il s'agit d'un seul ticket,
+    /// du haut vers le bas, puis le prompt habituel. Avec une seule image, c'est exactement <see cref="BuildPrompt()"/>.
+    /// </summary>
+    public static string BuildPrompt(int imageCount) =>
+        imageCount <= 1
+            ? BuildPrompt()
+            : $"Les {imageCount} images jointes sont les parties successives, du haut vers le bas, d'un seul et même ticket : lis-le comme un ticket unique, sans compter deux fois ce qui apparaît sur deux images à la fois.\n\n{BuildPrompt()}";
+
     /// <summary>Le prompt, dans lequel le schéma est recopié : il sert aussi aux modèles sans sortie structurée.</summary>
     public static string BuildPrompt() =>
         """

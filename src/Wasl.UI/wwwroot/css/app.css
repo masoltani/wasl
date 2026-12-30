@@ -684,6 +684,18 @@ button.button {
 }
 
 /* US-012 : essai d'extraction */
+.scan__photos {
+  display: grid;
+  gap: 12px;
+}
+
+.scan__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
 .trial__preview {
   display: block;
   max-width: 100%;

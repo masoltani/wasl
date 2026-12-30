@@ -344,4 +344,71 @@ public class AiReceiptExtractorTests
         // Assert
         usage.Should().Be(new ExtractionUsage(input, output));
     }
+
+    private static readonly ExtractionImage SecondImage = new("REVG", "image/png");
+
+    [Fact]
+    public async Task ExtractAsync_sends_several_images_in_one_call_in_order()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
+        var sut = await CreateAsync(handler);
+
+        // Act
+        var result = await sut.ExtractAsync(new[] { Image, SecondImage });
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
+        content.Count.Should().Be(3);
+        content[0]!["image_url"]!["url"]!.GetValue<string>().Should().Be("data:image/jpeg;base64,QUJD");
+        content[1]!["image_url"]!["url"]!.GetValue<string>().Should().Be("data:image/png;base64,REVG");
+        content[2]!["text"]!.GetValue<string>().Should().Be(ExtractionSchema.BuildPrompt(2));
+        content[2]!["text"]!.GetValue<string>().Should().Contain("2 images").And.EndWith(ExtractionSchema.BuildPrompt());
+    }
+
+    [Fact]
+    public async Task ExtractAsync_sends_several_images_with_the_anthropic_shape()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => AnthropicAnswer(ValidTicket));
+        var sut = await CreateAsync(handler, AiProtocol.AnthropicMessages);
+
+        // Act
+        await sut.ExtractAsync(new[] { Image, SecondImage });
+
+        // Assert
+        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
+        content[0]!["source"]!["data"]!.GetValue<string>().Should().Be("QUJD");
+        content[1]!["source"]!["media_type"]!.GetValue<string>().Should().Be("image/png");
+        content[2]!["type"]!.GetValue<string>().Should().Be("text");
+    }
+
+    [Fact]
+    public async Task ExtractAsync_keeps_the_usual_prompt_for_a_single_image_in_a_list()
+    {
+        // Arrange
+        var handler = new ScriptedHandler(_ => OpenAiAnswer(ValidTicket));
+        var sut = await CreateAsync(handler);
+
+        // Act
+        await sut.ExtractAsync(new[] { Image });
+
+        // Assert
+        var content = handler.Calls.Single().Body!["messages"]![0]!["content"]!.AsArray();
+        content[1]!["text"]!.GetValue<string>().Should().Be(ExtractionSchema.BuildPrompt());
+    }
+
+    [Fact]
+    public async Task ExtractAsync_refuses_an_empty_list_of_images()
+    {
+        // Arrange
+        var sut = await CreateAsync(new ScriptedHandler(_ => OpenAiAnswer(ValidTicket)));
+
+        // Act
+        var act = () => sut.ExtractAsync(Array.Empty<ExtractionImage>());
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 }

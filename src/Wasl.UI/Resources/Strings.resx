@@ -402,4 +402,19 @@
   <data name="Doubt_Next" xml:space="preserve"><value>Ligne douteuse suivante</value></data>
   <data name="Doubt_Line" xml:space="preserve"><value>À relire : l'IA n'est sûre qu'à {0} %.</value></data>
   <data name="Doubt_Ok" xml:space="preserve"><value>C'est bon</value></data>
+  <data name="Hub_Scan_Hint" xml:space="preserve"><value>Photographie ton ticket, l'IA le lit</value></data>
+  <data name="Scan_Title" xml:space="preserve"><value>Scanner un ticket</value></data>
+  <data name="Scan_Intro" xml:space="preserve"><value>Photographie ton ticket bien à plat, puis vérifie l'aperçu. Pour un ticket long, ajoute une deuxième photo du reste.</value></data>
+  <data name="Scan_Camera" xml:space="preserve"><value>Prendre une photo</value></data>
+  <data name="Scan_CameraNext" xml:space="preserve"><value>Prendre la photo suivante (suite du ticket)</value></data>
+  <data name="Scan_File" xml:space="preserve"><value>Ou choisir une image de l'appareil</value></data>
+  <data name="Scan_File_Hint" xml:space="preserve"><value>Si l'appareil photo est refusé, choisis ici une image déjà prise.</value></data>
+  <data name="Scan_Photos" xml:space="preserve"><value>Photos ({0})</value></data>
+  <data name="Scan_PhotoAlt" xml:space="preserve"><value>Photo {0} du ticket</value></data>
+  <data name="Scan_Redo" xml:space="preserve"><value>Refaire cette photo</value></data>
+  <data name="Scan_Remove" xml:space="preserve"><value>Retirer cette photo</value></data>
+  <data name="Scan_AddPhoto" xml:space="preserve"><value>Ajouter une photo</value></data>
+  <data name="Scan_Validate" xml:space="preserve"><value>Lire le ticket</value></data>
+  <data name="Scan_Max" xml:space="preserve"><value>{0} photos au plus pour un ticket.</value></data>
+  <data name="Scan_OpenAiSettings" xml:space="preserve"><value>Ouvrir les réglages de l'IA</value></data>
 </root>
