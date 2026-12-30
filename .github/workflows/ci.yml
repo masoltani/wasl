@@ -45,6 +45,8 @@ jobs:
           test -f service-worker-assets.js
           test -f _content/Wasl.Client.Web/js/wasl-storage.js
           grep -q "_content/Wasl.Client.Web/js/wasl-storage.js" service-worker-assets.js
+          test -f _content/Wasl.Client.Web/js/pdfjs/pdf.worker.min.mjs
+          grep -q "_content/Wasl.Client.Web/js/pdfjs/pdf.worker.min.mjs" service-worker-assets.js
           grep -q "assetsManifest" service-worker.js
           grep -q "SKIP_WAITING" service-worker.js
 

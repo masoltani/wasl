@@ -31,9 +31,14 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
             return new ExtractionResult { Status = ExtractionStatus.NotConfigured };
         }
 
-        if (!settings.ReadsImages)
+        if (images.Any(file => !file.IsPdf) && !settings.ReadsImages)
         {
             return new ExtractionResult { Status = ExtractionStatus.ImagesNotSupported, Model = settings.Model };
+        }
+
+        if (images.Any(file => file.IsPdf) && !settings.ReadsPdf)
+        {
+            return new ExtractionResult { Status = ExtractionStatus.PdfNotSupported, Model = settings.Model };
         }
 
         var key = config.GetUnlockedKey();
@@ -141,7 +146,9 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
             var content = new JsonArray();
             foreach (var image in turn.Images ?? [])
             {
-                content.Add(anthropic
+                content.Add(image.IsPdf
+                    ? PdfPart(image, anthropic)
+                    : anthropic
                     ? new JsonObject
                     {
                         ["type"] = "image",
@@ -184,6 +191,23 @@ public sealed class AiReceiptExtractor(AiConfigService config, HttpClient http, 
         AiConnectionTester.Authenticate(request, settings, key);
         return request;
     }
+
+    /// <summary>PDF envoyé tel quel : bloc « document » chez Anthropic, partie « file » (data URL) dans le protocole compatible OpenAI.</summary>
+    private static JsonObject PdfPart(ExtractionImage pdf, bool anthropic) => anthropic
+        ? new JsonObject
+        {
+            ["type"] = "document",
+            ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = pdf.MimeType, ["data"] = pdf.Base64 },
+        }
+        : new JsonObject
+        {
+            ["type"] = "file",
+            ["file"] = new JsonObject
+            {
+                ["filename"] = "ticket.pdf",
+                ["file_data"] = $"data:{pdf.MimeType};base64,{pdf.Base64}",
+            },
+        };
 
     /// <summary>Texte de la réponse de l'IA selon le protocole ; null si la forme n'est pas celle attendue.</summary>
     public static string? ReadText(AiProtocol protocol, string responseBody)

@@ -456,6 +456,8 @@ Critères d'acceptation :
 - Un PDF de plusieurs pages est traité en entier.
 - Un fichier illisible ou d'un autre type est refusé avec un message clair.
 
+Statut : **fait dans la solution fournie ; à essayer sur tes vrais PDF.** Choix : la tuile « Importer un fichier » ouvre `/achats/importer`, avec un seul champ qui accepte images et PDF. Le type est reconnu d'après le contenu (un PDF commence par `%PDF-` ; un fichier « .pdf » qui n'en est pas un, ou tout autre type, est refusé avec un message). Si ton modèle est déclaré « Lit les PDF » (US-011), le PDF est envoyé tel quel (format `file` en protocole compatible OpenAI, bloc `document` chez Anthropic) ; sinon toutes ses pages sont rendues en images avec pdf.js, embarqué dans l'application (aucun appel réseau, licence Apache-2.0, voir `THIRD-PARTY-NOTICES.md`) et envoyées ensemble. Limites : 20 Mo par fichier, 8 pages au plus (au-delà, refus avec le nombre de pages), PDF protégé par mot de passe refusé comme illisible. Un ticket très long et étroit (80 mm) est rendu avec au moins 700 px de large. La suite est celle du scan : brouillon à relire (US-014). Comme le PDF embarqué pèse environ 1,8 Mo, il est mis en cache pour le hors ligne avec le reste de l'application. Ce que je n'ai pas pu vérifier : le format exact attendu par ton fournisseur pour un PDF envoyé tel quel (varie d'un service compatible OpenAI à l'autre ; si l'envoi direct échoue, décoche « Lit les PDF » pour passer par les images).
+
 ### US-019 — Conserver l'original du ticket
 
 En tant qu'utilisateur, je veux garder l'image ou le PDF d'origine afin de disposer d'une preuve d'achat, notamment pour la garantie.

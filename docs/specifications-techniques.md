@@ -501,7 +501,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 
 ## 22. Ajout d'un achat (US-062)
 
-- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer désactivé « Bientôt », achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
+- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer (US-018, `/achats/importer`), achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
 - **Principe** : pas de brouillon. La saisie rapide enregistre l'achat (`RecordAsync`, un seul paiement sans montant, qui reçoit le total) puis, au choix, ouvre le détail ; le détail relit l'achat et l'enregistre par `UpdateAsync` en conservant enseigne, date, total et paiements.
 - **`AmountEntry`** (`Wasl.Application`) : valeur immuable du pavé numérique. Deux décimales au plus, pas de zéro de tête, une seule virgule, refus au-delà de `Money.MaxTotalCents`. Le montant saisi reste en texte jusqu'au calcul des centimes : aucune erreur d'arrondi.
 - **`TextSearch`** : normalisation (minuscules, accents français retirés à la main, espaces réduits) sans `string.Normalize`, car la globalisation invariante de Blazor WASM peut ne pas le prendre en charge. `ContainsAllWords` : tous les mots de la requête, dans n'importe quel ordre.
@@ -578,3 +578,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Suite** : succès → `ReceiptDraftStore` puis `/achats/brouillon` (§ 26) ; échec → message (mêmes causes qu'à l'essai) et photos conservées.
 - **Tests** : `AiReceiptExtractorTests` (plusieurs images, deux protocoles, liste vide, prompt à une image inchangé).
 - **Non couvert** : test sur appareils réels, recadrage ou redressement, conservation de l'original (US-019), import de PDF (US-018), lecture hors ligne différée (US-021).
+
+## 30. Import d'un PDF (US-018)
+
+- **Écran** : `/achats/importer`. Les écrans de scan et d'import partagent le composant `TicketIntake` (paramètre `Import`). Un seul champ `InputFile` (`image/*,application/pdf`).
+- **Type** : `IntakeFiles.Detect(contenu, type annoncé)` : PDF si le contenu commence par `%PDF-` ; image si le type annoncé est `image/*` (la lecture réelle peut échouer ensuite : « format non lisible ») ; sinon refus. Un PDF choisi sur l'écran de scan (images seulement) est refusé.
+- **Chemin direct** : si `AiSettings.ReadsPdf`, le PDF devient un `ExtractionImage` de type `application/pdf` envoyé tel quel : partie `file` avec data URL (`file_data`) en protocole compatible OpenAI, bloc `document` base 64 chez Anthropic. `AiReceiptExtractor` refuse avant tout appel : `PdfNotSupported` (PDF sans `ReadsPdf`) ou `ImagesNotSupported` (image sans `ReadsImages`). Le format `file` n'est pas accepté par tous les services compatibles OpenAI : à confirmer par fournisseur.
+- **Chemin par images** : sinon `IPdfRenderer.RenderPagesAsync(pdf, 1600, 8)`, implémenté par `BrowserPdfRenderer` et le module `wasl-pdf.js` (pdf.js, § `THIRD-PARTY-NOTICES.md`). Chaque page est rendue sur fond blanc puis encodée en JPEG 0,85. Échelle : grand côté à 1 600 px, mais une page étroite garde au moins 700 px de large, sans dépasser 3 200 px sur le grand côté (`scaleFor`). Plus de 8 pages : `TooManyPages` avec le vrai nombre ; fichier corrompu, tronqué ou protégé : `Unreadable`. Les pages s'envoient ensemble comme au § 29 (prompt « ticket unique du haut vers le bas »).
+- **Hors ligne** : le service worker publié met en cache les `.mjs` (ajout du motif) ; la CI vérifie que le worker pdf.js est publié et listé dans `service-worker-assets.js`. Surcoût du premier chargement : environ 1,8 Mo.
+- **Tests** : `IntakeFilesTests`, `AiReceiptExtractorTests` (formes PDF, refus), `BrowserPdfRendererTests`, `node tools/pdf-browser-test/run.mjs` (13 contrôles avec le vrai pdf.js dans Chromium : PDF de deux pages, tailles, pixels, limite, fichiers illisibles).
+- **Non couvert** : polices standard, cmaps et wasm de pdf.js (non fournis) ; mot de passe de PDF ; texte extrait directement du PDF sans passer par l'IA ; test de l'import sur appareils réels.

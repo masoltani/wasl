@@ -250,8 +250,7 @@
   <data name="Hub_Enter_Hint" xml:space="preserve"><value>Enseigne, montant, puis les articles si tu veux</value></data>
   <data name="Hub_Scan" xml:space="preserve"><value>Scanner un ticket</value></data>
   <data name="Hub_Import" xml:space="preserve"><value>Importer un fichier</value></data>
-  <data name="Hub_Soon" xml:space="preserve"><value>Bientôt</value></data>
-  <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
+    <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
   <data name="Hub_NoReceipt_Hint" xml:space="preserve"><value>Note juste l'enseigne et le montant, tu pourras compléter plus tard.</value></data>
   <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
   <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
@@ -409,12 +408,26 @@
   <data name="Scan_CameraNext" xml:space="preserve"><value>Prendre la photo suivante (suite du ticket)</value></data>
   <data name="Scan_File" xml:space="preserve"><value>Ou choisir une image de l'appareil</value></data>
   <data name="Scan_File_Hint" xml:space="preserve"><value>Si l'appareil photo est refusé, choisis ici une image déjà prise.</value></data>
-  <data name="Scan_Photos" xml:space="preserve"><value>Photos ({0})</value></data>
-  <data name="Scan_PhotoAlt" xml:space="preserve"><value>Photo {0} du ticket</value></data>
+  <data name="Scan_Photos" xml:space="preserve"><value>Images ({0})</value></data>
+  <data name="Scan_PhotoAlt" xml:space="preserve"><value>Image {0} du ticket</value></data>
   <data name="Scan_Redo" xml:space="preserve"><value>Refaire cette photo</value></data>
   <data name="Scan_Remove" xml:space="preserve"><value>Retirer cette photo</value></data>
   <data name="Scan_AddPhoto" xml:space="preserve"><value>Ajouter une photo</value></data>
   <data name="Scan_Validate" xml:space="preserve"><value>Lire le ticket</value></data>
   <data name="Scan_Max" xml:space="preserve"><value>{0} photos au plus pour un ticket.</value></data>
   <data name="Scan_OpenAiSettings" xml:space="preserve"><value>Ouvrir les réglages de l'IA</value></data>
+  <data name="Hub_Import_Hint" xml:space="preserve"><value>Image ou PDF exporté d'une application</value></data>
+  <data name="Import_Title" xml:space="preserve"><value>Importer un ticket</value></data>
+  <data name="Import_Intro" xml:space="preserve"><value>Choisis une image ou un PDF de ticket, par exemple exporté depuis l'application de ton enseigne.</value></data>
+  <data name="Import_File" xml:space="preserve"><value>Image ou PDF du ticket</value></data>
+  <data name="Import_File_Hint" xml:space="preserve"><value>Un PDF de plusieurs pages est lu en entier (8 pages au plus).</value></data>
+  <data name="Import_BadType" xml:space="preserve"><value>Ce fichier n'est ni une image ni un PDF lisible. Choisis une image (JPEG, PNG…) ou un PDF.</value></data>
+  <data name="Import_PdfUnreadable" xml:space="preserve"><value>Ce PDF est illisible : il est peut-être abîmé ou protégé par un mot de passe.</value></data>
+  <data name="Import_PdfTooMany" xml:space="preserve"><value>Ce PDF a {0} pages : {1} au plus sont acceptées pour un ticket.</value></data>
+  <data name="Import_PdfAsIs" xml:space="preserve"><value>PDF envoyé tel quel à l'IA : {0}</value></data>
+  <data name="Import_PdfPages" xml:space="preserve"><value>Les pages du PDF ont été converties en images, car ton modèle n'est pas déclaré comme lisant les PDF.</value></data>
+  <data name="Import_Other" xml:space="preserve"><value>Choisir un autre fichier</value></data>
+  <data name="Import_AddImage" xml:space="preserve"><value>Ajouter une image</value></data>
+  <data name="Import_Stage_Pages" xml:space="preserve"><value>Conversion des pages du PDF…</value></data>
+  <data name="Trial_Fail_NoPdf" xml:space="preserve"><value>Ce modèle n'est pas déclaré comme lisant les PDF : coche « Lit les PDF » dans les réglages si c'est le cas.</value></data>
 </root>

@@ -114,4 +114,17 @@ public class DependencyInjectionTests
         // Assert
         resizer.Should().BeOfType<BrowserImageResizer>();
     }
+
+    [Fact]
+    public async Task AddWaslBrowserStorage_provides_the_pdf_renderer()
+    {
+        // Arrange
+        await using var provider = BuildProvider();
+
+        // Act
+        var renderer = provider.GetService<IPdfRenderer>();
+
+        // Assert
+        renderer.Should().BeOfType<BrowserPdfRenderer>();
+    }
 }

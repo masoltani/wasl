@@ -23,6 +23,10 @@ Au premier passage de la CI, quatre dépendances transitives des **projets de te
 - **Ce qui est vérifié et ce qui ne l'est pas.** `Fare` : indiqué MIT par une fiche de suivi de dépendances, fichier de licence non lu. `xunit.abstractions` : dépôt xUnit, fichier non lu. Les deux paquets Microsoft : l'adresse `fwlink/?LinkId=329770` a désigné la « Microsoft .NET Library License » (propriétaire gratuite, avec conditions de redistribution), puis, depuis 2024, une page qui précise n'être pas une licence ; Microsoft n'a pas tranché pour ces paquets. On ne les déclare donc **pas** MIT.
 - À revoir si un de ces paquets quitte les tests, ou si AutoFixture et xUnit publient des versions qui ne les tirent plus (la liste pourra alors se vider).
 
+## Composant JavaScript copié à la main : pdf.js (30/12/2026)
+
+`pdf.js` (Mozilla, **Apache-2.0**, licence lue dans le paquet et en tête du fichier) est copié dans `wwwroot/js/pdfjs/` pour rendre les pages d'un PDF (US-018). Il n'est pas vu par `check-licenses.sh` : il est donc listé dans `THIRD-PARTY-NOTICES.md`, avec sa licence à côté des fichiers. Tout nouveau composant copié à la main doit y être ajouté.
+
 ## Conséquences
 
 - Un ancien paquet qui ne déclare qu'une adresse de licence est signalé « illisible » : sa licence se lit à la main avant de l'ignorer.
