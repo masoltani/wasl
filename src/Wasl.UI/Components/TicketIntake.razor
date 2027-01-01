@@ -1,4 +1,5 @@
 @using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
 @inject IStringLocalizer<Strings> L
 @inject AiConfigService Config
 @inject IReceiptExtractor Extractor
@@ -7,6 +8,8 @@
 @inject ReceiptDraftStore Drafts
 @inject TimeProvider Clock
 @inject NavigationManager Navigation
+@inject ScanQueue Queue
+@inject INetworkStatus Network
 
 <PageTitle>@(Import ? L["Import_Title"] : L["Scan_Title"]) · @L["App_Name"]</PageTitle>
 
@@ -14,7 +17,12 @@
     <h1>@(Import ? L["Import_Title"] : L["Scan_Title"])</h1>
     <p class="muted">@(Import ? L["Import_Intro"] : L["Scan_Intro"])</p>
 
-    @if (!Config.IsUnlocked)
+    @if (!Network.IsOnline)
+    {
+        <p class="notice" role="status">@L["Scan_Offline"]</p>
+    }
+
+    @if (!Config.IsUnlocked && Network.IsOnline)
     {
         <form class="form" @onsubmit="UnlockAsync">
             <div class="field">
@@ -104,7 +112,15 @@
     @if (_photos.Count > 0)
     {
         <div class="scan__actions">
-            <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
+            @if (Network.IsOnline)
+            {
+                <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
+                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="QueueAsync">@L["Scan_Later"]</button>
+            }
+            else
+            {
+                <button type="button" class="button" disabled="@_busy" @onclick="QueueAsync">@L["Scan_Queue"]</button>
+            }
             @if (!_showPicker && CanAddMore)
             {
                 <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _showPicker = true">@(Import ? L["Import_AddImage"] : L["Scan_AddPhoto"])</button>
@@ -141,6 +157,12 @@
     }
 
     private readonly List<Photo> _photos = [];
+
+    protected override void OnInitialized() => Network.Changed += OnNetworkChanged;
+
+    private void OnNetworkChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Network.Changed -= OnNetworkChanged;
 
     /// <summary>PDF d'origine, gardé pour la preuve d'achat (US-019) ; null s'il dépasse la taille permise.</summary>
     private OriginalFile? _pdfSource;
@@ -334,6 +356,34 @@
         finally
         {
             _stage = null;
+            _busy = false;
+        }
+    }
+
+    /// <summary>Range le ticket dans la file « à extraire » (US-021) : sans réseau, ou parce qu'on préfère le lire plus tard.</summary>
+    private async Task QueueAsync()
+    {
+        if (_photos.Count == 0)
+        {
+            return;
+        }
+
+        _problem = null;
+        _busy = true;
+        try
+        {
+            var files = _photos.Select((photo, index) => new ScanFile(photo.Name ?? $"ticket-{index + 1}.jpg", photo.MimeType, photo.Base64)).ToList();
+            var hasPdf = _photos.Any(photo => photo.IsPdf || photo.FromPdf);
+            var source = hasPdf && _pdfSource is { } pdf ? new ScanFile(pdf.Name, pdf.MimeType, pdf.Base64) : null;
+            await Queue.EnqueueAsync(files, source, originalsSkipped: hasPdf && _pdfSource is null);
+            Navigation.NavigateTo("achats/a-extraire");
+        }
+        catch (StorageUnavailableException)
+        {
+            _problem = L["Scan_QueueFailed"].Value;
+        }
+        finally
+        {
             _busy = false;
         }
     }

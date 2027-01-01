@@ -1,0 +1,220 @@
+@page "/achats/a-extraire"
+@implements IDisposable
+@inject IStringLocalizer<Strings> L
+@inject ScanQueue Queue
+@inject AiConfigService Config
+@inject INetworkStatus Network
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Queue_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <h1>@L["Queue_Title"]</h1>
+    <p class="muted">@L["Queue_Intro"]</p>
+
+    @if (!Network.IsOnline)
+    {
+        <p class="notice" role="status">@L["Queue_Offline"]</p>
+    }
+
+    @if (!Config.IsUnlocked && _scans.Any(scan => scan.Status != PendingScanStatus.Ready))
+    {
+        <form class="form" @onsubmit="UnlockAsync">
+            <div class="field">
+                <label for="queue-passphrase">@L["Ai_Passphrase"]</label>
+                <input id="queue-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
+                <p class="muted">@L["Trial_Unlock_Hint"]</p>
+            </div>
+            <button type="submit" class="button" disabled="@_busy">@L["Trial_Unlock"]</button>
+        </form>
+    }
+
+    @if (_problem is not null)
+    {
+        <p class="notice notice--error" role="alert">@_problem</p>
+    }
+
+    @if (_message is not null)
+    {
+        <p class="notice notice--ok" role="status">@_message</p>
+    }
+
+    @if (_scans.Count == 0)
+    {
+        <p class="notice" role="status">@L["Queue_Empty"]</p>
+    }
+    else
+    {
+        @if (Queue.IsRunning)
+        {
+            <p class="muted" role="status">@L["Queue_Running"]</p>
+        }
+
+        <p>
+            <button type="button" class="button" disabled="@(_busy || Queue.IsRunning || !_scans.Any(scan => scan.Status != PendingScanStatus.Ready))" @onclick="ReadAllAsync">@L["Queue_ReadAll"]</button>
+        </p>
+
+        <ul class="list">
+            @foreach (var scan in _scans)
+            {
+                var cause = ScanFailureText.For(L, scan);
+                <li class="list__item queue__item" @key="scan.Id">
+                    <span class="list__main">@string.Format(L["Queue_Item"].Value, LocalTime.Format(scan.CreatedAt, Clock.LocalTimeZone))</span>
+                    <span class="list__sub muted">@string.Format(L["Queue_Files"].Value, scan.Files.Count) · @StatusText(scan.Status)</span>
+                    @if (cause is not null && scan.Status != PendingScanStatus.Ready)
+                    {
+                        <span class="list__sub">@string.Format(L["Queue_Cause"].Value, cause)</span>
+                    }
+                    <span class="scan__actions">
+                        @if (scan.Status == PendingScanStatus.Ready)
+                        {
+                            <button type="button" class="button" disabled="@_busy" @onclick="() => OpenAsync(scan)">@L["Queue_Open"]</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--secondary" disabled="@(_busy || Queue.IsRunning)" @onclick="() => ReadOneAsync(scan)">@(scan.Status == PendingScanStatus.Failed ? L["Queue_Retry"] : L["Queue_ReadOne"])</button>
+                        }
+
+                        @if (_confirmDelete == scan.Id)
+                        {
+                            <span class="muted">@L["Queue_DeleteConfirm"]</span>
+                            <button type="button" class="button" disabled="@_busy" @onclick="() => DeleteAsync(scan)">@L["Queue_DeleteYes"]</button>
+                            <button type="button" class="button button--secondary" @onclick="() => _confirmDelete = null">@L["Queue_DeleteNo"]</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _confirmDelete = scan.Id">@L["Queue_Delete"]</button>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+
+    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+</section>
+
+@code {
+    private IReadOnlyList<PendingScan> _scans = [];
+    private string? _passphrase;
+    private string? _problem;
+    private string? _message;
+    private bool _busy;
+    private Guid? _confirmDelete;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Queue.Changed += OnChanged;
+        Network.Changed += OnChanged;
+        _scans = await Queue.ListAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        _scans = await Queue.ListAsync();
+        StateHasChanged();
+    }
+
+    private string StatusText(PendingScanStatus status) => status switch
+    {
+        PendingScanStatus.Ready => L["Queue_Status_Ready"].Value,
+        PendingScanStatus.Failed => L["Queue_Status_Failed"].Value,
+        _ => L["Queue_Status_Waiting"].Value,
+    };
+
+    private async Task UnlockAsync()
+    {
+        _problem = null;
+        _busy = true;
+        try
+        {
+            if (!await Config.UnlockAsync(_passphrase))
+            {
+                _problem = L["Ai_Result_WrongPassphrase"].Value;
+            }
+            else
+            {
+                _passphrase = null;
+            }
+        }
+        catch (SecretCipherException)
+        {
+            _problem = L["Ai_Error_Cipher"].Value;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReadAllAsync()
+    {
+        _problem = null;
+        _message = null;
+        _busy = true;
+        try
+        {
+            var ready = await Queue.ProcessAsync(includeFailed: true);
+            _message = string.Format(L["Queue_Done"].Value, ready);
+            _scans = await Queue.ListAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReadOneAsync(PendingScan scan)
+    {
+        _problem = null;
+        _message = null;
+        _busy = true;
+        try
+        {
+            await Queue.ProcessOneAsync(scan.Id);
+            _scans = await Queue.ListAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenAsync(PendingScan scan)
+    {
+        _problem = null;
+        _message = null;
+        if (await Queue.OpenDraftAsync(scan.Id))
+        {
+            Navigation.NavigateTo("achats/brouillon");
+            return;
+        }
+
+        _problem = L["Queue_OpenFailed"].Value;
+        _scans = await Queue.ListAsync();
+    }
+
+    private async Task DeleteAsync(PendingScan scan)
+    {
+        _busy = true;
+        try
+        {
+            await Queue.RemoveAsync(scan.Id);
+            _confirmDelete = null;
+            _scans = await Queue.ListAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        Queue.Changed -= OnChanged;
+        Network.Changed -= OnChanged;
+    }
+}

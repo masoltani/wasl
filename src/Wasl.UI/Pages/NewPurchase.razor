@@ -1,6 +1,7 @@
 @page "/achats/nouveau"
 @inject IStringLocalizer<Strings> L
 @inject PurchaseService Purchases
+@inject ScanQueue Queue
 @inject TimeProvider Clock
 
 <PageTitle>@L["Hub_Title"] · @L["App_Name"]</PageTitle>
@@ -23,6 +24,11 @@
             <span>@L["Hub_Import_Hint"]</span>
         </a>
     </div>
+
+    @if (_queued > 0)
+    {
+        <p><a href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a></p>
+    }
 
     <h2>@L["Hub_NoReceipt_Title"]</h2>
     <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
@@ -79,6 +85,7 @@
     private IReadOnlyList<Receipt> _recent = [];
     private IReadOnlyList<ReceiptError> _errors = [];
     private string? _savedMessage;
+    private int _queued;
 
     protected override async Task OnInitializedAsync()
     {
@@ -89,6 +96,7 @@
     {
         _knownStores = await Purchases.KnownStoresAsync();
         _recent = (await Purchases.ListAsync()).Take(3).ToList();
+        _queued = (await Queue.SummaryAsync()).Total;
     }
 
     private async Task SaveAsync()

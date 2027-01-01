@@ -20,6 +20,6 @@ public static class BackupFormat
     /// <summary>Collections que l'import accepte.</summary>
     public static IReadOnlyList<string> ImportableCollections { get; } = [.. BackedUpCollections, .. OptionalCollections];
 
-    /// <summary>Collections propres à l'appareil, jamais exportées (réglages, plus tard la clé d'IA).</summary>
-    public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings"];
+    /// <summary>Collections propres à l'appareil, jamais exportées (réglages, tickets en attente de lecture).</summary>
+    public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings", "pendingScans"];
 }

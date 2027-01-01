@@ -5,7 +5,7 @@ namespace Wasl.Domain;
 /// null quand la comparaison n'est pas possible (pas de lignes, HT ou TVA absent).
 /// </summary>
 /// <param name="LinesGapCents">Total TTC moins la somme des lignes (remises de ligne déjà retranchées), remise globale du ticket admise.</param>
-/// <param name="TaxGapCents">Total TTC moins (total HT + TVA).</param>
+/// <param name="TaxGapCents">Total TTC moins (total HT + TVA), remise globale du ticket admise (bon de réduction non répercuté sur la TVA).</param>
 public sealed record TicketCheck(long? LinesGapCents, long? TaxGapCents)
 {
     public bool LinesDiffer => LinesGapCents is { } gap && Math.Abs(gap) > TicketConsistency.ToleranceCents;
@@ -41,7 +41,21 @@ public static class TicketConsistency
             }
         }
 
-        long? taxGap = excludingTaxCents is { } excluding && taxCents is { } tax ? totalCents - (excluding + tax) : null;
+        // Un bon de réduction ou un coupon se déduit du total sans changer les bases de TVA imprimées : le même écart s'admet côté TVA.
+        long? taxGap = null;
+        if (excludingTaxCents is { } excluding && taxCents is { } tax)
+        {
+            taxGap = totalCents - (excluding + tax);
+            if (totalDiscountCents is > 0)
+            {
+                var withDiscount = totalCents + totalDiscountCents.Value - (excluding + tax);
+                if (Math.Abs(withDiscount) < Math.Abs(taxGap.Value))
+                {
+                    taxGap = withDiscount;
+                }
+            }
+        }
+
         return new TicketCheck(linesGap, taxGap);
     }
 

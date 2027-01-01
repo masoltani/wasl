@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddSingleton<AiConfigService>();
         services.AddSingleton<ReceiptDraftStore>();
         services.AddSingleton<ReviewSettingsService>();
+        services.AddSingleton<ScanQueue>();
         services.AddSingleton<IReceiptExtractor>(provider => new AiReceiptExtractor(
             provider.GetRequiredService<AiConfigService>(), provider.GetService<HttpClient>() ?? new HttpClient()));
         return services;

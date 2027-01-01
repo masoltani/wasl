@@ -1,0 +1,7 @@
+@inject ScanQueue Queue
+
+@* Ne dessine rien : met la file « à extraire » (US-021) en route, pour qu'elle se vide au retour du réseau quelle que soit la page ouverte. Placé dans la barrière de stockage. *@
+
+@code {
+    protected override async Task OnInitializedAsync() => await Queue.StartAsync();
+}

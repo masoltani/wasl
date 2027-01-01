@@ -23,6 +23,10 @@ public static class SchemaMigrations
         [
             new(MigrationKinds.CreateCollection, "receiptOriginals"),
         ]),
+        new(4, "Collection des tickets a extraire plus tard",
+        [
+            new(MigrationKinds.CreateCollection, "pendingScans"),
+        ]),
     ];
 
     /// <summary>Toutes les collections créées par les migrations.</summary>

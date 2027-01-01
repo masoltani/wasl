@@ -1,0 +1,53 @@
+@implements IDisposable
+@inject IStringLocalizer<Strings> L
+@inject ScanQueue Queue
+
+@if (_summary is { Total: > 0 } summary)
+{
+    <div class="notice" role="status">
+        <strong>@L["Queue_Banner_Title"]</strong>
+        <ul class="plain">
+            @if (summary.Ready > 0)
+            {
+                <li>@string.Format(L["Queue_Banner_Ready"].Value, summary.Ready)</li>
+            }
+            @if (summary.Waiting > 0)
+            {
+                <li>@string.Format(L["Queue_Banner_Waiting"].Value, summary.Waiting)</li>
+            }
+            @if (summary.Failed > 0)
+            {
+                <li>@string.Format(L["Queue_Banner_Failed"].Value, summary.Failed)</li>
+            }
+        </ul>
+        <p><a class="button button--secondary" href="achats/a-extraire">@L["Queue_Banner_Open"]</a></p>
+    </div>
+}
+
+@code {
+    private ScanQueueSummary? _summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Queue.Changed += OnChanged;
+        _summary = await Queue.SummaryAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _summary = await Queue.SummaryAsync();
+        }
+        catch (StorageUnavailableException)
+        {
+            _summary = null;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => Queue.Changed -= OnChanged;
+}
