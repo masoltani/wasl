@@ -86,6 +86,30 @@ public class ExtractionSchemaTests
     }
 
     [Fact]
+    public void The_prompt_says_where_the_quantity_is_read_and_what_a_department_prefix_is()
+    {
+        // Arrange
+        // BUG-002 : « 4*PAIN NORDIQUE » (code de rayon) était lu comme une quantité de 4.
+        // Act
+        var prompt = ExtractionSchema.BuildPrompt();
+
+        // Assert
+        prompt.Should().Contain("4*PAIN").And.Contain("code de rayon").And.Contain("pas une quantité").And.Contain("Sans mention, elle vaut 1");
+    }
+
+    [Fact]
+    public void The_prompt_keeps_line_discounts_out_of_the_ticket_discount()
+    {
+        // Arrange
+        // BUG-002 : le bon de réduction n'était pas distingué des remises de lignes.
+        // Act
+        var prompt = ExtractionSchema.BuildPrompt();
+
+        // Assert
+        prompt.Should().Contain("bon de réduction").And.Contain("aucune ligne").And.Contain("total des avantages");
+    }
+
+    [Fact]
     public void The_retry_message_lists_every_problem()
     {
         // Arrange

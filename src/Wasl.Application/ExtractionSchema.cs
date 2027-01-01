@@ -11,7 +11,7 @@ namespace Wasl.Application;
 public static class ExtractionSchema
 {
     /// <summary>À incrémenter à chaque changement du prompt ou du schéma : elle est conservée avec chaque extraction.</summary>
-    public const string PromptVersion = "1";
+    public const string PromptVersion = "2";
 
     public static JsonObject Build() => Obj(
         ("ticket", Obj(
@@ -67,7 +67,9 @@ public static class ExtractionSchema
         - Si une information est absente ou illisible, mets null. N'invente jamais une valeur, ne la déduis pas d'un calcul.
         - Une ligne du ticket = un élément de "lignes", dans l'ordre du ticket. Le nom technique est copié tel qu'il est imprimé.
         - quantite est décimale pour les poids et volumes (0.734). prix_unitaire_cts est le prix d'une unité (ou d'un kilo), pas le total de la ligne.
-        - Une remise imprimée sous un article va dans remise_cts de cet article, en nombre positif. Une remise sur l'ensemble du ticket va dans remise_totale_cts.
+        - La quantité se lit seulement dans une colonne ou une mention de quantité (« 2 x 1,19 », « 9,39x4 », « QTE 3 »). Sans mention, elle vaut 1. Un chiffre suivi d'une étoile ou d'un séparateur au début du nom (« 4*PAIN », « 6*LESSIVE ») est un code de rayon ou de catégorie, pas une quantité : ne l'utilise pas comme quantité et ne le recopie pas dans nom_technique.
+        - Une remise imprimée sous un article ou à côté (« Remise immédiate », « Remise magasin », « Remise fidélité ») va dans remise_cts de cet article, en nombre positif, pour la quantité entière de la ligne.
+        - remise_totale_cts contient seulement ce qui ne se rattache à aucune ligne : bon de réduction, coupon, remise sur le panier. N'y mets jamais un total qui additionne aussi les remises de lignes (« total des avantages », « total remise immédiate », « total remise magasin », « total avant remises »).
         - gain_fidelite_cts : cagnotte ou points gagnés sur la ligne, seulement s'ils sont imprimés.
         - eligible_titre_resto : true pour un produit alimentaire éligible aux titres-restaurant, false pour un produit qui ne l'est pas, null si tu ne sais pas.
         - garantie_2_ans : true seulement pour un appareil électrique ou électronique, sinon false.

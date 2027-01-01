@@ -62,6 +62,35 @@ public class TicketConsistencyTests
     }
 
     [Fact]
+    public void Check_admits_a_coupon_on_both_the_lines_and_the_tax_comparison()
+    {
+        // Arrange
+        // Ticket Carrefour : lignes nettes 127,67, bon de réduction 1,50, à payer 126,17 ; bases de TVA 118,48 + TVA 9,19 = 127,67.
+        // Act
+        var check = TicketConsistency.Check(12617, 12767, 150, 11848, 919);
+        var without = TicketConsistency.Check(12617, 12767, null, 11848, 919);
+
+        // Assert
+        check.LinesGapCents.Should().Be(0);
+        check.TaxGapCents.Should().Be(0);
+        check.NeedsReview.Should().BeFalse();
+        without.LinesGapCents.Should().Be(-150);
+        without.TaxGapCents.Should().Be(-150);
+        without.NeedsReview.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Check_keeps_the_plain_tax_gap_when_the_discount_does_not_help()
+    {
+        // Arrange / Act
+        var check = TicketConsistency.Check(1470, null, 50, 1300, 100);
+
+        // Assert
+        check.TaxGapCents.Should().Be(70);
+        check.TaxDiffers.Should().BeTrue();
+    }
+
+    [Fact]
     public void Check_skips_what_cannot_be_compared()
     {
         // Arrange / Act

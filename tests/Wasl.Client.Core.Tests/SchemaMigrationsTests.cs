@@ -80,6 +80,20 @@ public class SchemaMigrationsTests
     }
 
     [Fact]
+    public void Migration_4_is_frozen()
+    {
+        // Arrange
+        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 5.
+        var expected = """{"version":4,"description":"Collection des tickets a extraire plus tard","operations":[{"kind":"createCollection","collection":"pendingScans","property":null,"unique":false}]}""";
+
+        // Act
+        var actual = JsonSerializer.Serialize(SchemaMigrations.All[3], StorageJson.Options);
+
+        // Assert
+        actual.Should().Be(expected);
+    }
+
+    [Fact]
     public void Every_collection_is_classified_for_backup_exactly_once()
     {
         // Arrange

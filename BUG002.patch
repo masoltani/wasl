@@ -1,0 +1,219 @@
+From a94f56f5c46a3fb7ee932df484abd91366372cfa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 15:08:44 +0000
+Subject: [PATCH] BUG-002 : prefixe de rayon lu comme quantite, bon de
+ reduction non admis
+
+Prompt version 2 (ou lire la quantite, code de rayon, remises de lignes
+contre remise du ticket) ; la verification HT + TVA admet la remise du ticket.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |  1 +
+ docs/specifications-techniques.md             | 11 ++++++-
+ docs/user-stories.md                          |  1 +
+ src/Wasl.Application/ExtractionSchema.cs      |  6 ++--
+ src/Wasl.Domain/TicketConsistency.cs          | 18 ++++++++++--
+ src/Wasl.UI/Resources/Strings.resx            |  2 +-
+ .../ExtractionSchemaTests.cs                  | 24 +++++++++++++++
+ .../TicketConsistencyTests.cs                 | 29 +++++++++++++++++++
+ 8 files changed, 86 insertions(+), 6 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 214b0ba..e176704 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -38,5 +38,6 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Corrigé
+ 
++- BUG-002 : sur un ticket Carrefour, « 4*NOM » ou « 6*NOM » (code de rayon) était lu comme une quantité, et le bon de réduction faussait la comparaison des totaux. Le prompt (version « 2 ») précise où se lit la quantité, que le préfixe « chiffre* » est un code de rayon (ni quantité ni partie du nom), et que « remise totale » ne contient que ce qui ne se rattache à aucune ligne (bon de réduction, coupon), jamais un « total des avantages ». La vérification HT + TVA admet aussi cette remise, puisqu'un bon de réduction ne change pas les bases de TVA. Le champ du formulaire s'appelle « Remise hors lignes (bon de réduction, coupon) ».
+ - BUG-001 : la date et l'heure choisies à la saisie d'un achat (formulaire complet et saisie rapide) n'étaient pas prises en compte : le champ revenait à la valeur par défaut. Le champ est maintenant lu à part, sans dépendre de la langue de l'appareil (`DateTimeLocalInput`, `LocalDateTimeInput`) ; un texte illisible est signalé au lieu d'être ignoré.
+ - Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 6378c14..1285ee6 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -574,7 +574,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ 
+ - **Écran** : `/achats/scanner` (`ScanTicket.razor`). Deux `InputFile` : l'un avec `capture="environment"` (ouvre l'appareil photo arrière sur mobile), l'autre sans (galerie ou fichiers). Aucune API caméra (`getUserMedia`) n'est utilisée : l'autorisation relève du système, et le second champ couvre le refus. Comportement exact selon l'appareil à confirmer à la première utilisation (Android Chrome, iOS Safari et PWA installée).
+ - **Photos** : au plus `MaxPhotos` = 4, chacune lue (20 Mo au plus) puis réduite par `IImageResizer` (§ 24). Conservées en mémoire dans la page seulement ; quitter l'écran les perd. Refaire retire la dernière photo.
+-- **Extraction** : `IReceiptExtractor.ExtractAsync(IReadOnlyList<ExtractionImage>)`, un seul appel avec toutes les images en tête du premier message (OpenAI : plusieurs `image_url` ; Anthropic : plusieurs blocs `image`), puis le texte. `ExtractionSchema.BuildPrompt(n)` ajoute, pour n ≥ 2, une phrase indiquant un seul ticket lu de haut en bas ; avec une seule image c'est exactement le prompt existant, donc `PromptVersion` reste « 1 ». La relance éventuelle ne renvoie pas les images (§ 24).
++- **Extraction** : `IReceiptExtractor.ExtractAsync(IReadOnlyList<ExtractionImage>)`, un seul appel avec toutes les images en tête du premier message (OpenAI : plusieurs `image_url` ; Anthropic : plusieurs blocs `image`), puis le texte. `ExtractionSchema.BuildPrompt(n)` ajoute, pour n ≥ 2, une phrase indiquant un seul ticket lu de haut en bas ; avec une seule image c'est exactement le prompt existant, donc `PromptVersion` restait « 1 » à ce moment (elle passe à « 2 » avec BUG-002, § 35). La relance éventuelle ne renvoie pas les images (§ 24).
+ - **Suite** : succès → `ReceiptDraftStore` puis `/achats/brouillon` (§ 26) ; échec → message (mêmes causes qu'à l'essai) et photos conservées.
+ - **Tests** : `AiReceiptExtractorTests` (plusieurs images, deux protocoles, liste vide, prompt à une image inchangé).
+ - **Non couvert** : test sur appareils réels, recadrage ou redressement, conservation de l'original (US-019), import de PDF (US-018), lecture hors ligne différée (US-021).
+@@ -623,3 +623,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Réseau** : `INetworkStatus` ; `BrowserNetworkStatus` + `wasl-network.js` (événements `online`/`offline`). `ScanQueueRunner` (dans la barrière de stockage) appelle `StartAsync` pour que la file se vide quelle que soit la page.
+ - **Écrans** : `ScanQueuePage` (`/achats/a-extraire`), `ScanQueueBanner` (accueil), lien dans `NewPurchase`, boutons « Extraire plus tard » / « Mettre en file » dans `TicketIntake` (scan et import), `ScanFailureText` pour les causes.
+ - **Tests** : `ScanQueueTests`, `BrowserNetworkStatusTests`, migration 4 figée ; navigateur : `tools/network-browser-test` (4/4).
++
++## 35. BUG-002 : préfixe de rayon et bon de réduction
++
++- **Constat** (ticket Carrefour réel) : chaque ligne commence par « 4* » (alimentaire) ou « 6* » (entretien, non alimentaire), les sous-totaux étant « Total Alimentaire », etc. La vraie quantité est dans la colonne « P.U x QTE » (« 9,39x4 »). Le ticket porte aussi un « Bon Réduction » (1,50 €) qui n'est lié à aucun article, et un « Total des avantages » (13,87 €) qui additionne remises de lignes et bon.
++- **Cause 1** : le prompt version 1 ne disait pas où se lit la quantité ; le modèle a pris « 4* » pour un nombre d'unités. Les remises de lignes et le bon étaient aussi confondus (rien n'expliquait quoi mettre dans `remise_totale_cts`).
++- **Cause 2** : `TicketConsistency` admettait la remise du ticket pour l'écart des lignes, pas pour l'écart HT + TVA. Or un bon de réduction se déduit après calcul de la TVA : lignes nettes 127,67 €, bon 1,50 €, à payer 126,17 €, bases de TVA 118,48 € + TVA 9,19 € = 127,67 €. L'écart de 1,50 € ressortait donc des deux côtés.
++- **Correction** : prompt « 2 » (quantité lue seulement dans une mention de quantité, sinon 1 ; préfixe « chiffre* » = code de rayon, ni quantité ni nom ; remises de lignes dans `remise_cts` pour toute la ligne ; `remise_totale_cts` réservé aux remises sans ligne, jamais un total d'avantages) et `TicketConsistency.Check` qui admet la remise du ticket aussi pour la TVA (même règle « si elle explique mieux l'écart »).
++- **Limites** : le code de rayon n'est pas conservé (aucun champ « catégorie » dans le modèle ; à envisager avec le catalogue, R2). Le prompt change : les mesures du benchmark US-013 sont à refaire avec la version « 2 ». Le comportement du modèle sur ce ticket n'a pas été vérifié ici (aucun appel d'IA possible) ; seule la règle de vérification est testée.
++- **Tests** : `TicketConsistencyTests` (cas Carrefour chiffré, remise inutile côté TVA), `ExtractionSchemaTests` (règles du prompt).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index b7fa136..2b7220a 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -607,3 +607,4 @@ Objectif : utiliser Wasl en famille, avec des données communes, partagées dans
+ | Id | Constat | Statut |
+ |---|---|---|
+ | BUG-001 | À la saisie d'un achat, la date et l'heure choisies dans le sélecteur ne sont pas conservées : après fermeture du sélecteur, le champ garde la valeur par défaut. | Corrigé (à confirmer sur appareil) |
++| BUG-002 | Ticket Carrefour : « 4*… » / « 6*… » lu comme quantité ; bon de réduction non pris en compte, d'où un écart entre total lu et total calculé. | Corrigé (à confirmer sur ticket réel) |
+diff --git a/src/Wasl.Application/ExtractionSchema.cs b/src/Wasl.Application/ExtractionSchema.cs
+index 132df57..4add96b 100644
+--- a/src/Wasl.Application/ExtractionSchema.cs
++++ b/src/Wasl.Application/ExtractionSchema.cs
+@@ -11,7 +11,7 @@ namespace Wasl.Application;
+ public static class ExtractionSchema
+ {
+     /// <summary>À incrémenter à chaque changement du prompt ou du schéma : elle est conservée avec chaque extraction.</summary>
+-    public const string PromptVersion = "1";
++    public const string PromptVersion = "2";
+ 
+     public static JsonObject Build() => Obj(
+         ("ticket", Obj(
+@@ -67,7 +67,9 @@ public static class ExtractionSchema
+         - Si une information est absente ou illisible, mets null. N'invente jamais une valeur, ne la déduis pas d'un calcul.
+         - Une ligne du ticket = un élément de "lignes", dans l'ordre du ticket. Le nom technique est copié tel qu'il est imprimé.
+         - quantite est décimale pour les poids et volumes (0.734). prix_unitaire_cts est le prix d'une unité (ou d'un kilo), pas le total de la ligne.
+-        - Une remise imprimée sous un article va dans remise_cts de cet article, en nombre positif. Une remise sur l'ensemble du ticket va dans remise_totale_cts.
++        - La quantité se lit seulement dans une colonne ou une mention de quantité (« 2 x 1,19 », « 9,39x4 », « QTE 3 »). Sans mention, elle vaut 1. Un chiffre suivi d'une étoile ou d'un séparateur au début du nom (« 4*PAIN », « 6*LESSIVE ») est un code de rayon ou de catégorie, pas une quantité : ne l'utilise pas comme quantité et ne le recopie pas dans nom_technique.
++        - Une remise imprimée sous un article ou à côté (« Remise immédiate », « Remise magasin », « Remise fidélité ») va dans remise_cts de cet article, en nombre positif, pour la quantité entière de la ligne.
++        - remise_totale_cts contient seulement ce qui ne se rattache à aucune ligne : bon de réduction, coupon, remise sur le panier. N'y mets jamais un total qui additionne aussi les remises de lignes (« total des avantages », « total remise immédiate », « total remise magasin », « total avant remises »).
+         - gain_fidelite_cts : cagnotte ou points gagnés sur la ligne, seulement s'ils sont imprimés.
+         - eligible_titre_resto : true pour un produit alimentaire éligible aux titres-restaurant, false pour un produit qui ne l'est pas, null si tu ne sais pas.
+         - garantie_2_ans : true seulement pour un appareil électrique ou électronique, sinon false.
+diff --git a/src/Wasl.Domain/TicketConsistency.cs b/src/Wasl.Domain/TicketConsistency.cs
+index 17629b7..d35ed01 100644
+--- a/src/Wasl.Domain/TicketConsistency.cs
++++ b/src/Wasl.Domain/TicketConsistency.cs
+@@ -5,7 +5,7 @@ namespace Wasl.Domain;
+ /// null quand la comparaison n'est pas possible (pas de lignes, HT ou TVA absent).
+ /// </summary>
+ /// <param name="LinesGapCents">Total TTC moins la somme des lignes (remises de ligne déjà retranchées), remise globale du ticket admise.</param>
+-/// <param name="TaxGapCents">Total TTC moins (total HT + TVA).</param>
++/// <param name="TaxGapCents">Total TTC moins (total HT + TVA), remise globale du ticket admise (bon de réduction non répercuté sur la TVA).</param>
+ public sealed record TicketCheck(long? LinesGapCents, long? TaxGapCents)
+ {
+     public bool LinesDiffer => LinesGapCents is { } gap && Math.Abs(gap) > TicketConsistency.ToleranceCents;
+@@ -41,7 +41,21 @@ public static class TicketConsistency
+             }
+         }
+ 
+-        long? taxGap = excludingTaxCents is { } excluding && taxCents is { } tax ? totalCents - (excluding + tax) : null;
++        // Un bon de réduction ou un coupon se déduit du total sans changer les bases de TVA imprimées : le même écart s'admet côté TVA.
++        long? taxGap = null;
++        if (excludingTaxCents is { } excluding && taxCents is { } tax)
++        {
++            taxGap = totalCents - (excluding + tax);
++            if (totalDiscountCents is > 0)
++            {
++                var withDiscount = totalCents + totalDiscountCents.Value - (excluding + tax);
++                if (Math.Abs(withDiscount) < Math.Abs(taxGap.Value))
++                {
++                    taxGap = withDiscount;
++                }
++            }
++        }
++
+         return new TicketCheck(linesGap, taxGap);
+     }
+ 
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index c2d780b..b7e24b9 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -355,7 +355,7 @@
+   <data name="Trial_Total" xml:space="preserve"><value>Total TTC</value></data>
+   <data name="Trial_TotalHt" xml:space="preserve"><value>Total HT</value></data>
+   <data name="Trial_Tax" xml:space="preserve"><value>TVA</value></data>
+-  <data name="Trial_Discount" xml:space="preserve"><value>Remise totale</value></data>
++  <data name="Trial_Discount" xml:space="preserve"><value>Remise hors lignes (bon de réduction, coupon)</value></data>
+   <data name="Trial_Loyalty" xml:space="preserve"><value>Solde de fidélité</value></data>
+   <data name="Trial_Lines" xml:space="preserve"><value>Articles ({0})</value></data>
+   <data name="Trial_Unreadable" xml:space="preserve"><value>illisible</value></data>
+diff --git a/tests/Wasl.Application.Tests/ExtractionSchemaTests.cs b/tests/Wasl.Application.Tests/ExtractionSchemaTests.cs
+index 8e923ab..b5cd81c 100644
+--- a/tests/Wasl.Application.Tests/ExtractionSchemaTests.cs
++++ b/tests/Wasl.Application.Tests/ExtractionSchemaTests.cs
+@@ -85,6 +85,30 @@ public class ExtractionSchemaTests
+         ExtractionSchema.PromptVersion.Should().NotBeNullOrWhiteSpace();
+     }
+ 
++    [Fact]
++    public void The_prompt_says_where_the_quantity_is_read_and_what_a_department_prefix_is()
++    {
++        // Arrange
++        // BUG-002 : « 4*PAIN NORDIQUE » (code de rayon) était lu comme une quantité de 4.
++        // Act
++        var prompt = ExtractionSchema.BuildPrompt();
++
++        // Assert
++        prompt.Should().Contain("4*PAIN").And.Contain("code de rayon").And.Contain("pas une quantité").And.Contain("Sans mention, elle vaut 1");
++    }
++
++    [Fact]
++    public void The_prompt_keeps_line_discounts_out_of_the_ticket_discount()
++    {
++        // Arrange
++        // BUG-002 : le bon de réduction n'était pas distingué des remises de lignes.
++        // Act
++        var prompt = ExtractionSchema.BuildPrompt();
++
++        // Assert
++        prompt.Should().Contain("bon de réduction").And.Contain("aucune ligne").And.Contain("total des avantages");
++    }
++
+     [Fact]
+     public void The_retry_message_lists_every_problem()
+     {
+diff --git a/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs b/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
+index 6973980..746fe58 100644
+--- a/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
++++ b/tests/Wasl.Domain.Tests/TicketConsistencyTests.cs
+@@ -61,6 +61,35 @@ public class TicketConsistencyTests
+         wrong.TaxDiffers.Should().BeTrue();
+     }
+ 
++    [Fact]
++    public void Check_admits_a_coupon_on_both_the_lines_and_the_tax_comparison()
++    {
++        // Arrange
++        // Ticket Carrefour : lignes nettes 127,67, bon de réduction 1,50, à payer 126,17 ; bases de TVA 118,48 + TVA 9,19 = 127,67.
++        // Act
++        var check = TicketConsistency.Check(12617, 12767, 150, 11848, 919);
++        var without = TicketConsistency.Check(12617, 12767, null, 11848, 919);
++
++        // Assert
++        check.LinesGapCents.Should().Be(0);
++        check.TaxGapCents.Should().Be(0);
++        check.NeedsReview.Should().BeFalse();
++        without.LinesGapCents.Should().Be(-150);
++        without.TaxGapCents.Should().Be(-150);
++        without.NeedsReview.Should().BeTrue();
++    }
++
++    [Fact]
++    public void Check_keeps_the_plain_tax_gap_when_the_discount_does_not_help()
++    {
++        // Arrange / Act
++        var check = TicketConsistency.Check(1470, null, 50, 1300, 100);
++
++        // Assert
++        check.TaxGapCents.Should().Be(70);
++        check.TaxDiffers.Should().BeTrue();
++    }
++
+     [Fact]
+     public void Check_skips_what_cannot_be_compared()
+     {
+-- 
+2.43.0
+

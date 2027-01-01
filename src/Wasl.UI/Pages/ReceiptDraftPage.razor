@@ -3,6 +3,7 @@
 @inject PurchaseService Purchases
 @inject ReceiptDraftStore Drafts
 @inject IReceiptOriginals Originals
+@inject ScanQueue Queue
 @inject TimeProvider Clock
 @inject NavigationManager Navigation
 
@@ -135,7 +136,21 @@
     private async Task OnSavedAsync(Receipt receipt)
     {
         var files = _draft?.Originals;
+        var scanId = _draft?.ScanId;
         Drafts.Clear();
+        if (scanId is { } scan)
+        {
+            // Le ticket est enregistré : il quitte la file « à extraire » (US-021), photos comprises.
+            try
+            {
+                await Queue.RemoveAsync(scan);
+            }
+            catch (StorageUnavailableException)
+            {
+                // L'achat est enregistré ; l'entrée restera dans la file, elle se supprime à la main.
+            }
+        }
+
         if (!_keepOriginal || files is not { Count: > 0 })
         {
             Navigation.NavigateTo($"achats/{receipt.Id}");
@@ -157,7 +172,10 @@
 
     private void Abandon()
     {
+        var fromQueue = _draft?.ScanId is not null;
         Drafts.Clear();
-        Navigation.NavigateTo("achats/nouveau");
+
+        // Un brouillon venu de la file y reste : on peut le rouvrir plus tard.
+        Navigation.NavigateTo(fromQueue ? "achats/a-extraire" : "achats/nouveau");
     }
 }

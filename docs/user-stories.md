@@ -496,6 +496,8 @@ Critères d'acceptation :
 - Un brouillon prêt est signalé sur l'accueil.
 - Une extraction qui échoue reste dans la file avec la cause.
 
+Statut : **fait dans la solution fournie.** Choix : la file est propre à l'appareil (non sauvegardée, photos comprises). Sans réseau, « Mettre en file » remplace « Lire le ticket » ; en ligne, « Extraire plus tard » est proposé en plus. La lecture automatique se fait au retour du réseau et au lancement ; elle exige la clé d'IA déverrouillée (sinon le ticket attend, la cause est affichée et un formulaire de déverrouillage est sur la page de la file). Un échec dû à l'environnement (réseau, clé verrouillée, IA non configurée) laisse « en attente » et arrête la série ; les autres échecs (réponse inexploitable, clé refusée, quota...) passent « en échec » et ne repartent que sur demande. Un brouillon relu depuis la file garde son lien : l'achat enregistré retire l'entrée et efface ses photos ; « Abandonner » la garde. Non fait : relecture automatique d'un ticket en échec, limite du nombre d'entrées, synchronisation (US-036).
+
 ---
 
 ## 5. R2 à R8 — Aperçu (à détailler avant développement)
@@ -605,3 +607,4 @@ Objectif : utiliser Wasl en famille, avec des données communes, partagées dans
 | Id | Constat | Statut |
 |---|---|---|
 | BUG-001 | À la saisie d'un achat, la date et l'heure choisies dans le sélecteur ne sont pas conservées : après fermeture du sélecteur, le champ garde la valeur par défaut. | Corrigé (à confirmer sur appareil) |
+| BUG-002 | Ticket Carrefour : « 4*… » / « 6*… » lu comme quantité ; bon de réduction non pris en compte, d'où un écart entre total lu et total calculé. | Corrigé (à confirmer sur ticket réel) |

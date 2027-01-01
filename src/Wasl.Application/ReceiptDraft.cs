@@ -6,6 +6,7 @@ namespace Wasl.Application;
 /// <summary>
 /// Brouillon d'achat issu de la lecture d'un ticket (US-014). Ce n'est pas encore un achat : rien n'entre dans l'historique
 /// tant que l'utilisateur n'a pas relu, corrigé puis enregistré (RG-14). Les valeurs sont celles du formulaire de saisie détaillée.
+/// <see cref="ScanId"/> est l'entrée de la file « à extraire » (US-021) dont vient le brouillon : elle est retirée de la file une fois l'achat enregistré.
 /// </summary>
 public sealed record ReceiptDraft(
     string? StoreName,
@@ -16,7 +17,8 @@ public sealed record ReceiptDraft(
     TicketInput Ticket,
     IReadOnlyList<double?>? ItemConfidences = null,
     IReadOnlyList<OriginalFile>? Originals = null,
-    bool OriginalsSkipped = false)
+    bool OriginalsSkipped = false,
+    Guid? ScanId = null)
 {
     /// <summary>
     /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.

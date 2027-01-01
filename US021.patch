@@ -1,0 +1,1883 @@
+From d52e56f3580d4072626657311c8d68120564fa25 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 07:36:01 +0000
+Subject: [PATCH] US-021 : scanner hors ligne, extraire plus tard
+
+File locale des tickets a extraire, lecture au retour du reseau ou a la
+demande, signalement sur l'accueil, cause conservee en cas d'echec.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   1 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |   9 +
+ docs/user-stories.md                          |   2 +
+ src/Wasl.Application/DependencyInjection.cs   |   1 +
+ src/Wasl.Application/INetworkStatus.cs        |  17 +
+ src/Wasl.Application/ReceiptDraft.cs          |   4 +-
+ src/Wasl.Application/ScanQueue.cs             | 305 +++++++++++++
+ src/Wasl.Client.Core/Storage/BackupFormat.cs  |   4 +-
+ .../Storage/SchemaMigrations.cs               |   4 +
+ src/Wasl.Client.Web/BrowserNetworkStatus.cs   |  68 +++
+ src/Wasl.Client.Web/DependencyInjection.cs    |   3 +-
+ .../wwwroot/js/wasl-network.js                |  10 +
+ src/Wasl.Domain/PendingScan.cs                |  57 +++
+ src/Wasl.UI/Components/ScanFailureText.cs     |  48 ++
+ src/Wasl.UI/Components/ScanQueueBanner.razor  |  53 +++
+ src/Wasl.UI/Components/TicketIntake.razor     |  54 ++-
+ src/Wasl.UI/Layout/MainLayout.razor           |   5 +-
+ src/Wasl.UI/Layout/ScanQueueRunner.razor      |   7 +
+ src/Wasl.UI/Pages/Home.razor                  |   1 +
+ src/Wasl.UI/Pages/NewPurchase.razor           |   8 +
+ src/Wasl.UI/Pages/ReceiptDraftPage.razor      |  20 +-
+ src/Wasl.UI/Pages/ScanQueuePage.razor         | 220 +++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  31 ++
+ src/Wasl.Web/Program.cs                       |   1 +
+ .../Wasl.Application.Tests/ScanQueueTests.cs  | 419 ++++++++++++++++++
+ .../SchemaMigrationsTests.cs                  |  14 +
+ .../BrowserNetworkStatusTests.cs              |  79 ++++
+ tools/network-browser-test/run.mjs            |  44 ++
+ 29 files changed, 1482 insertions(+), 9 deletions(-)
+ create mode 100644 src/Wasl.Application/INetworkStatus.cs
+ create mode 100644 src/Wasl.Application/ScanQueue.cs
+ create mode 100644 src/Wasl.Client.Web/BrowserNetworkStatus.cs
+ create mode 100644 src/Wasl.Client.Web/wwwroot/js/wasl-network.js
+ create mode 100644 src/Wasl.Domain/PendingScan.cs
+ create mode 100644 src/Wasl.UI/Components/ScanFailureText.cs
+ create mode 100644 src/Wasl.UI/Components/ScanQueueBanner.razor
+ create mode 100644 src/Wasl.UI/Layout/ScanQueueRunner.razor
+ create mode 100644 src/Wasl.UI/Pages/ScanQueuePage.razor
+ create mode 100644 tests/Wasl.Application.Tests/ScanQueueTests.cs
+ create mode 100644 tests/Wasl.Client.Web.Tests/BrowserNetworkStatusTests.cs
+ create mode 100644 tools/network-browser-test/run.mjs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4fda154..214b0ba 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Ajouté
+ 
++- Scanner hors ligne, extraire plus tard (US-021) : sans réseau (ou si tu préfères lire plus tard), « Mettre en file » / « Extraire plus tard » range les photos sur ton appareil. La file « Tickets à extraire » (`achats/a-extraire`) se vide toute seule au retour du réseau ou au lancement (clé d'IA déverrouillée), ou sur demande ; chaque ticket montre son état (en attente, échec avec la cause, brouillon prêt) et peut être relu, réessayé ou supprimé. L'accueil signale les brouillons prêts. Un échec dû à l'environnement (pas de réseau, clé verrouillée) laisse le ticket en attente. Nouvelle collection locale, non sauvegardée (migration 4) ; contrôle : `tools/network-browser-test/run.mjs`. `ScanQueue`, `INetworkStatus`, `PendingScan`.
+ - Éviter les doublons (US-020) : avant d'enregistrer un ticket lu par l'IA, Wasl vérifie qu'aucun achat n'a la même enseigne, le même total et la même heure (à une minute près). S'il existe, l'avertissement le rappelle avec un lien et propose « Conserver quand même » ou « Annuler l'enregistrement ».
+ - Conserver l'original du ticket (US-019) : la photo ou le PDF d'origine est gardé sur ton appareil avec l'achat, comme preuve d'achat (garantie), et s'affiche depuis le détail. Case « Conserver l'original » sur le brouillon, taille limitée (PDF de 3 Mo au plus), indicateur d'espace dans Sauvegarde, effacement avec l'achat (annulable un jour), et option « Inclure les originaux » dans la sauvegarde. Nouvelle collection locale (migration 3).
+ - Importer un PDF (US-018) : la tuile « Importer un fichier » accepte une image ou un PDF exporté depuis l'application d'une enseigne. Le PDF est envoyé tel quel si ton modèle les lit, sinon toutes ses pages (8 au plus) sont converties en images sur ton appareil. Un fichier illisible ou d'un autre type est refusé avec un message clair. Embarque pdf.js (Apache-2.0, `THIRD-PARTY-NOTICES.md`) ; contrôle : `tools/pdf-browser-test/run.mjs`. `IPdfRenderer`, `IntakeFiles`.
+diff --git a/README.md b/README.md
+index ef98f57..61cd7bd 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-020 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-021 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index a2b3fbf..6378c14 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -614,3 +614,12 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Cause** : les deux champs (`PurchaseForm`, `QuickPurchase`) utilisaient `@bind` avec `@bind:format="yyyy-MM-ddTHH:mm"` sur `type="datetime-local"`. Blazor relit alors le texte du navigateur avec ce format *et la culture courante* ; si la lecture échoue, la valeur précédente est conservée sans aucune erreur, ce qui reproduit exactement le symptôme. La documentation Blazor déconseille d'ailleurs un format personnalisé pour les champs de date. Cause déduite de la lecture du code, non reproduite (aucun SDK .NET dans l'environnement de développement) : à confirmer par l'utilisateur.
+ - **Correction** : `DateTimeLocalInput` (composant, `Value`/`ValueChanged`) écrit la valeur avec `LocalDateTimeInput.Format` et la relit avec `LocalDateTimeInput.TryParse` : formats HTML normalisés (avec ou sans secondes ni fraction), culture invariante, secondes ignorées. Un texte illisible conserve l'ancienne valeur et affiche le texte reçu (`When_Invalid`), pour ne plus échouer en silence.
+ - **Tests** : `LocalDateTimeInputTests` (formats acceptés, refus, indépendance de la culture, aller-retour).
++
++## 34. File « à extraire » (US-021)
++
++- **Données** : `PendingScan` (Domain, collection locale `pendingScans`, migration 4, classée « propre à l'appareil » dans `BackupFormat`). Fichiers à envoyer (`ScanFile`), PDF d'origine éventuel, état (`Waiting`, `Failed`, `Ready`), dernière cause (`FailureStatus`, `FailureTransport`, `FailureHttpStatus`, `FailureDetail`), tentatives, résultat lu (`ExtractedJson`, modèle, version du prompt).
++- **Service** : `ScanQueue` (Application). `EnqueueAsync`, `ProcessAsync(includeFailed)` (série, un seul passage à la fois via un sémaphore, s'arrête sur un échec d'environnement), `ProcessOneAsync`, `OpenDraftAsync` (reconstruit le `ReceiptDraft` avec `ScanId`), `RemoveAsync` (vide les fichiers puis supprime logiquement : le stockage n'efface pas physiquement), `StartAsync`.
++- **Échec d'environnement** (`IsEnvironmentFailure`) : clé verrouillée ou absente, IA non configurée, fournisseur injoignable (`Blocked`, `Timeout`) : le ticket reste `Waiting`. `navigator.onLine` n'est qu'un indice, c'est pourquoi une coupure réelle est aussi traitée ainsi.
++- **Réseau** : `INetworkStatus` ; `BrowserNetworkStatus` + `wasl-network.js` (événements `online`/`offline`). `ScanQueueRunner` (dans la barrière de stockage) appelle `StartAsync` pour que la file se vide quelle que soit la page.
++- **Écrans** : `ScanQueuePage` (`/achats/a-extraire`), `ScanQueueBanner` (accueil), lien dans `NewPurchase`, boutons « Extraire plus tard » / « Mettre en file » dans `TicketIntake` (scan et import), `ScanFailureText` pour les causes.
++- **Tests** : `ScanQueueTests`, `BrowserNetworkStatusTests`, migration 4 figée ; navigateur : `tools/network-browser-test` (4/4).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 5289e22..b7fa136 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -496,6 +496,8 @@ Critères d'acceptation :
+ - Un brouillon prêt est signalé sur l'accueil.
+ - Une extraction qui échoue reste dans la file avec la cause.
+ 
++Statut : **fait dans la solution fournie.** Choix : la file est propre à l'appareil (non sauvegardée, photos comprises). Sans réseau, « Mettre en file » remplace « Lire le ticket » ; en ligne, « Extraire plus tard » est proposé en plus. La lecture automatique se fait au retour du réseau et au lancement ; elle exige la clé d'IA déverrouillée (sinon le ticket attend, la cause est affichée et un formulaire de déverrouillage est sur la page de la file). Un échec dû à l'environnement (réseau, clé verrouillée, IA non configurée) laisse « en attente » et arrête la série ; les autres échecs (réponse inexploitable, clé refusée, quota...) passent « en échec » et ne repartent que sur demande. Un brouillon relu depuis la file garde son lien : l'achat enregistré retire l'entrée et efface ses photos ; « Abandonner » la garde. Non fait : relecture automatique d'un ticket en échec, limite du nombre d'entrées, synchronisation (US-036).
++
+ ---
+ 
+ ## 5. R2 à R8 — Aperçu (à détailler avant développement)
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index e819e0d..3a70336 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -16,6 +16,7 @@ public static class DependencyInjection
+         services.AddSingleton<AiConfigService>();
+         services.AddSingleton<ReceiptDraftStore>();
+         services.AddSingleton<ReviewSettingsService>();
++        services.AddSingleton<ScanQueue>();
+         services.AddSingleton<IReceiptExtractor>(provider => new AiReceiptExtractor(
+             provider.GetRequiredService<AiConfigService>(), provider.GetService<HttpClient>() ?? new HttpClient()));
+         return services;
+diff --git a/src/Wasl.Application/INetworkStatus.cs b/src/Wasl.Application/INetworkStatus.cs
+new file mode 100644
+index 0000000..ef242f4
+--- /dev/null
++++ b/src/Wasl.Application/INetworkStatus.cs
+@@ -0,0 +1,17 @@
++namespace Wasl.Application;
++
++/// <summary>
++/// Dit si l'appareil a du réseau et prévient quand cela change (US-021). Chaque hôte fait à sa façon : le navigateur écoute
++/// les événements « online » et « offline ». Ce n'est qu'un indice : « en ligne » ne garantit pas que le fournisseur d'IA répond.
++/// </summary>
++public interface INetworkStatus
++{
++    /// <summary>Vrai si l'appareil se croit en ligne. Vrai aussi quand l'hôte ne sait pas le dire.</summary>
++    bool IsOnline { get; }
++
++    /// <summary>Déclenché quand <see cref="IsOnline"/> change.</summary>
++    event Action? Changed;
++
++    /// <summary>Commence à surveiller. Sans effet si déjà commencé ; ne lève pas d'exception si l'hôte ne sait pas faire.</summary>
++    Task StartAsync(CancellationToken cancellationToken = default);
++}
+diff --git a/src/Wasl.Application/ReceiptDraft.cs b/src/Wasl.Application/ReceiptDraft.cs
+index faf940c..02b73c3 100644
+--- a/src/Wasl.Application/ReceiptDraft.cs
++++ b/src/Wasl.Application/ReceiptDraft.cs
+@@ -6,6 +6,7 @@ namespace Wasl.Application;
+ /// <summary>
+ /// Brouillon d'achat issu de la lecture d'un ticket (US-014). Ce n'est pas encore un achat : rien n'entre dans l'historique
+ /// tant que l'utilisateur n'a pas relu, corrigé puis enregistré (RG-14). Les valeurs sont celles du formulaire de saisie détaillée.
++/// <see cref="ScanId"/> est l'entrée de la file « à extraire » (US-021) dont vient le brouillon : elle est retirée de la file une fois l'achat enregistré.
+ /// </summary>
+ public sealed record ReceiptDraft(
+     string? StoreName,
+@@ -16,7 +17,8 @@ public sealed record ReceiptDraft(
+     TicketInput Ticket,
+     IReadOnlyList<double?>? ItemConfidences = null,
+     IReadOnlyList<OriginalFile>? Originals = null,
+-    bool OriginalsSkipped = false)
++    bool OriginalsSkipped = false,
++    Guid? ScanId = null)
+ {
+     /// <summary>
+     /// Prépare le brouillon à partir de ce que l'IA a lu. Un champ illisible reste vide : l'utilisateur le complète.
+diff --git a/src/Wasl.Application/ScanQueue.cs b/src/Wasl.Application/ScanQueue.cs
+new file mode 100644
+index 0000000..adac722
+--- /dev/null
++++ b/src/Wasl.Application/ScanQueue.cs
+@@ -0,0 +1,305 @@
++using System.Text.Json;
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Nombre d'entrées de la file, par état.</summary>
++public sealed record ScanQueueSummary(int Waiting, int Failed, int Ready)
++{
++    public int Total => Waiting + Failed + Ready;
++}
++
++/// <summary>
++/// File des tickets « à extraire » (US-021) : une photo prise sans réseau n'est pas perdue, elle est lue plus tard par l'IA.
++/// La lecture démarre au retour du réseau, au lancement de l'application, ou sur demande. Une lecture qui échoue garde sa cause.
++/// </summary>
++public sealed class ScanQueue(
++    IRepository<PendingScan> scans,
++    IReceiptExtractor extractor,
++    INetworkStatus network,
++    ReceiptDraftStore drafts,
++    TimeProvider clock)
++{
++    private readonly SemaphoreSlim _gate = new(1, 1);
++    private bool _started;
++
++    /// <summary>Déclenché quand la file change (entrée ajoutée, lue, retirée).</summary>
++    public event Action? Changed;
++
++    /// <summary>Vrai pendant qu'une lecture est en cours.</summary>
++    public bool IsRunning { get; private set; }
++
++    /// <summary>Range un ticket dans la file. Il sera lu au retour du réseau ou sur demande.</summary>
++    /// <param name="files">Fichiers à envoyer à l'IA (images réduites, ou un PDF tel quel, ou ses pages rendues), dans l'ordre.</param>
++    /// <param name="pdfSource">PDF d'origine à conserver comme preuve d'achat, s'il y en a un et qu'il n'est pas trop lourd.</param>
++    /// <param name="originalsSkipped">Le PDF d'origine est trop lourd pour être conservé.</param>
++    /// <exception cref="ArgumentException">Aucun fichier.</exception>
++    public async Task<PendingScan> EnqueueAsync(
++        IReadOnlyList<ScanFile> files, ScanFile? pdfSource, bool originalsSkipped, CancellationToken cancellationToken = default)
++    {
++        if (files.Count == 0)
++        {
++            throw new ArgumentException("Un ticket sans fichier ne peut pas être mis en file.", nameof(files));
++        }
++
++        var scan = new PendingScan { Files = [.. files], PdfSource = pdfSource, OriginalsSkipped = originalsSkipped };
++        await scans.AddAsync(scan, cancellationToken);
++        Changed?.Invoke();
++        return scan;
++    }
++
++    /// <summary>Toutes les entrées, de la plus ancienne à la plus récente.</summary>
++    public async Task<IReadOnlyList<PendingScan>> ListAsync(CancellationToken cancellationToken = default) =>
++        (await scans.ListAsync(cancellationToken)).OrderBy(scan => scan.CreatedAt).ThenBy(scan => scan.Id).ToList();
++
++    public async Task<ScanQueueSummary> SummaryAsync(CancellationToken cancellationToken = default)
++    {
++        var all = await scans.ListAsync(cancellationToken);
++        return new ScanQueueSummary(
++            all.Count(scan => scan.Status == PendingScanStatus.Waiting),
++            all.Count(scan => scan.Status == PendingScanStatus.Failed),
++            all.Count(scan => scan.Status == PendingScanStatus.Ready));
++    }
++
++    /// <summary>
++    /// Surveille le réseau : la file se vide toute seule au retour de la connexion, et une fois au lancement si l'appareil est en ligne.
++    /// Sans effet si déjà fait. Ne lève jamais d'exception (le stockage peut être indisponible).
++    /// </summary>
++    public async Task StartAsync(CancellationToken cancellationToken = default)
++    {
++        if (_started)
++        {
++            return;
++        }
++
++        _started = true;
++        await network.StartAsync(cancellationToken);
++        network.Changed += OnNetworkChanged;
++        if (network.IsOnline)
++        {
++            _ = RunQuietlyAsync();
++        }
++    }
++
++    private void OnNetworkChanged()
++    {
++        if (network.IsOnline)
++        {
++            _ = RunQuietlyAsync();
++        }
++    }
++
++    private async Task RunQuietlyAsync()
++    {
++        try
++        {
++            await ProcessAsync(includeFailed: false);
++        }
++        catch (Exception exception) when (exception is StorageUnavailableException or InvalidOperationException or KeyNotFoundException)
++        {
++            // Stockage indisponible ou entrée retirée entre-temps : rien à faire en tâche de fond, la file se relira à la demande.
++        }
++    }
++
++    /// <summary>
++    /// Lit les tickets en attente, l'un après l'autre (ceux en échec aussi si <paramref name="includeFailed"/>). S'arrête dès qu'un échec
++    /// vient de l'environnement (pas de réseau, clé verrouillée, IA non configurée) : les suivants échoueraient de la même façon.
++    /// Sans effet si une lecture est déjà en cours. Renvoie le nombre de brouillons devenus prêts.
++    /// </summary>
++    public async Task<int> ProcessAsync(bool includeFailed, CancellationToken cancellationToken = default)
++    {
++        if (!await _gate.WaitAsync(0, cancellationToken))
++        {
++            return 0;
++        }
++
++        IsRunning = true;
++        Changed?.Invoke();
++        var ready = 0;
++        try
++        {
++            foreach (var scan in await ListAsync(cancellationToken))
++            {
++                if (scan.Status == PendingScanStatus.Ready || (scan.Status == PendingScanStatus.Failed && !includeFailed))
++                {
++                    continue;
++                }
++
++                var outcome = await ExtractAsync(scan, cancellationToken);
++                if (outcome == ScanOutcome.Ready)
++                {
++                    ready++;
++                }
++                else if (outcome == ScanOutcome.Stopped)
++                {
++                    break;
++                }
++            }
++        }
++        finally
++        {
++            IsRunning = false;
++            _gate.Release();
++            Changed?.Invoke();
++        }
++
++        return ready;
++    }
++
++    /// <summary>Lit un seul ticket, même s'il est en échec (« Réessayer »). Sans effet s'il est déjà prêt, ou si une lecture est en cours.</summary>
++    public async Task<bool> ProcessOneAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        if (!await _gate.WaitAsync(0, cancellationToken))
++        {
++            return false;
++        }
++
++        IsRunning = true;
++        Changed?.Invoke();
++        try
++        {
++            var scan = await scans.GetAsync(id, cancellationToken);
++            return scan is not null && scan.Status != PendingScanStatus.Ready && await ExtractAsync(scan, cancellationToken) == ScanOutcome.Ready;
++        }
++        finally
++        {
++            IsRunning = false;
++            _gate.Release();
++            Changed?.Invoke();
++        }
++    }
++
++    private enum ScanOutcome
++    {
++        Ready,
++        Failed,
++
++        /// <summary>Échec dû à l'environnement : inutile d'essayer les autres maintenant.</summary>
++        Stopped,
++    }
++
++    private async Task<ScanOutcome> ExtractAsync(PendingScan scan, CancellationToken cancellationToken)
++    {
++        var images = scan.Files.Select(file => new ExtractionImage(file.Base64, file.MimeType)).ToList();
++        var result = await extractor.ExtractAsync(images, cancellationToken);
++
++        scan.Attempts++;
++        scan.LastAttemptAt = clock.GetUtcNow();
++        scan.Model = result.Model;
++        scan.PromptVersion = result.PromptVersion;
++
++        if (result.IsSuccess && result.Receipt is { } receipt)
++        {
++            scan.Status = PendingScanStatus.Ready;
++            scan.ExtractedJson = JsonSerializer.Serialize(receipt);
++            scan.FailureStatus = null;
++            scan.FailureTransport = null;
++            scan.FailureHttpStatus = null;
++            scan.FailureDetail = null;
++            await scans.UpdateAsync(scan, cancellationToken);
++            Changed?.Invoke();
++            return ScanOutcome.Ready;
++        }
++
++        var environment = IsEnvironmentFailure(result);
++        scan.Status = environment ? PendingScanStatus.Waiting : PendingScanStatus.Failed;
++        scan.FailureStatus = result.Status.ToString();
++        scan.FailureTransport = result.Transport?.ToString();
++        scan.FailureHttpStatus = result.HttpStatus;
++        scan.FailureDetail = result.Problems.Count > 0 ? string.Join(" ", result.Problems) : null;
++        await scans.UpdateAsync(scan, cancellationToken);
++        Changed?.Invoke();
++        return environment ? ScanOutcome.Stopped : ScanOutcome.Failed;
++    }
++
++    /// <summary>
++    /// Échec qui ne dit rien du ticket et qui passera de lui-même ou après un geste de l'utilisateur : pas de réseau ou fournisseur injoignable,
++    /// clé verrouillée ou absente, IA non configurée. Le ticket reste « en attente » ; les autres échecs le marquent « en échec ».
++    /// </summary>
++    internal static bool IsEnvironmentFailure(ExtractionResult result) => result.Status switch
++    {
++        ExtractionStatus.KeyLocked or ExtractionStatus.NoKey or ExtractionStatus.NotConfigured => true,
++        ExtractionStatus.ProviderError => result.Transport is AiTestOutcome.Blocked or AiTestOutcome.Timeout,
++        _ => false,
++    };
++
++    /// <summary>
++    /// Prépare le brouillon d'un ticket lu et l'installe comme brouillon en cours. Faux si l'entrée n'existe plus, n'est pas prête,
++    /// ou si ce qui a été lu est illisible (l'entrée repasse alors en échec, pour pouvoir être relue).
++    /// </summary>
++    public async Task<bool> OpenDraftAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var scan = await scans.GetAsync(id, cancellationToken);
++        if (scan is null || scan.Status != PendingScanStatus.Ready || scan.ExtractedJson is null)
++        {
++            return false;
++        }
++
++        ExtractedReceipt? extracted;
++        try
++        {
++            extracted = JsonSerializer.Deserialize<ExtractedReceipt>(scan.ExtractedJson);
++        }
++        catch (JsonException)
++        {
++            extracted = null;
++        }
++
++        if (extracted is null)
++        {
++            scan.Status = PendingScanStatus.Failed;
++            scan.ExtractedJson = null;
++            scan.FailureStatus = ExtractionStatus.InvalidResponse.ToString();
++            scan.FailureTransport = null;
++            scan.FailureHttpStatus = null;
++            scan.FailureDetail = null;
++            await scans.UpdateAsync(scan, cancellationToken);
++            Changed?.Invoke();
++            return false;
++        }
++
++        drafts.Set(ReceiptDraft.From(extracted, scan.Model, scan.PromptVersion, clock) with
++        {
++            Originals = OriginalsOf(scan),
++            OriginalsSkipped = scan.OriginalsSkipped && scan.PdfSource is null,
++            ScanId = scan.Id,
++        });
++        return true;
++    }
++
++    /// <summary>Fichiers à conserver comme preuve d'achat : le PDF d'origine, ou les images telles qu'envoyées (déjà réduites).</summary>
++    internal static IReadOnlyList<OriginalFile> OriginalsOf(PendingScan scan)
++    {
++        if (scan.PdfSource is { } pdf)
++        {
++            return [new OriginalFile(pdf.Name, pdf.MimeType, pdf.Base64)];
++        }
++
++        if (scan.OriginalsSkipped)
++        {
++            return [];
++        }
++
++        return scan.Files.Select((file, index) => new OriginalFile($"ticket-{index + 1}.jpg", file.MimeType, file.Base64)).ToList();
++    }
++
++    /// <summary>
++    /// Retire l'entrée de la file (ticket enregistré, ou supprimé par l'utilisateur) et efface ses fichiers : la suppression étant logique,
++    /// les photos resteraient sinon sur l'appareil. Sans effet si l'entrée n'existe plus.
++    /// </summary>
++    public async Task RemoveAsync(Guid id, CancellationToken cancellationToken = default)
++    {
++        var scan = await scans.GetAsync(id, cancellationToken);
++        if (scan is null)
++        {
++            return;
++        }
++
++        scan.Files = [];
++        scan.PdfSource = null;
++        scan.ExtractedJson = null;
++        await scans.UpdateAsync(scan, cancellationToken);
++        await scans.DeleteAsync(id, cancellationToken);
++        Changed?.Invoke();
++    }
++}
+diff --git a/src/Wasl.Client.Core/Storage/BackupFormat.cs b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+index dfedf6a..befe96d 100644
+--- a/src/Wasl.Client.Core/Storage/BackupFormat.cs
++++ b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+@@ -20,6 +20,6 @@ public static class BackupFormat
+     /// <summary>Collections que l'import accepte.</summary>
+     public static IReadOnlyList<string> ImportableCollections { get; } = [.. BackedUpCollections, .. OptionalCollections];
+ 
+-    /// <summary>Collections propres à l'appareil, jamais exportées (réglages, plus tard la clé d'IA).</summary>
+-    public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings"];
++    /// <summary>Collections propres à l'appareil, jamais exportées (réglages, tickets en attente de lecture).</summary>
++    public static IReadOnlyList<string> LocalOnlyCollections { get; } = ["settings", "pendingScans"];
+ }
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+index 5e2688f..2c25dc5 100644
+--- a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
++++ b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+@@ -23,6 +23,10 @@ public static class SchemaMigrations
+         [
+             new(MigrationKinds.CreateCollection, "receiptOriginals"),
+         ]),
++        new(4, "Collection des tickets a extraire plus tard",
++        [
++            new(MigrationKinds.CreateCollection, "pendingScans"),
++        ]),
+     ];
+ 
+     /// <summary>Toutes les collections créées par les migrations.</summary>
+diff --git a/src/Wasl.Client.Web/BrowserNetworkStatus.cs b/src/Wasl.Client.Web/BrowserNetworkStatus.cs
+new file mode 100644
+index 0000000..58dbe9c
+--- /dev/null
++++ b/src/Wasl.Client.Web/BrowserNetworkStatus.cs
+@@ -0,0 +1,68 @@
++using Microsoft.JSInterop;
++using Wasl.Application;
++
++namespace Wasl.Client.Web;
++
++/// <summary>État du réseau d'après le navigateur (<c>navigator.onLine</c> et événements « online » / « offline »).</summary>
++public sealed class BrowserNetworkStatus(IJSRuntime js) : INetworkStatus, IAsyncDisposable
++{
++    internal const string ModulePath = "./_content/Wasl.Client.Web/js/wasl-network.js";
++
++    private IJSObjectReference? _module;
++    private DotNetObjectReference<BrowserNetworkStatus>? _self;
++    private bool _started;
++
++    public bool IsOnline { get; private set; } = true;
++
++    public event Action? Changed;
++
++    public async Task StartAsync(CancellationToken cancellationToken = default)
++    {
++        if (_started)
++        {
++            return;
++        }
++
++        _started = true;
++        try
++        {
++            _module ??= await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath);
++            _self = DotNetObjectReference.Create(this);
++            IsOnline = await _module.InvokeAsync<bool>("watch", cancellationToken, _self);
++        }
++        catch (JSException)
++        {
++            // Navigateur qui ne sait pas le dire : on reste « en ligne », les échecs réseau sont de toute façon gardés avec leur cause.
++            _started = false;
++        }
++    }
++
++    /// <summary>Appelé par le module JavaScript.</summary>
++    [JSInvokable]
++    public void OnChanged(bool online)
++    {
++        if (IsOnline == online)
++        {
++            return;
++        }
++
++        IsOnline = online;
++        Changed?.Invoke();
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        _self?.Dispose();
++        if (_module is not null)
++        {
++            try
++            {
++                await _module.DisposeAsync();
++            }
++            catch (JSDisconnectedException)
++            {
++                // Le navigateur est déjà fermé : rien à libérer.
++            }
++        }
++    }
++}
+diff --git a/src/Wasl.Client.Web/DependencyInjection.cs b/src/Wasl.Client.Web/DependencyInjection.cs
+index 0bf2033..535f4a2 100644
+--- a/src/Wasl.Client.Web/DependencyInjection.cs
++++ b/src/Wasl.Client.Web/DependencyInjection.cs
+@@ -8,7 +8,7 @@ namespace Wasl.Client.Web;
+ public static class DependencyInjection
+ {
+     /// <summary>
+-    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage), la détection des mises à jour de la PWA, le chiffrement de la clé d'IA (WebCrypto) et la réduction des images (canvas) et le rendu des pages d'un PDF (pdf.js).
++    /// Enregistre les services du navigateur : le stockage (IndexedDB, avec l'initialiseur appelé au démarrage) la remise de fichiers (téléchargement, partage), la détection des mises à jour de la PWA, le chiffrement de la clé d'IA (WebCrypto) et la réduction des images (canvas) le rendu des pages d'un PDF (pdf.js) et l'état du réseau.
+     /// À combiner avec <c>AddDocumentRepository</c> pour chaque type d'entité.
+     /// </summary>
+     public static IServiceCollection AddWaslBrowserStorage(this IServiceCollection services)
+@@ -21,6 +21,7 @@ public static class DependencyInjection
+         services.TryAddSingleton<ISecretCipher, BrowserSecretCipher>();
+         services.TryAddSingleton<IImageResizer, BrowserImageResizer>();
+         services.TryAddSingleton<IPdfRenderer, BrowserPdfRenderer>();
++        services.TryAddSingleton<INetworkStatus, BrowserNetworkStatus>();
+         return services;
+     }
+ }
+diff --git a/src/Wasl.Client.Web/wwwroot/js/wasl-network.js b/src/Wasl.Client.Web/wwwroot/js/wasl-network.js
+new file mode 100644
+index 0000000..bdf6fe3
+--- /dev/null
++++ b/src/Wasl.Client.Web/wwwroot/js/wasl-network.js
+@@ -0,0 +1,10 @@
++// État du réseau : indique si l'appareil se croit en ligne et prévient quand cela change. Aucune dépendance externe.
++// Chargé à la demande par BrowserNetworkStatus.cs. navigator.onLine n'est qu'un indice (vrai derrière un portail captif, par exemple).
++
++/** Commence à surveiller. `listener` expose invokeMethodAsync("OnChanged", online). Renvoie l'état actuel. */
++export function watch(listener) {
++  const push = () => { listener.invokeMethodAsync("OnChanged", navigator.onLine).catch(() => { }); };
++  window.addEventListener("online", push);
++  window.addEventListener("offline", push);
++  return navigator.onLine;
++}
+diff --git a/src/Wasl.Domain/PendingScan.cs b/src/Wasl.Domain/PendingScan.cs
+new file mode 100644
+index 0000000..30eaafd
+--- /dev/null
++++ b/src/Wasl.Domain/PendingScan.cs
+@@ -0,0 +1,57 @@
++namespace Wasl.Domain;
++
++/// <summary>Fichier d'un ticket gardé dans la file : image déjà réduite ou PDF, en base 64.</summary>
++public sealed record ScanFile(string Name, string MimeType, string Base64);
++
++public enum PendingScanStatus
++{
++    /// <summary>Pas encore lu (ou lecture reportée : pas de réseau, clé verrouillée...). La dernière cause est gardée.</summary>
++    Waiting,
++
++    /// <summary>La lecture a échoué pour de bon (réponse inexploitable, clé refusée...). Elle ne repart que sur demande.</summary>
++    Failed,
++
++    /// <summary>Lu : le brouillon attend d'être relu et enregistré.</summary>
++    Ready,
++}
++
++/// <summary>
++/// Ticket pris en photo (ou importé) dont la lecture par l'IA est faite plus tard, par exemple parce qu'il n'y avait pas de réseau (US-021).
++/// Données propres à l'appareil : jamais exportées. Les fichiers sont effacés dès que l'entrée disparaît de la file.
++/// </summary>
++public sealed class PendingScan : Entity
++{
++    /// <summary>Fichiers à envoyer à l'IA, dans l'ordre du ticket.</summary>
++    public List<ScanFile> Files { get; set; } = [];
++
++    /// <summary>PDF d'origine, gardé comme preuve d'achat (US-019) ; null pour des photos, ou si le PDF est trop lourd.</summary>
++    public ScanFile? PdfSource { get; set; }
++
++    /// <summary>Vrai si l'original est un PDF trop lourd pour être conservé.</summary>
++    public bool OriginalsSkipped { get; set; }
++
++    public PendingScanStatus Status { get; set; } = PendingScanStatus.Waiting;
++
++    /// <summary>Cause de la dernière tentative ratée : nom d'un <c>ExtractionStatus</c>. Null si aucune tentative n'a échoué.</summary>
++    public string? FailureStatus { get; set; }
++
++    /// <summary>Précision réseau ou HTTP : nom d'un <c>AiTestOutcome</c> quand le fournisseur n'a pas répondu correctement.</summary>
++    public string? FailureTransport { get; set; }
++
++    public int? FailureHttpStatus { get; set; }
++
++    /// <summary>Problèmes relevés dans une réponse inexploitable.</summary>
++    public string? FailureDetail { get; set; }
++
++    /// <summary>Nombre de tentatives de lecture.</summary>
++    public int Attempts { get; set; }
++
++    public DateTimeOffset? LastAttemptAt { get; set; }
++
++    /// <summary>Ce que l'IA a lu (JSON du schéma d'extraction), une fois <see cref="Status"/> prêt.</summary>
++    public string? ExtractedJson { get; set; }
++
++    public string? Model { get; set; }
++
++    public string? PromptVersion { get; set; }
++}
+diff --git a/src/Wasl.UI/Components/ScanFailureText.cs b/src/Wasl.UI/Components/ScanFailureText.cs
+new file mode 100644
+index 0000000..11e3242
+--- /dev/null
++++ b/src/Wasl.UI/Components/ScanFailureText.cs
+@@ -0,0 +1,48 @@
++using Microsoft.Extensions.Localization;
++using Wasl.Application;
++using Wasl.Domain;
++using Wasl.UI.Resources;
++
++namespace Wasl.UI.Components;
++
++/// <summary>Cause, en français, de la dernière tentative ratée d'un ticket de la file (US-021).</summary>
++public static class ScanFailureText
++{
++    /// <summary>Null si aucune tentative n'a échoué.</summary>
++    public static string? For(IStringLocalizer<Strings> L, PendingScan scan)
++    {
++        if (!Enum.TryParse<ExtractionStatus>(scan.FailureStatus, out var status))
++        {
++            return null;
++        }
++
++        return status switch
++        {
++            ExtractionStatus.NotConfigured => L["Trial_Fail_NotConfigured"].Value,
++            ExtractionStatus.ImagesNotSupported => L["Trial_Fail_NoImages"].Value,
++            ExtractionStatus.PdfNotSupported => L["Trial_Fail_NoPdf"].Value,
++            ExtractionStatus.KeyLocked => L["Trial_Fail_Locked"].Value,
++            ExtractionStatus.NoKey => L["Trial_Fail_NoKey"].Value,
++            ExtractionStatus.InvalidResponse => string.Format(L["Trial_Fail_Invalid"].Value, scan.FailureDetail),
++            _ => Transport(L, scan),
++        };
++    }
++
++    private static string Transport(IStringLocalizer<Strings> L, PendingScan scan)
++    {
++        var code = scan.FailureHttpStatus?.ToString() ?? string.Empty;
++        return Enum.TryParse<AiTestOutcome>(scan.FailureTransport, out var outcome)
++            ? outcome switch
++            {
++                AiTestOutcome.KeyRejected => string.Format(L["Ai_Result_KeyRejected"].Value, code),
++                AiTestOutcome.QuotaOrRateLimit => string.Format(L["Ai_Result_QuotaOrRateLimit"].Value, code),
++                AiTestOutcome.NotFound => string.Format(L["Ai_Result_NotFound"].Value, code),
++                AiTestOutcome.BadRequest => string.Format(L["Ai_Result_BadRequest"].Value, code),
++                AiTestOutcome.ServerError => string.Format(L["Ai_Result_ServerError"].Value, code),
++                AiTestOutcome.Blocked => L["Ai_Result_Blocked"].Value,
++                AiTestOutcome.Timeout => L["Ai_Result_Timeout"].Value,
++                _ => string.Format(L["Ai_Result_Unexpected"].Value, code),
++            }
++            : string.Format(L["Ai_Result_Unexpected"].Value, code);
++    }
++}
+diff --git a/src/Wasl.UI/Components/ScanQueueBanner.razor b/src/Wasl.UI/Components/ScanQueueBanner.razor
+new file mode 100644
+index 0000000..b8f2998
+--- /dev/null
++++ b/src/Wasl.UI/Components/ScanQueueBanner.razor
+@@ -0,0 +1,53 @@
++@implements IDisposable
++@inject IStringLocalizer<Strings> L
++@inject ScanQueue Queue
++
++@if (_summary is { Total: > 0 } summary)
++{
++    <div class="notice" role="status">
++        <strong>@L["Queue_Banner_Title"]</strong>
++        <ul class="plain">
++            @if (summary.Ready > 0)
++            {
++                <li>@string.Format(L["Queue_Banner_Ready"].Value, summary.Ready)</li>
++            }
++            @if (summary.Waiting > 0)
++            {
++                <li>@string.Format(L["Queue_Banner_Waiting"].Value, summary.Waiting)</li>
++            }
++            @if (summary.Failed > 0)
++            {
++                <li>@string.Format(L["Queue_Banner_Failed"].Value, summary.Failed)</li>
++            }
++        </ul>
++        <p><a class="button button--secondary" href="achats/a-extraire">@L["Queue_Banner_Open"]</a></p>
++    </div>
++}
++
++@code {
++    private ScanQueueSummary? _summary;
++
++    protected override async Task OnInitializedAsync()
++    {
++        Queue.Changed += OnChanged;
++        _summary = await Queue.SummaryAsync();
++    }
++
++    private void OnChanged() => _ = InvokeAsync(RefreshAsync);
++
++    private async Task RefreshAsync()
++    {
++        try
++        {
++            _summary = await Queue.SummaryAsync();
++        }
++        catch (StorageUnavailableException)
++        {
++            _summary = null;
++        }
++
++        StateHasChanged();
++    }
++
++    public void Dispose() => Queue.Changed -= OnChanged;
++}
+diff --git a/src/Wasl.UI/Components/TicketIntake.razor b/src/Wasl.UI/Components/TicketIntake.razor
+index 601e11b..5cede82 100644
+--- a/src/Wasl.UI/Components/TicketIntake.razor
++++ b/src/Wasl.UI/Components/TicketIntake.razor
+@@ -1,4 +1,5 @@
+ @using Microsoft.AspNetCore.Components.Forms
++@implements IDisposable
+ @inject IStringLocalizer<Strings> L
+ @inject AiConfigService Config
+ @inject IReceiptExtractor Extractor
+@@ -7,6 +8,8 @@
+ @inject ReceiptDraftStore Drafts
+ @inject TimeProvider Clock
+ @inject NavigationManager Navigation
++@inject ScanQueue Queue
++@inject INetworkStatus Network
+ 
+ <PageTitle>@(Import ? L["Import_Title"] : L["Scan_Title"]) · @L["App_Name"]</PageTitle>
+ 
+@@ -14,7 +17,12 @@
+     <h1>@(Import ? L["Import_Title"] : L["Scan_Title"])</h1>
+     <p class="muted">@(Import ? L["Import_Intro"] : L["Scan_Intro"])</p>
+ 
+-    @if (!Config.IsUnlocked)
++    @if (!Network.IsOnline)
++    {
++        <p class="notice" role="status">@L["Scan_Offline"]</p>
++    }
++
++    @if (!Config.IsUnlocked && Network.IsOnline)
+     {
+         <form class="form" @onsubmit="UnlockAsync">
+             <div class="field">
+@@ -104,7 +112,15 @@
+     @if (_photos.Count > 0)
+     {
+         <div class="scan__actions">
+-            <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
++            @if (Network.IsOnline)
++            {
++                <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
++                <button type="button" class="button button--secondary" disabled="@_busy" @onclick="QueueAsync">@L["Scan_Later"]</button>
++            }
++            else
++            {
++                <button type="button" class="button" disabled="@_busy" @onclick="QueueAsync">@L["Scan_Queue"]</button>
++            }
+             @if (!_showPicker && CanAddMore)
+             {
+                 <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _showPicker = true">@(Import ? L["Import_AddImage"] : L["Scan_AddPhoto"])</button>
+@@ -142,6 +158,12 @@
+ 
+     private readonly List<Photo> _photos = [];
+ 
++    protected override void OnInitialized() => Network.Changed += OnNetworkChanged;
++
++    private void OnNetworkChanged() => _ = InvokeAsync(StateHasChanged);
++
++    public void Dispose() => Network.Changed -= OnNetworkChanged;
++
+     /// <summary>PDF d'origine, gardé pour la preuve d'achat (US-019) ; null s'il dépasse la taille permise.</summary>
+     private OriginalFile? _pdfSource;
+     private string? _passphrase;
+@@ -338,6 +360,34 @@
+         }
+     }
+ 
++    /// <summary>Range le ticket dans la file « à extraire » (US-021) : sans réseau, ou parce qu'on préfère le lire plus tard.</summary>
++    private async Task QueueAsync()
++    {
++        if (_photos.Count == 0)
++        {
++            return;
++        }
++
++        _problem = null;
++        _busy = true;
++        try
++        {
++            var files = _photos.Select((photo, index) => new ScanFile(photo.Name ?? $"ticket-{index + 1}.jpg", photo.MimeType, photo.Base64)).ToList();
++            var hasPdf = _photos.Any(photo => photo.IsPdf || photo.FromPdf);
++            var source = hasPdf && _pdfSource is { } pdf ? new ScanFile(pdf.Name, pdf.MimeType, pdf.Base64) : null;
++            await Queue.EnqueueAsync(files, source, originalsSkipped: hasPdf && _pdfSource is null);
++            Navigation.NavigateTo("achats/a-extraire");
++        }
++        catch (StorageUnavailableException)
++        {
++            _problem = L["Scan_QueueFailed"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
+     /// <summary>Fichiers à conserver comme preuve d'achat : le PDF d'origine, ou les images telles qu'envoyées (déjà réduites).</summary>
+     private (IReadOnlyList<OriginalFile> Files, bool Skipped) Originals()
+     {
+diff --git a/src/Wasl.UI/Layout/MainLayout.razor b/src/Wasl.UI/Layout/MainLayout.razor
+index e82c999..894b8b8 100644
+--- a/src/Wasl.UI/Layout/MainLayout.razor
++++ b/src/Wasl.UI/Layout/MainLayout.razor
+@@ -7,7 +7,10 @@
+     <UpdateBanner />
+ 
+     <main class="app-main" id="main">
+-        <StorageGate>@Body</StorageGate>
++        <StorageGate>
++            <ScanQueueRunner />
++            @Body
++        </StorageGate>
+     </main>
+ 
+     <BottomNav />
+diff --git a/src/Wasl.UI/Layout/ScanQueueRunner.razor b/src/Wasl.UI/Layout/ScanQueueRunner.razor
+new file mode 100644
+index 0000000..5fd804d
+--- /dev/null
++++ b/src/Wasl.UI/Layout/ScanQueueRunner.razor
+@@ -0,0 +1,7 @@
++@inject ScanQueue Queue
++
++@* Ne dessine rien : met la file « à extraire » (US-021) en route, pour qu'elle se vide au retour du réseau quelle que soit la page ouverte. Placé dans la barrière de stockage. *@
++
++@code {
++    protected override async Task OnInitializedAsync() => await Queue.StartAsync();
++}
+diff --git a/src/Wasl.UI/Pages/Home.razor b/src/Wasl.UI/Pages/Home.razor
+index 4aba997..26d7659 100644
+--- a/src/Wasl.UI/Pages/Home.razor
++++ b/src/Wasl.UI/Pages/Home.razor
+@@ -6,6 +6,7 @@
+ <section class="page">
+     <h1>@L["Home_Title"]</h1>
+     <BackupReminderBanner />
++    <ScanQueueBanner />
+     <p>@L["Home_Welcome"]</p>
+     <p>
+         <a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a>
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+index 80880c2..38620ac 100644
+--- a/src/Wasl.UI/Pages/NewPurchase.razor
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -1,6 +1,7 @@
+ @page "/achats/nouveau"
+ @inject IStringLocalizer<Strings> L
+ @inject PurchaseService Purchases
++@inject ScanQueue Queue
+ @inject TimeProvider Clock
+ 
+ <PageTitle>@L["Hub_Title"] · @L["App_Name"]</PageTitle>
+@@ -24,6 +25,11 @@
+         </a>
+     </div>
+ 
++    @if (_queued > 0)
++    {
++        <p><a href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a></p>
++    }
++
+     <h2>@L["Hub_NoReceipt_Title"]</h2>
+     <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
+ 
+@@ -79,6 +85,7 @@
+     private IReadOnlyList<Receipt> _recent = [];
+     private IReadOnlyList<ReceiptError> _errors = [];
+     private string? _savedMessage;
++    private int _queued;
+ 
+     protected override async Task OnInitializedAsync()
+     {
+@@ -89,6 +96,7 @@
+     {
+         _knownStores = await Purchases.KnownStoresAsync();
+         _recent = (await Purchases.ListAsync()).Take(3).ToList();
++        _queued = (await Queue.SummaryAsync()).Total;
+     }
+ 
+     private async Task SaveAsync()
+diff --git a/src/Wasl.UI/Pages/ReceiptDraftPage.razor b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+index a295e7b..d8a75e8 100644
+--- a/src/Wasl.UI/Pages/ReceiptDraftPage.razor
++++ b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+@@ -3,6 +3,7 @@
+ @inject PurchaseService Purchases
+ @inject ReceiptDraftStore Drafts
+ @inject IReceiptOriginals Originals
++@inject ScanQueue Queue
+ @inject TimeProvider Clock
+ @inject NavigationManager Navigation
+ 
+@@ -135,7 +136,21 @@
+     private async Task OnSavedAsync(Receipt receipt)
+     {
+         var files = _draft?.Originals;
++        var scanId = _draft?.ScanId;
+         Drafts.Clear();
++        if (scanId is { } scan)
++        {
++            // Le ticket est enregistré : il quitte la file « à extraire » (US-021), photos comprises.
++            try
++            {
++                await Queue.RemoveAsync(scan);
++            }
++            catch (StorageUnavailableException)
++            {
++                // L'achat est enregistré ; l'entrée restera dans la file, elle se supprime à la main.
++            }
++        }
++
+         if (!_keepOriginal || files is not { Count: > 0 })
+         {
+             Navigation.NavigateTo($"achats/{receipt.Id}");
+@@ -157,7 +172,10 @@
+ 
+     private void Abandon()
+     {
++        var fromQueue = _draft?.ScanId is not null;
+         Drafts.Clear();
+-        Navigation.NavigateTo("achats/nouveau");
++
++        // Un brouillon venu de la file y reste : on peut le rouvrir plus tard.
++        Navigation.NavigateTo(fromQueue ? "achats/a-extraire" : "achats/nouveau");
+     }
+ }
+diff --git a/src/Wasl.UI/Pages/ScanQueuePage.razor b/src/Wasl.UI/Pages/ScanQueuePage.razor
+new file mode 100644
+index 0000000..35ecf47
+--- /dev/null
++++ b/src/Wasl.UI/Pages/ScanQueuePage.razor
+@@ -0,0 +1,220 @@
++@page "/achats/a-extraire"
++@implements IDisposable
++@inject IStringLocalizer<Strings> L
++@inject ScanQueue Queue
++@inject AiConfigService Config
++@inject INetworkStatus Network
++@inject TimeProvider Clock
++@inject NavigationManager Navigation
++
++<PageTitle>@L["Queue_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <h1>@L["Queue_Title"]</h1>
++    <p class="muted">@L["Queue_Intro"]</p>
++
++    @if (!Network.IsOnline)
++    {
++        <p class="notice" role="status">@L["Queue_Offline"]</p>
++    }
++
++    @if (!Config.IsUnlocked && _scans.Any(scan => scan.Status != PendingScanStatus.Ready))
++    {
++        <form class="form" @onsubmit="UnlockAsync">
++            <div class="field">
++                <label for="queue-passphrase">@L["Ai_Passphrase"]</label>
++                <input id="queue-passphrase" type="password" autocomplete="off" maxlength="200" @bind="_passphrase" />
++                <p class="muted">@L["Trial_Unlock_Hint"]</p>
++            </div>
++            <button type="submit" class="button" disabled="@_busy">@L["Trial_Unlock"]</button>
++        </form>
++    }
++
++    @if (_problem is not null)
++    {
++        <p class="notice notice--error" role="alert">@_problem</p>
++    }
++
++    @if (_message is not null)
++    {
++        <p class="notice notice--ok" role="status">@_message</p>
++    }
++
++    @if (_scans.Count == 0)
++    {
++        <p class="notice" role="status">@L["Queue_Empty"]</p>
++    }
++    else
++    {
++        @if (Queue.IsRunning)
++        {
++            <p class="muted" role="status">@L["Queue_Running"]</p>
++        }
++
++        <p>
++            <button type="button" class="button" disabled="@(_busy || Queue.IsRunning || !_scans.Any(scan => scan.Status != PendingScanStatus.Ready))" @onclick="ReadAllAsync">@L["Queue_ReadAll"]</button>
++        </p>
++
++        <ul class="list">
++            @foreach (var scan in _scans)
++            {
++                var cause = ScanFailureText.For(L, scan);
++                <li class="list__item queue__item" @key="scan.Id">
++                    <span class="list__main">@string.Format(L["Queue_Item"].Value, LocalTime.Format(scan.CreatedAt, Clock.LocalTimeZone))</span>
++                    <span class="list__sub muted">@string.Format(L["Queue_Files"].Value, scan.Files.Count) · @StatusText(scan.Status)</span>
++                    @if (cause is not null && scan.Status != PendingScanStatus.Ready)
++                    {
++                        <span class="list__sub">@string.Format(L["Queue_Cause"].Value, cause)</span>
++                    }
++                    <span class="scan__actions">
++                        @if (scan.Status == PendingScanStatus.Ready)
++                        {
++                            <button type="button" class="button" disabled="@_busy" @onclick="() => OpenAsync(scan)">@L["Queue_Open"]</button>
++                        }
++                        else
++                        {
++                            <button type="button" class="button button--secondary" disabled="@(_busy || Queue.IsRunning)" @onclick="() => ReadOneAsync(scan)">@(scan.Status == PendingScanStatus.Failed ? L["Queue_Retry"] : L["Queue_ReadOne"])</button>
++                        }
++
++                        @if (_confirmDelete == scan.Id)
++                        {
++                            <span class="muted">@L["Queue_DeleteConfirm"]</span>
++                            <button type="button" class="button" disabled="@_busy" @onclick="() => DeleteAsync(scan)">@L["Queue_DeleteYes"]</button>
++                            <button type="button" class="button button--secondary" @onclick="() => _confirmDelete = null">@L["Queue_DeleteNo"]</button>
++                        }
++                        else
++                        {
++                            <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _confirmDelete = scan.Id">@L["Queue_Delete"]</button>
++                        }
++                    </span>
++                </li>
++            }
++        </ul>
++    }
++
++    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
++</section>
++
++@code {
++    private IReadOnlyList<PendingScan> _scans = [];
++    private string? _passphrase;
++    private string? _problem;
++    private string? _message;
++    private bool _busy;
++    private Guid? _confirmDelete;
++
++    protected override async Task OnInitializedAsync()
++    {
++        Queue.Changed += OnChanged;
++        Network.Changed += OnChanged;
++        _scans = await Queue.ListAsync();
++    }
++
++    private void OnChanged() => _ = InvokeAsync(RefreshAsync);
++
++    private async Task RefreshAsync()
++    {
++        _scans = await Queue.ListAsync();
++        StateHasChanged();
++    }
++
++    private string StatusText(PendingScanStatus status) => status switch
++    {
++        PendingScanStatus.Ready => L["Queue_Status_Ready"].Value,
++        PendingScanStatus.Failed => L["Queue_Status_Failed"].Value,
++        _ => L["Queue_Status_Waiting"].Value,
++    };
++
++    private async Task UnlockAsync()
++    {
++        _problem = null;
++        _busy = true;
++        try
++        {
++            if (!await Config.UnlockAsync(_passphrase))
++            {
++                _problem = L["Ai_Result_WrongPassphrase"].Value;
++            }
++            else
++            {
++                _passphrase = null;
++            }
++        }
++        catch (SecretCipherException)
++        {
++            _problem = L["Ai_Error_Cipher"].Value;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task ReadAllAsync()
++    {
++        _problem = null;
++        _message = null;
++        _busy = true;
++        try
++        {
++            var ready = await Queue.ProcessAsync(includeFailed: true);
++            _message = string.Format(L["Queue_Done"].Value, ready);
++            _scans = await Queue.ListAsync();
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task ReadOneAsync(PendingScan scan)
++    {
++        _problem = null;
++        _message = null;
++        _busy = true;
++        try
++        {
++            await Queue.ProcessOneAsync(scan.Id);
++            _scans = await Queue.ListAsync();
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task OpenAsync(PendingScan scan)
++    {
++        _problem = null;
++        _message = null;
++        if (await Queue.OpenDraftAsync(scan.Id))
++        {
++            Navigation.NavigateTo("achats/brouillon");
++            return;
++        }
++
++        _problem = L["Queue_OpenFailed"].Value;
++        _scans = await Queue.ListAsync();
++    }
++
++    private async Task DeleteAsync(PendingScan scan)
++    {
++        _busy = true;
++        try
++        {
++            await Queue.RemoveAsync(scan.Id);
++            _confirmDelete = null;
++            _scans = await Queue.ListAsync();
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    public void Dispose()
++    {
++        Queue.Changed -= OnChanged;
++        Network.Changed -= OnChanged;
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index ede8c3e..c2d780b 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -450,4 +450,35 @@
+   <data name="Draft_Duplicate_Keep" xml:space="preserve"><value>Conserver quand même</value></data>
+   <data name="Draft_Duplicate_Cancel" xml:space="preserve"><value>Annuler l'enregistrement</value></data>
+   <data name="When_Invalid" xml:space="preserve"><value>Date et heure non comprises (reçu : « {0} »). L'ancienne valeur est gardée ; choisis-les de nouveau.</value></data>
++  <data name="Scan_Later" xml:space="preserve"><value>Extraire plus tard</value></data>
++  <data name="Scan_Queue" xml:space="preserve"><value>Mettre en file</value></data>
++  <data name="Scan_Offline" xml:space="preserve"><value>Pas de réseau. Prends ton ticket quand même : mets-le en file, il sera lu dès que la connexion revient.</value></data>
++  <data name="Scan_QueueFailed" xml:space="preserve"><value>Le ticket n'a pas pu être rangé dans la file : le stockage de l'appareil est indisponible.</value></data>
++  <data name="Hub_Queue" xml:space="preserve"><value>Tickets à extraire ou à relire : {0}</value></data>
++  <data name="Queue_Title" xml:space="preserve"><value>Tickets à extraire</value></data>
++  <data name="Queue_Intro" xml:space="preserve"><value>Les tickets pris sans réseau, ou mis de côté, attendent ici. Ils sont lus dès que la connexion revient (clé d'IA déverrouillée), ou quand tu le demandes.</value></data>
++  <data name="Queue_Offline" xml:space="preserve"><value>Pas de réseau pour le moment : la lecture démarrera au retour de la connexion.</value></data>
++  <data name="Queue_Empty" xml:space="preserve"><value>Aucun ticket en attente.</value></data>
++  <data name="Queue_Running" xml:space="preserve"><value>Lecture en cours…</value></data>
++  <data name="Queue_ReadAll" xml:space="preserve"><value>Tout lire maintenant</value></data>
++  <data name="Queue_Done" xml:space="preserve"><value>Brouillons prêts : {0}.</value></data>
++  <data name="Queue_Item" xml:space="preserve"><value>Ticket du {0}</value></data>
++  <data name="Queue_Files" xml:space="preserve"><value>Fichiers : {0}</value></data>
++  <data name="Queue_Status_Waiting" xml:space="preserve"><value>en attente de lecture</value></data>
++  <data name="Queue_Status_Failed" xml:space="preserve"><value>lecture échouée</value></data>
++  <data name="Queue_Status_Ready" xml:space="preserve"><value>brouillon prêt</value></data>
++  <data name="Queue_Cause" xml:space="preserve"><value>Dernière tentative : {0}</value></data>
++  <data name="Queue_Open" xml:space="preserve"><value>Relire le brouillon</value></data>
++  <data name="Queue_ReadOne" xml:space="preserve"><value>Lire maintenant</value></data>
++  <data name="Queue_Retry" xml:space="preserve"><value>Réessayer</value></data>
++  <data name="Queue_Delete" xml:space="preserve"><value>Supprimer</value></data>
++  <data name="Queue_DeleteConfirm" xml:space="preserve"><value>Supprimer ce ticket et ses photos ?</value></data>
++  <data name="Queue_DeleteYes" xml:space="preserve"><value>Oui, supprimer</value></data>
++  <data name="Queue_DeleteNo" xml:space="preserve"><value>Garder</value></data>
++  <data name="Queue_OpenFailed" xml:space="preserve"><value>Ce que l'IA a lu n'est plus exploitable. Le ticket est repassé en échec : relance sa lecture.</value></data>
++  <data name="Queue_Banner_Title" xml:space="preserve"><value>Tickets à extraire</value></data>
++  <data name="Queue_Banner_Ready" xml:space="preserve"><value>Brouillons prêts à relire : {0}</value></data>
++  <data name="Queue_Banner_Waiting" xml:space="preserve"><value>En attente de lecture : {0}</value></data>
++  <data name="Queue_Banner_Failed" xml:space="preserve"><value>Lecture échouée : {0}</value></data>
++  <data name="Queue_Banner_Open" xml:space="preserve"><value>Voir la file</value></data>
+ </root>
+diff --git a/src/Wasl.Web/Program.cs b/src/Wasl.Web/Program.cs
+index 79215e3..ac3977d 100644
+--- a/src/Wasl.Web/Program.cs
++++ b/src/Wasl.Web/Program.cs
+@@ -17,6 +17,7 @@ builder.Services
+     .AddWaslBrowserStorage()
+     .AddDocumentRepository<Receipt>("receipts")
+     .AddDocumentRepository<AppSettings>("settings")
++    .AddDocumentRepository<PendingScan>("pendingScans")
+     .AddWaslUi();
+ 
+ await builder.Build().RunAsync();
+diff --git a/tests/Wasl.Application.Tests/ScanQueueTests.cs b/tests/Wasl.Application.Tests/ScanQueueTests.cs
+new file mode 100644
+index 0000000..fd7fcb4
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ScanQueueTests.cs
+@@ -0,0 +1,419 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class ScanQueueTests
++{
++    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
++
++    private sealed class FakeNetwork : INetworkStatus
++    {
++        public bool IsOnline { get; set; } = true;
++
++        public int Started { get; private set; }
++
++        public event Action? Changed;
++
++        public Task StartAsync(CancellationToken cancellationToken = default)
++        {
++            Started++;
++            return Task.CompletedTask;
++        }
++
++        public void Go(bool online)
++        {
++            IsOnline = online;
++            Changed?.Invoke();
++        }
++    }
++
++    private sealed class FakeExtractor : IReceiptExtractor
++    {
++        public Queue<ExtractionResult> Results { get; } = new();
++
++        public List<IReadOnlyList<ExtractionImage>> Calls { get; } = [];
++
++        public Task<ExtractionResult> ExtractAsync(ExtractionImage image, CancellationToken cancellationToken = default) =>
++            ExtractAsync([image], cancellationToken);
++
++        public Task<ExtractionResult> ExtractAsync(IReadOnlyList<ExtractionImage> images, CancellationToken cancellationToken = default)
++        {
++            Calls.Add(images);
++            return Task.FromResult(Results.Dequeue());
++        }
++    }
++
++    private static ExtractionResult Success() => new()
++    {
++        Status = ExtractionStatus.Success,
++        Model = "m1",
++        PromptVersion = "1",
++        Receipt = new ExtractedReceipt
++        {
++            Header = new ExtractedHeader { Store = "Carrefour", PurchasedAt = "2026-12-05T17:42:00+01:00", TotalCents = 1250 },
++            Items = [new ExtractedItem { TechnicalName = "LAIT XD2S", Quantity = 2, UnitPriceCents = 109 }],
++            Payments = [new ExtractedPayment { Method = "CB", AmountCents = 1250 }],
++        },
++    };
++
++    private static ExtractionResult Failure(ExtractionStatus status, AiTestOutcome? transport = null, int? http = null) => new()
++    {
++        Status = status,
++        Transport = transport,
++        HttpStatus = http,
++    };
++
++    private static ScanFile Photo(string name = "ticket-1.jpg") => new(name, "image/jpeg", "AAAA");
++
++    private static (ScanQueue Queue, InMemoryRepository<PendingScan> Repository, FakeExtractor Extractor, FakeNetwork Network, ReceiptDraftStore Drafts) Create()
++    {
++        var repository = new InMemoryRepository<PendingScan>(Clock);
++        var extractor = new FakeExtractor();
++        var network = new FakeNetwork();
++        var drafts = new ReceiptDraftStore();
++        return (new ScanQueue(repository, extractor, network, drafts, Clock), repository, extractor, network, drafts);
++    }
++
++    [Fact]
++    public async Task EnqueueAsync_keeps_the_photos_waiting()
++    {
++        // Arrange
++        var (queue, repository, _, _, _) = Create();
++
++        // Act
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++
++        // Assert
++        scan.Status.Should().Be(PendingScanStatus.Waiting);
++        (await repository.GetAsync(scan.Id))!.Files.Should().ContainSingle().Which.Base64.Should().Be("AAAA");
++        (await queue.SummaryAsync()).Should().Be(new ScanQueueSummary(1, 0, 0));
++    }
++
++    [Fact]
++    public async Task EnqueueAsync_refuses_a_ticket_without_files()
++    {
++        // Arrange
++        var (queue, _, _, _, _) = Create();
++
++        // Act
++        var act = () => queue.EnqueueAsync([], null, false);
++
++        // Assert
++        await act.Should().ThrowAsync<ArgumentException>();
++    }
++
++    [Fact]
++    public async Task ProcessAsync_makes_waiting_tickets_ready_and_keeps_what_was_read()
++    {
++        // Arrange
++        var (queue, repository, extractor, _, _) = Create();
++        var first = await queue.EnqueueAsync([Photo()], null, false);
++        var second = await queue.EnqueueAsync([Photo(), Photo("ticket-2.jpg")], null, false);
++        extractor.Results.Enqueue(Success());
++        extractor.Results.Enqueue(Success());
++
++        // Act
++        var ready = await queue.ProcessAsync(includeFailed: false);
++
++        // Assert
++        ready.Should().Be(2);
++        extractor.Calls.Select(call => call.Count).Should().Equal(1, 2);
++        var stored = await repository.GetAsync(first.Id);
++        stored!.Status.Should().Be(PendingScanStatus.Ready);
++        stored.ExtractedJson.Should().Contain("Carrefour");
++        stored.Model.Should().Be("m1");
++        stored.Attempts.Should().Be(1);
++        (await repository.GetAsync(second.Id))!.Status.Should().Be(PendingScanStatus.Ready);
++    }
++
++    [Theory]
++    [InlineData(ExtractionStatus.KeyLocked, null)]
++    [InlineData(ExtractionStatus.NoKey, null)]
++    [InlineData(ExtractionStatus.NotConfigured, null)]
++    [InlineData(ExtractionStatus.ProviderError, AiTestOutcome.Blocked)]
++    [InlineData(ExtractionStatus.ProviderError, AiTestOutcome.Timeout)]
++    public async Task ProcessAsync_keeps_the_ticket_waiting_with_its_cause_and_stops_when_the_environment_is_to_blame(ExtractionStatus status, AiTestOutcome? transport)
++    {
++        // Arrange
++        var (queue, repository, extractor, _, _) = Create();
++        var first = await queue.EnqueueAsync([Photo()], null, false);
++        await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Failure(status, transport));
++
++        // Act
++        var ready = await queue.ProcessAsync(includeFailed: false);
++
++        // Assert
++        ready.Should().Be(0);
++        extractor.Calls.Should().HaveCount(1);
++        var stored = await repository.GetAsync(first.Id);
++        stored!.Status.Should().Be(PendingScanStatus.Waiting);
++        stored.FailureStatus.Should().Be(status.ToString());
++        stored.FailureTransport.Should().Be(transport?.ToString());
++    }
++
++    [Theory]
++    [InlineData(ExtractionStatus.InvalidResponse, null, null)]
++    [InlineData(ExtractionStatus.ImagesNotSupported, null, null)]
++    [InlineData(ExtractionStatus.ProviderError, AiTestOutcome.KeyRejected, 401)]
++    [InlineData(ExtractionStatus.ProviderError, AiTestOutcome.QuotaOrRateLimit, 429)]
++    public async Task ProcessAsync_marks_the_ticket_failed_with_its_cause_and_goes_on_with_the_next(ExtractionStatus status, AiTestOutcome? transport, int? http)
++    {
++        // Arrange
++        var (queue, repository, extractor, _, _) = Create();
++        var first = await queue.EnqueueAsync([Photo()], null, false);
++        var second = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Failure(status, transport, http));
++        extractor.Results.Enqueue(Success());
++
++        // Act
++        var ready = await queue.ProcessAsync(includeFailed: false);
++
++        // Assert
++        ready.Should().Be(1);
++        var failed = await repository.GetAsync(first.Id);
++        failed!.Status.Should().Be(PendingScanStatus.Failed);
++        failed.FailureStatus.Should().Be(status.ToString());
++        failed.FailureHttpStatus.Should().Be(http);
++        (await repository.GetAsync(second.Id))!.Status.Should().Be(PendingScanStatus.Ready);
++    }
++
++    [Fact]
++    public async Task ProcessAsync_leaves_failed_tickets_alone_unless_asked_and_never_rereads_a_ready_one()
++    {
++        // Arrange
++        var (queue, repository, extractor, _, _) = Create();
++        var failed = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Failure(ExtractionStatus.InvalidResponse));
++        await queue.ProcessAsync(includeFailed: false);
++        var ready = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Success());
++        await queue.ProcessAsync(includeFailed: false);
++
++        // Act
++        var again = await queue.ProcessAsync(includeFailed: false);
++        extractor.Results.Enqueue(Success());
++        var retried = await queue.ProcessAsync(includeFailed: true);
++
++        // Assert
++        again.Should().Be(0);
++        retried.Should().Be(1);
++        extractor.Calls.Should().HaveCount(3);
++        (await repository.GetAsync(failed.Id))!.Status.Should().Be(PendingScanStatus.Ready);
++        (await repository.GetAsync(failed.Id))!.FailureStatus.Should().BeNull();
++        (await repository.GetAsync(ready.Id))!.Attempts.Should().Be(1);
++    }
++
++    [Fact]
++    public async Task ProcessOneAsync_retries_one_failed_ticket()
++    {
++        // Arrange
++        var (queue, repository, extractor, _, _) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Failure(ExtractionStatus.InvalidResponse));
++        await queue.ProcessAsync(includeFailed: false);
++        extractor.Results.Enqueue(Success());
++
++        // Act
++        var done = await queue.ProcessOneAsync(scan.Id);
++
++        // Assert
++        done.Should().BeTrue();
++        (await repository.GetAsync(scan.Id))!.Status.Should().Be(PendingScanStatus.Ready);
++        (await repository.GetAsync(scan.Id))!.Attempts.Should().Be(2);
++    }
++
++    [Fact]
++    public async Task StartAsync_reads_the_waiting_tickets_when_online_and_watches_the_network()
++    {
++        // Arrange
++        var (queue, repository, extractor, network, _) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Success());
++
++        // Act
++        await queue.StartAsync();
++        await WaitAsync(async () => (await repository.GetAsync(scan.Id))!.Status == PendingScanStatus.Ready);
++        await queue.StartAsync();
++
++        // Assert
++        network.Started.Should().Be(1);
++        extractor.Calls.Should().HaveCount(1);
++    }
++
++    [Fact]
++    public async Task The_queue_reads_nothing_while_offline_then_reads_when_the_network_returns()
++    {
++        // Arrange
++        var (queue, repository, extractor, network, _) = Create();
++        network.IsOnline = false;
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Success());
++        await queue.StartAsync();
++
++        // Act
++        await Task.Delay(50);
++        var whileOffline = extractor.Calls.Count;
++        network.Go(true);
++        await WaitAsync(async () => (await repository.GetAsync(scan.Id))!.Status == PendingScanStatus.Ready);
++
++        // Assert
++        whileOffline.Should().Be(0);
++        extractor.Calls.Should().HaveCount(1);
++    }
++
++    [Fact]
++    public async Task OpenDraftAsync_installs_the_draft_with_the_images_as_originals_and_the_scan_id()
++    {
++        // Arrange
++        var (queue, _, extractor, _, drafts) = Create();
++        var scan = await queue.EnqueueAsync([Photo(), Photo("ticket-2.jpg")], null, false);
++        extractor.Results.Enqueue(Success());
++        await queue.ProcessAsync(includeFailed: false);
++
++        // Act
++        var opened = await queue.OpenDraftAsync(scan.Id);
++
++        // Assert
++        opened.Should().BeTrue();
++        var draft = drafts.Current!;
++        draft.StoreName.Should().Be("Carrefour");
++        draft.Amount.Should().Be(12.5m);
++        draft.ScanId.Should().Be(scan.Id);
++        draft.OriginalsSkipped.Should().BeFalse();
++        draft.Originals!.Select(file => file.Name).Should().Equal("ticket-1.jpg", "ticket-2.jpg");
++        draft.Ticket.Model.Should().Be("m1");
++    }
++
++    [Fact]
++    public async Task OpenDraftAsync_keeps_the_pdf_source_as_the_only_original()
++    {
++        // Arrange
++        var (queue, _, extractor, _, drafts) = Create();
++        var pdf = new ScanFile("ticket.pdf", "application/pdf", "JVBERi0=");
++        var scan = await queue.EnqueueAsync([new ScanFile("ticket.pdf", "application/pdf", "JVBERi0=")], pdf, false);
++        extractor.Results.Enqueue(Success());
++        await queue.ProcessAsync(includeFailed: false);
++
++        // Act
++        await queue.OpenDraftAsync(scan.Id);
++
++        // Assert
++        drafts.Current!.Originals.Should().ContainSingle().Which.Name.Should().Be("ticket.pdf");
++    }
++
++    [Fact]
++    public async Task OpenDraftAsync_reports_a_skipped_original_when_the_pdf_was_too_big()
++    {
++        // Arrange
++        var (queue, _, extractor, _, drafts) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], null, originalsSkipped: true);
++        extractor.Results.Enqueue(Success());
++        await queue.ProcessAsync(includeFailed: false);
++
++        // Act
++        await queue.OpenDraftAsync(scan.Id);
++
++        // Assert
++        drafts.Current!.OriginalsSkipped.Should().BeTrue();
++        drafts.Current.Originals.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task OpenDraftAsync_refuses_a_ticket_that_is_not_ready()
++    {
++        // Arrange
++        var (queue, _, _, _, drafts) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++
++        // Act
++        var opened = await queue.OpenDraftAsync(scan.Id);
++
++        // Assert
++        opened.Should().BeFalse();
++        drafts.Current.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task OpenDraftAsync_sends_an_unreadable_result_back_to_failed()
++    {
++        // Arrange
++        var (queue, repository, extractor, _, drafts) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], null, false);
++        extractor.Results.Enqueue(Success());
++        await queue.ProcessAsync(includeFailed: false);
++        var stored = (await repository.GetAsync(scan.Id))!;
++        stored.ExtractedJson = "{pas du json";
++        await repository.UpdateAsync(stored);
++
++        // Act
++        var opened = await queue.OpenDraftAsync(scan.Id);
++
++        // Assert
++        opened.Should().BeFalse();
++        drafts.Current.Should().BeNull();
++        (await repository.GetAsync(scan.Id))!.Status.Should().Be(PendingScanStatus.Failed);
++    }
++
++    [Fact]
++    public async Task RemoveAsync_deletes_the_entry_and_wipes_the_photos_that_a_soft_delete_would_keep()
++    {
++        // Arrange
++        var (queue, repository, _, _, _) = Create();
++        var scan = await queue.EnqueueAsync([Photo()], new ScanFile("a.pdf", "application/pdf", "JVBERi0="), false);
++
++        // Act
++        await queue.RemoveAsync(scan.Id);
++
++        // Assert
++        (await repository.GetAsync(scan.Id)).Should().BeNull();
++        (await queue.ListAsync()).Should().BeEmpty();
++        scan.Files.Should().BeEmpty();
++        scan.PdfSource.Should().BeNull();
++    }
++
++    [Fact]
++    public async Task RemoveAsync_ignores_an_unknown_entry()
++    {
++        // Arrange
++        var (queue, _, _, _, _) = Create();
++
++        // Act
++        var act = () => queue.RemoveAsync(Guid.NewGuid());
++
++        // Assert
++        await act.Should().NotThrowAsync();
++    }
++
++    [Fact]
++    public async Task ListAsync_returns_the_oldest_first()
++    {
++        // Arrange
++        var (queue, _, _, _, _) = Create();
++        var first = await queue.EnqueueAsync([Photo()], null, false);
++        var second = await queue.EnqueueAsync([Photo()], null, false);
++
++        // Act
++        var list = await queue.ListAsync();
++
++        // Assert
++        list.Select(scan => scan.Id).Should().Equal(first.Id, second.Id);
++    }
++
++    private static async Task WaitAsync(Func<Task<bool>> condition)
++    {
++        for (var attempt = 0; attempt < 100; attempt++)
++        {
++            if (await condition())
++            {
++                return;
++            }
++
++            await Task.Delay(20);
++        }
++
++        throw new TimeoutException("La condition n'est jamais devenue vraie.");
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+index 5bd8b43..87b1387 100644
+--- a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
++++ b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+@@ -79,6 +79,20 @@ public class SchemaMigrationsTests
+         actual.Should().Be(expected);
+     }
+ 
++    [Fact]
++    public void Migration_4_is_frozen()
++    {
++        // Arrange
++        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 5.
++        var expected = """{"version":4,"description":"Collection des tickets a extraire plus tard","operations":[{"kind":"createCollection","collection":"pendingScans","property":null,"unique":false}]}""";
++
++        // Act
++        var actual = JsonSerializer.Serialize(SchemaMigrations.All[3], StorageJson.Options);
++
++        // Assert
++        actual.Should().Be(expected);
++    }
++
+     [Fact]
+     public void Every_collection_is_classified_for_backup_exactly_once()
+     {
+diff --git a/tests/Wasl.Client.Web.Tests/BrowserNetworkStatusTests.cs b/tests/Wasl.Client.Web.Tests/BrowserNetworkStatusTests.cs
+new file mode 100644
+index 0000000..3e9ef21
+--- /dev/null
++++ b/tests/Wasl.Client.Web.Tests/BrowserNetworkStatusTests.cs
+@@ -0,0 +1,79 @@
++using AwesomeAssertions;
++using Microsoft.JSInterop;
++
++namespace Wasl.Client.Web.Tests;
++
++public class BrowserNetworkStatusTests
++{
++    private static (BrowserNetworkStatus Status, FakeJsRuntime Runtime, FakeJsModule Module) CreateSut()
++    {
++        var module = new FakeJsModule();
++        var runtime = new FakeJsRuntime(module);
++        return (new BrowserNetworkStatus(runtime), runtime, module);
++    }
++
++    [Fact]
++    public async Task StartAsync_loads_the_module_watches_and_takes_the_initial_state()
++    {
++        // Arrange
++        var (status, runtime, module) = CreateSut();
++        module.Handlers["watch"] = _ => false;
++
++        // Act
++        await status.StartAsync();
++
++        // Assert
++        runtime.Imports.Should().Equal("./_content/Wasl.Client.Web/js/wasl-network.js");
++        module.Calls.Single().Function.Should().Be("watch");
++        status.IsOnline.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task StartAsync_watches_only_once()
++    {
++        // Arrange
++        var (status, _, module) = CreateSut();
++        module.Handlers["watch"] = _ => true;
++
++        // Act
++        await status.StartAsync();
++        await status.StartAsync();
++
++        // Assert
++        module.Calls.Count(call => call.Function == "watch").Should().Be(1);
++    }
++
++    [Fact]
++    public async Task StartAsync_stays_online_when_the_module_cannot_load()
++    {
++        // Arrange
++        var (status, runtime, _) = CreateSut();
++        runtime.ImportError = new JSException("boom");
++
++        // Act
++        var act = () => status.StartAsync();
++
++        // Assert
++        await act.Should().NotThrowAsync();
++        status.IsOnline.Should().BeTrue();
++    }
++
++    [Fact]
++    public void OnChanged_raises_the_event_only_when_the_state_changes()
++    {
++        // Arrange
++        var (status, _, _) = CreateSut();
++        var raised = 0;
++        status.Changed += () => raised++;
++
++        // Act
++        status.OnChanged(true);
++        status.OnChanged(false);
++        status.OnChanged(false);
++        status.OnChanged(true);
++
++        // Assert
++        raised.Should().Be(2);
++        status.IsOnline.Should().BeTrue();
++    }
++}
+diff --git a/tools/network-browser-test/run.mjs b/tools/network-browser-test/run.mjs
+new file mode 100644
+index 0000000..f291de8
+--- /dev/null
++++ b/tools/network-browser-test/run.mjs
+@@ -0,0 +1,44 @@
++// Vérifie wasl-network.js dans Chromium : état initial, passage hors ligne puis en ligne. Hors CI : demande Playwright (Apache-2.0, outil de dev).
++// Usage : npm i -g playwright && npx playwright install chromium && node tools/network-browser-test/run.mjs
++import { createRequire } from 'module';
++const require = createRequire('/usr/lib/node_modules/');
++let chromium;
++try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('playwright')); }
++import http from 'http'; import fs from 'fs'; import path from 'path';
++const dir = process.argv[2] ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src/Wasl.Client.Web/wwwroot/js');
++const server = http.createServer((q, r) => {
++  const url = q.url.split('?')[0];
++  if (url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>h</title>'); }
++  else fs.readFile(path.join(dir, url), (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': 'text/javascript' }); r.end(d); } });
++}).listen(0);
++const origin = `http://localhost:${server.address().port}`;
++const browser = await chromium.launch();
++const results = []; const check = (n, ok) => results.push({ n, ok: !!ok });
++const sleep = ms => new Promise(r => setTimeout(r, ms));
++try {
++  const context = await browser.newContext();
++  const page = await context.newPage();
++  await page.goto(origin);
++  const initial = await page.evaluate(async () => {
++    window.__events = [];
++    window.__listener = { invokeMethodAsync: async (m, online) => { window.__events.push([m, online]); } };
++    const mod = await import('/wasl-network.js');
++    return mod.watch(window.__listener);
++  });
++  check('initial state is online', initial === true);
++  await context.setOffline(true); await sleep(200);
++  check('offline event reported', JSON.stringify(await page.evaluate(() => window.__events)) === '[["OnChanged",false]]');
++  await context.setOffline(false); await sleep(200);
++  check('online event reported', JSON.stringify(await page.evaluate(() => window.__events)) === '[["OnChanged",false],["OnChanged",true]]');
++  const failing = await page.evaluate(async () => {
++    const mod = await import('/wasl-network.js');
++    mod.watch({ invokeMethodAsync: () => Promise.reject(new Error('x')) });
++    window.dispatchEvent(new Event('online'));
++    return 'no unhandled rejection';
++  });
++  check('a failing listener does not throw', failing === 'no unhandled rejection');
++} finally { await browser.close(); server.close(); }
++for (const r of results) console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${r.n}`);
++const failed = results.filter(r => !r.ok).length;
++console.log(`${results.length - failed}/${results.length}`);
++process.exit(failed ? 1 : 0);
+-- 
+2.43.0
+

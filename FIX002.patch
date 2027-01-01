@@ -1,0 +1,66 @@
+From 714b62ba3d842c67bda5b2920bd1e63adbe45f9e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 11:05:46 +0000
+Subject: [PATCH] FIX002 : ordre deterministe dans les tests de la file
+ (US-021)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                   |  1 +
+ tests/Wasl.Application.Tests/ScanQueueTests.cs | 17 ++++++++++++++---
+ 2 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e176704..fa3a27f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -38,6 +38,7 @@ La version courante est définie dans `Directory.Build.props`.
+ 
+ ### Corrigé
+ 
++- Tests de la file « à extraire » (US-021) : l'ordre des entrées créées dans la même milliseconde n'était pas déterministe (horloge figée, identifiants GUID v7 aléatoires dans la milliseconde) ; le test utilise maintenant une horloge qui avance. Le code de production n'a pas changé : en usage réel, deux tickets ne sont jamais rangés dans la même milliseconde.
+ - BUG-002 : sur un ticket Carrefour, « 4*NOM » ou « 6*NOM » (code de rayon) était lu comme une quantité, et le bon de réduction faussait la comparaison des totaux. Le prompt (version « 2 ») précise où se lit la quantité, que le préfixe « chiffre* » est un code de rayon (ni quantité ni partie du nom), et que « remise totale » ne contient que ce qui ne se rattache à aucune ligne (bon de réduction, coupon), jamais un « total des avantages ». La vérification HT + TVA admet aussi cette remise, puisqu'un bon de réduction ne change pas les bases de TVA. Le champ du formulaire s'appelle « Remise hors lignes (bon de réduction, coupon) ».
+ - BUG-001 : la date et l'heure choisies à la saisie d'un achat (formulaire complet et saisie rapide) n'étaient pas prises en compte : le champ revenait à la valeur par défaut. Le champ est maintenant lu à part, sans dépendre de la langue de l'appareil (`DateTimeLocalInput`, `LocalDateTimeInput`) ; un texte illisible est signalé au lieu d'être ignoré.
+ - Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
+diff --git a/tests/Wasl.Application.Tests/ScanQueueTests.cs b/tests/Wasl.Application.Tests/ScanQueueTests.cs
+index fd7fcb4..28866bb 100644
+--- a/tests/Wasl.Application.Tests/ScanQueueTests.cs
++++ b/tests/Wasl.Application.Tests/ScanQueueTests.cs
+@@ -6,7 +6,17 @@ namespace Wasl.Application.Tests;
+ 
+ public class ScanQueueTests
+ {
+-    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
++    /// <summary>Horloge qui avance d'une minute à chaque lecture : deux entrées n'ont jamais la même date de création, donc l'ordre de la file est déterministe (les identifiants GUID v7 créés dans la même milliseconde ne se suivent pas).</summary>
++    private sealed class TickingClock : TimeProvider
++    {
++        private DateTimeOffset _now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
++
++        public override DateTimeOffset GetUtcNow()
++        {
++            _now = _now.AddMinutes(1);
++            return _now;
++        }
++    }
+ 
+     private sealed class FakeNetwork : INetworkStatus
+     {
+@@ -69,11 +79,12 @@ public class ScanQueueTests
+ 
+     private static (ScanQueue Queue, InMemoryRepository<PendingScan> Repository, FakeExtractor Extractor, FakeNetwork Network, ReceiptDraftStore Drafts) Create()
+     {
+-        var repository = new InMemoryRepository<PendingScan>(Clock);
++        var clock = new TickingClock();
++        var repository = new InMemoryRepository<PendingScan>(clock);
+         var extractor = new FakeExtractor();
+         var network = new FakeNetwork();
+         var drafts = new ReceiptDraftStore();
+-        return (new ScanQueue(repository, extractor, network, drafts, Clock), repository, extractor, network, drafts);
++        return (new ScanQueue(repository, extractor, network, drafts, clock), repository, extractor, network, drafts);
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+
