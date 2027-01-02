@@ -6,6 +6,7 @@
 <PageTitle>@L["Edit_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="@($"achats/{Id}")" Text="@L["Edit_Cancel"]" />
     <h1>@L["Edit_Title"]</h1>
 
     @if (_loading)
@@ -15,12 +16,11 @@
     else if (_receipt is null)
     {
         <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
-        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
+        <div class="actions"><a class="button" href="achats">@L["Detail_BackToList"]</a></div>
     }
     else
     {
         <PurchaseForm Initial="_receipt" Submit="UpdateAsync" Saved="GoToDetail" />
-        <p><a href="achats/@Id">@L["Edit_Cancel"]</a></p>
     }
 </section>
 

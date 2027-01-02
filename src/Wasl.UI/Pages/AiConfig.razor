@@ -5,6 +5,7 @@
 <PageTitle>@L["Ai_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="plus" Text="@L["Detail_BackToMore"]" />
     <h1>@L["Ai_Title"]</h1>
     <p class="muted">@L["Ai_Intro"]</p>
     <p class="notice">@L["Ai_Privacy"]</p>
@@ -84,10 +85,10 @@
                 <p class="muted">@string.Format(L["Ai_Passphrase_Hint"].Value, AiConfigService.MinPassphraseLength)</p>
             </div>
 
-            <p>
+            <div class="actions">
                 <button type="submit" class="button" disabled="@_busy">@L["Ai_Save"]</button>
                 <button type="button" class="button button--secondary" disabled="@_busy" @onclick="TestAsync">@(_testing ? L["Ai_Testing"].Value : L["Ai_Test"].Value)</button>
-            </p>
+            </div>
         </form>
 
         @if (_hasKey)
@@ -102,12 +103,11 @@
             }
             else
             {
-                <p><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></p>
+                <div class="actions"><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></div>
             }
         }
 
-        <p><a class="button button--secondary" href="plus/ia/extraction">@L["Trial_Link"]</a></p>
-        <p><a href="plus">@L["Detail_BackToMore"]</a></p>
+        <div class="actions"><a class="button button--secondary" href="plus/ia/extraction">@L["Trial_Link"]</a></div>
     }
 </section>
 

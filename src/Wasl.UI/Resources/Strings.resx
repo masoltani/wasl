@@ -131,10 +131,6 @@
   <data name="History_Filter_Reset" xml:space="preserve"><value>Réinitialiser</value></data>
   <data name="History_More" xml:space="preserve"><value>Afficher plus</value></data>
   <data name="Detail_Title" xml:space="preserve"><value>Détail de l'achat</value></data>
-  <data name="Detail_Store" xml:space="preserve"><value>Enseigne</value></data>
-  <data name="Detail_When" xml:space="preserve"><value>Date et heure</value></data>
-  <data name="Detail_Total" xml:space="preserve"><value>Total TTC</value></data>
-  <data name="Detail_Source" xml:space="preserve"><value>Origine</value></data>
   <data name="Detail_Payments" xml:space="preserve"><value>Paiement</value></data>
   <data name="Detail_Payments_None" xml:space="preserve"><value>Non renseigné</value></data>
   <data name="Detail_Created" xml:space="preserve"><value>Enregistré le</value></data>
@@ -154,7 +150,6 @@
   <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Avec ticket</value></data>
 
   <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
-  <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
   <data name="Item_Name" xml:space="preserve"><value>Article</value></data>
   <data name="Item_Quantity" xml:space="preserve"><value>Quantité</value></data>
   <data name="Item_UnitPrice" xml:space="preserve"><value>Prix unitaire (€)</value></data>
@@ -162,10 +157,7 @@
   <data name="Item_Loyalty" xml:space="preserve"><value>Gain de fidélité (€)</value></data>
   <data name="Item_MealVoucher" xml:space="preserve"><value>Éligible titre-restaurant</value></data>
   <data name="Item_Warranty" xml:space="preserve"><value>Garantie 2 ans</value></data>
-  <data name="Item_LineTotal" xml:space="preserve"><value>Montant de la ligne : {0}</value></data>
   <data name="Item_Add" xml:space="preserve"><value>Ajouter un article</value></data>
-  <data name="Item_Remove" xml:space="preserve"><value>Retirer cet article</value></data>
-  <data name="Items_Summary" xml:space="preserve"><value>Total des lignes : {0} · Total de l'achat : {1}</value></data>
   <data name="Items_Gap" xml:space="preserve"><value>Écart : {0}</value></data>
   <data name="Items_NoGap" xml:space="preserve"><value>Les totaux concordent.</value></data>
   <data name="Items_UseTotal" xml:space="preserve"><value>Utiliser le total des lignes comme montant</value></data>
@@ -242,7 +234,6 @@
   <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
   <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
   <data name="Detail_BackToHub" xml:space="preserve"><value>Retour à l'ajout d'un achat</value></data>
-  <data name="Detail_Lines" xml:space="preserve"><value>Détailler les articles</value></data>
   <data name="Full_Title" xml:space="preserve"><value>Formulaire complet</value></data>
   <data name="Hub_Title" xml:space="preserve"><value>Ajouter un achat</value></data>
   <data name="Hub_Question" xml:space="preserve"><value>Comment veux-tu l'ajouter ?</value></data>
@@ -250,11 +241,7 @@
   <data name="Hub_Enter_Hint" xml:space="preserve"><value>Enseigne, montant, puis les articles si tu veux</value></data>
   <data name="Hub_Scan" xml:space="preserve"><value>Scanner un ticket</value></data>
   <data name="Hub_Import" xml:space="preserve"><value>Importer un fichier</value></data>
-    <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
-  <data name="Hub_NoReceipt_Hint" xml:space="preserve"><value>Note juste l'enseigne et le montant, tu pourras compléter plus tard.</value></data>
-  <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
-  <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
-  <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
+    <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
   <data name="Hub_Recent_Manual" xml:space="preserve"><value>sans ticket</value></data>
   <data name="Hub_Recent_Scanned" xml:space="preserve"><value>avec ticket</value></data>
   <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
@@ -268,7 +255,6 @@
   <data name="Quick_Backspace" xml:space="preserve"><value>Effacer le dernier chiffre</value></data>
   <data name="Quick_Comma" xml:space="preserve"><value>Virgule</value></data>
   <data name="Quick_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Formulaire complet</value></data>
-  <data name="Lines_Title" xml:space="preserve"><value>Détail des articles</value></data>
   <data name="Lines_Empty" xml:space="preserve"><value>Aucun article pour l'instant. Ajoute le premier ci-dessous.</value></data>
   <data name="Lines_NoGap" xml:space="preserve"><value>✓ Aucun écart</value></data>
   <data name="Lines_Rest" xml:space="preserve"><value>Reste {0}</value></data>
@@ -281,8 +267,6 @@
   <data name="Lines_Close" xml:space="preserve"><value>Fermer</value></data>
   <data name="Lines_Delete" xml:space="preserve"><value>Supprimer</value></data>
   <data name="Lines_Total" xml:space="preserve"><value>Total de la ligne</value></data>
-  <data name="Lines_Done" xml:space="preserve"><value>Terminer et enregistrer</value></data>
-  <data name="Lines_Cancel" xml:space="preserve"><value>Annuler</value></data>
   <data name="Lines_Suggest_Title" xml:space="preserve"><value>Suggestions d'articles</value></data>
   <data name="Lines_Suggest_Here" xml:space="preserve"><value>Dernier prix ici : {0}</value></data>
   <data name="Lines_Suggest_Elsewhere" xml:space="preserve"><value>Dernier prix : {0} · {1}</value></data>
@@ -481,4 +465,5 @@
   <data name="Queue_Banner_Waiting" xml:space="preserve"><value>En attente de lecture : {0}</value></data>
   <data name="Queue_Banner_Failed" xml:space="preserve"><value>Lecture échouée : {0}</value></data>
   <data name="Queue_Banner_Open" xml:space="preserve"><value>Voir la file</value></data>
+  <data name="Detail_Info" xml:space="preserve"><value>Informations</value></data>
 </root>

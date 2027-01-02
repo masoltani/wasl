@@ -1,0 +1,425 @@
+@inject IStringLocalizer<Strings> L
+@inject PurchaseService Purchases
+
+@* Éditeur des articles d'un achat : cartes repliées (une ligne par article), ouvertes au toucher, et saisie d'une nouvelle ligne avec suggestions (US-062). Utilisé par le formulaire d'achat, en création comme en modification. *@
+
+<div class="items-editor">
+    <div class="lines__summary" role="status">
+        <span class="chip @GapClass()">@GapText()</span>
+        @if (LinesTotalCents() > 0 && GapCents() != 0)
+        {
+            <button type="button" class="button button--secondary button--small" @onclick="() => UseTotal.InvokeAsync(LinesTotalCents())">@L["Items_UseTotal"]</button>
+        }
+    </div>
+
+    @if (HasConfidence)
+    {
+        var doubtfulCount = Rows.Count(IsDoubtful);
+        <div class="field">
+            <label for="doubt-threshold">@L["Doubt_Threshold"]</label>
+            <input id="doubt-threshold" type="number" inputmode="numeric" min="0" max="100" step="5"
+                   value="@Math.Round(Threshold * 100)" @onchange="OnThresholdChanged" />
+        </div>
+        <p role="status">@string.Format(L["Doubt_Count"].Value, doubtfulCount)</p>
+        @if (doubtfulCount > 0)
+        {
+            <div class="actions">
+                <button type="button" class="button button--secondary" @onclick="FocusNextDoubtful">@L["Doubt_Next"]</button>
+            </div>
+        }
+    }
+
+    @if (Rows.Count == 0)
+    {
+        <p class="muted">@L["Lines_Empty"]</p>
+    }
+
+    <ul class="plain line-cards">
+        @for (var index = 0; index < Rows.Count; index++)
+        {
+            var row = Rows[index];
+            var position = index;
+            var input = row.ToInput();
+            var doubtful = IsDoubtful(row);
+            <li class="@(doubtful ? "line-card payment-row--doubtful" : "line-card")" @key="row">
+                @if (!ReferenceEquals(_open, row))
+                {
+                    <button type="button" class="line-card__summary" aria-label="@string.Format(L["Lines_Edit"].Value, DisplayName(row))" @onclick="() => Open(row)">
+                        <span class="line-card__name">@DisplayName(row)</span>
+                        <span class="line-card__detail muted">
+                            @Money.FormatQuantity(row.Quantity ?? 0) × @Money.Format(row.UnitPrice is { } unit ? Money.ToCents(unit) : 0)
+                            @if (row.MealVoucher)
+                            {
+                                <text> · @L["Lines_Voucher"]</text>
+                            }
+                            @if (row.Discount is { } discount and > 0)
+                            {
+                                <text> · @string.Format(L["Lines_Discount"].Value, Money.Format(Money.ToCents(discount)))</text>
+                            }
+                            @if (doubtful)
+                            {
+                                <text> · <strong>@string.Format(L["Doubt_Line"].Value, Math.Round(row.Confidence!.Value * 100))</strong></text>
+                            }
+                        </span>
+                        <span class="line-card__total">@Money.Format(input.LineTotalCents ?? 0)</span>
+                    </button>
+                }
+                else
+                {
+                    var nameId = $"line-name-{position}";
+                    var quantityId = $"line-quantity-{position}";
+                    var priceId = $"line-price-{position}";
+                    var discountId = $"line-discount-{position}";
+                    var loyaltyId = $"line-loyalty-{position}";
+                    <div class="line-card__edit">
+                        @if (doubtful)
+                        {
+                            <p class="doubt" role="status">@string.Format(L["Doubt_Line"].Value, Math.Round(row.Confidence!.Value * 100))</p>
+                        }
+                        <div class="field">
+                            <label for="@nameId">@L["Item_Name"]</label>
+                            <input id="@nameId" @ref="_editName" type="text" autocomplete="off" maxlength="150" @bind="row.Name" @bind:after="NotifyAsync" />
+                        </div>
+                        <div class="line-card__grid">
+                            <div class="field">
+                                <label for="@quantityId">@L["Item_Quantity"]</label>
+                                <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="row.Quantity" @bind:after="NotifyAsync" />
+                            </div>
+                            <div class="field">
+                                <label for="@priceId">@L["Item_UnitPrice"]</label>
+                                <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.UnitPrice" @bind:after="NotifyAsync" />
+                            </div>
+                        </div>
+                        <p class="line-card__sum"><span>@L["Lines_Total"]</span> <strong>@Money.Format(input.LineTotalCents ?? 0)</strong></p>
+                        <label class="check"><input type="checkbox" @bind="row.MealVoucher" @bind:after="NotifyAsync" /> @L["Item_MealVoucher"]</label>
+                        <label class="check"><input type="checkbox" @bind="row.Warranty" @bind:after="NotifyAsync" /> @L["Item_Warranty"]</label>
+                        <div class="line-card__grid">
+                            <div class="field">
+                                <label for="@discountId">@L["Item_Discount"]</label>
+                                <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Discount" @bind:after="NotifyAsync" />
+                            </div>
+                            <div class="field">
+                                <label for="@loyaltyId">@L["Item_Loyalty"]</label>
+                                <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Loyalty" @bind:after="NotifyAsync" />
+                            </div>
+                        </div>
+                        <div class="actions">
+                            <button type="button" class="button button--secondary" @onclick="Close">@L["Lines_Close"]</button>
+                            @if (doubtful)
+                            {
+                                <button type="button" class="button button--secondary" @onclick="() => Confirm(row)">@L["Doubt_Ok"]</button>
+                            }
+                            <button type="button" class="button button--secondary" @onclick="() => DeleteAsync(row)">@L["Lines_Delete"]</button>
+                        </div>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (_message is not null)
+    {
+        <p class="notice notice--error" role="alert">@_message</p>
+    }
+
+    @if (_open is null)
+    {
+        <div class="composer">
+            @if (_suggestions.Count > 0 || _showNew)
+            {
+                <ul class="plain suggestions" aria-label="@L["Lines_Suggest_Title"]">
+                    @foreach (var suggestion in _suggestions)
+                    {
+                        var chosen = suggestion;
+                        <li>
+                            <button type="button" @onclick="() => Choose(chosen)">
+                                <strong>@chosen.Name</strong>
+                                <span class="muted">@SuggestionHint(chosen)</span>
+                            </button>
+                        </li>
+                    }
+                    @if (_showNew)
+                    {
+                        <li>
+                            <button type="button" @onclick="ChooseNew">
+                                <strong>@string.Format(L["Lines_Suggest_New"].Value, _newName.Trim())</strong>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+            <div class="composer__row">
+                <label class="sr-only" for="new-name">@L["Lines_Name"]</label>
+                <input id="new-name" @ref="_nameInput" type="text" autocomplete="off" maxlength="150"
+                       placeholder="@L["Lines_Name"]" @bind="_newName" @bind:event="oninput" @bind:after="UpdateSuggestionsAsync"
+                       @onkeydown="OnKey" />
+            </div>
+            <div class="composer__row">
+                <label class="sr-only" for="new-quantity">@L["Item_Quantity"]</label>
+                <input id="new-quantity" @ref="_quantityInput" type="number" inputmode="decimal" step="any" min="0"
+                       placeholder="@L["Item_Quantity"]" @bind="_newQuantity" @onkeydown="OnKey" />
+                <label class="sr-only" for="new-price">@L["Item_UnitPrice"]</label>
+                <input id="new-price" type="number" inputmode="decimal" step="0.01" min="0"
+                       placeholder="@L["Item_UnitPrice"]" @bind="_newPrice" @onkeydown="OnKey" />
+                <button type="button" class="button" aria-label="@L["Lines_AddLine"]" @onclick="AddAsync">+</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="actions">
+            <button type="button" class="button" @onclick="Close">@L["Item_Add"]</button>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Lignes en cours de saisie. La liste appartient au formulaire : l'éditeur la modifie directement.</summary>
+    [Parameter, EditorRequired]
+    public List<ItemRow> Rows { get; set; } = default!;
+
+    /// <summary>Enseigne de l'achat, pour proposer d'abord les articles déjà achetés dans cette enseigne.</summary>
+    [Parameter]
+    public string? StoreName { get; set; }
+
+    /// <summary>Total saisi de l'achat, en centimes, pour montrer ce qu'il reste à détailler.</summary>
+    [Parameter]
+    public long TotalCents { get; set; }
+
+    /// <summary>Appelé à chaque changement des lignes : le formulaire se redessine (écart de ticket, totaux).</summary>
+    [Parameter]
+    public EventCallback RowsChanged { get; set; }
+
+    /// <summary>« Utiliser ce total » : reçoit la somme des lignes, en centimes.</summary>
+    [Parameter]
+    public EventCallback<long> UseTotal { get; set; }
+
+    /// <summary>Le brouillon vient de l'IA : les lignes peu sûres sont signalées (US-016).</summary>
+    [Parameter]
+    public bool HasConfidence { get; set; }
+
+    /// <summary>Seuil de confiance, entre 0 et 1.</summary>
+    [Parameter]
+    public double Threshold { get; set; } = LineDoubt.DefaultThreshold;
+
+    [Parameter]
+    public EventCallback<double> ThresholdChanged { get; set; }
+
+    private ItemRow? _open;
+    private ItemRow? _lastFocused;
+    private string? _message;
+
+    private string _newName = string.Empty;
+    private decimal? _newQuantity = 1;
+    private decimal? _newPrice;
+    private bool _newVoucher;
+    private bool _newWarranty;
+    private IReadOnlyList<ItemSuggestion> _suggestions = [];
+    private bool _showNew;
+    private int _suggestToken;
+    private bool _focusName;
+    private bool _focusQuantity;
+    private bool _focusEdit;
+    private ElementReference _nameInput;
+    private ElementReference _quantityInput;
+    private ElementReference _editName;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_focusEdit)
+            {
+                _focusEdit = false;
+                await _editName.FocusAsync();
+            }
+            else if (_focusQuantity)
+            {
+                _focusQuantity = false;
+                await _quantityInput.FocusAsync();
+            }
+            else if (_focusName)
+            {
+                _focusName = false;
+                await _nameInput.FocusAsync();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Le champ n'est pas (ou plus) affiché : rien à focaliser.
+        }
+    }
+
+    private Task NotifyAsync() => RowsChanged.InvokeAsync();
+
+    private long LinesTotalCents() =>
+        Rows.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+
+    private long GapCents() => TotalCents - LinesTotalCents();
+
+    private string GapText()
+    {
+        if (Rows.Count == 0)
+        {
+            return L["Lines_None"].Value;
+        }
+
+        var gap = GapCents();
+        if (gap == 0)
+        {
+            return L["Lines_NoGap"].Value;
+        }
+
+        return gap > 0
+            ? string.Format(L["Lines_Rest"].Value, Money.Format(gap))
+            : string.Format(L["Lines_Over"].Value, Money.Format(-gap));
+    }
+
+    private string GapClass() => Rows.Count > 0 && GapCents() == 0 ? "chip--ok" : string.Empty;
+
+    private string DisplayName(ItemRow row) =>
+        string.IsNullOrWhiteSpace(row.Name) ? L["Lines_Unnamed"].Value : row.Name.Trim();
+
+    private string SuggestionHint(ItemSuggestion suggestion) => suggestion.SameStore
+        ? string.Format(L["Lines_Suggest_Here"].Value, Money.Format(suggestion.LastUnitPriceCents))
+        : string.Format(L["Lines_Suggest_Elsewhere"].Value, Money.Format(suggestion.LastUnitPriceCents), suggestion.LastStore);
+
+    /// <summary>Ligne signalée « à relire » : confiance sous le seuil, pas encore modifiée ni confirmée.</summary>
+    private bool IsDoubtful(ItemRow row) =>
+        !row.Reviewed && row.Original is { } original && row.ToInput() == original && LineDoubt.IsDoubtful(row.Confidence, Threshold);
+
+    private async Task OnThresholdChanged(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+            && percent is >= 0 and <= 100)
+        {
+            await ThresholdChanged.InvokeAsync(percent / 100);
+        }
+    }
+
+    /// <summary>Ouvre la ligne douteuse suivante, en repartant du début après la dernière.</summary>
+    private void FocusNextDoubtful()
+    {
+        var doubtful = Rows.Where(IsDoubtful).ToList();
+        if (doubtful.Count == 0)
+        {
+            return;
+        }
+
+        var after = _lastFocused is { } last ? Rows.IndexOf(last) : -1;
+        var next = Rows.Skip(after + 1).FirstOrDefault(IsDoubtful) ?? doubtful[0];
+        _lastFocused = next;
+        _open = next;
+        _focusEdit = true;
+    }
+
+    private async Task Confirm(ItemRow row)
+    {
+        row.Reviewed = true;
+        _open = null;
+        await NotifyAsync();
+    }
+
+    private void Open(ItemRow row)
+    {
+        _open = row;
+        _focusEdit = true;
+    }
+
+    private void Close()
+    {
+        _open = null;
+        _focusName = true;
+    }
+
+    private async Task DeleteAsync(ItemRow row)
+    {
+        Rows.Remove(row);
+        _open = null;
+        await NotifyAsync();
+    }
+
+    private async Task UpdateSuggestionsAsync()
+    {
+        var token = ++_suggestToken;
+        var query = _newName.Trim();
+        if (query.Length == 0)
+        {
+            _suggestions = [];
+            _showNew = false;
+            return;
+        }
+
+        var found = await Purchases.SuggestItemsAsync(query, StoreName, 4);
+        if (token != _suggestToken)
+        {
+            return;
+        }
+
+        _suggestions = found;
+        _showNew = true;
+    }
+
+    private void ClearSuggestions()
+    {
+        _suggestToken++;
+        _suggestions = [];
+        _showNew = false;
+    }
+
+    private void Choose(ItemSuggestion suggestion)
+    {
+        _newName = suggestion.Name;
+        _newPrice = suggestion.LastUnitPriceCents / 100m;
+        _newVoucher = suggestion.MealVoucherEligible;
+        _newWarranty = suggestion.TwoYearWarranty;
+        ClearSuggestions();
+        _focusQuantity = true;
+    }
+
+    private void ChooseNew()
+    {
+        ClearSuggestions();
+        _focusQuantity = true;
+    }
+
+    private async Task OnKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            ClearSuggestions();
+        }
+        else if (args.Key == "Enter")
+        {
+            await AddAsync();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        _message = null;
+        var complete = !string.IsNullOrWhiteSpace(_newName) && _newPrice is not null && _newQuantity is > 0;
+        if (!complete)
+        {
+            _message = L["Lines_Add_Incomplete"].Value;
+            return;
+        }
+
+        Rows.Add(new ItemRow
+        {
+            Name = _newName.Trim(),
+            Quantity = _newQuantity,
+            UnitPrice = _newPrice,
+            MealVoucher = _newVoucher,
+            Warranty = _newWarranty,
+        });
+        _newName = string.Empty;
+        _newQuantity = 1;
+        _newPrice = null;
+        _newVoucher = false;
+        _newWarranty = false;
+        ClearSuggestions();
+        _focusName = true;
+        await NotifyAsync();
+    }
+}

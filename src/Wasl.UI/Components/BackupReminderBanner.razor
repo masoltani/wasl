@@ -5,10 +5,10 @@
 {
     <div class="notice" role="status">
         <p>@ReminderText()</p>
-        <p>
+        <div class="actions">
             <a class="button" href="plus/sauvegarde">@L["Backup_Banner_Action"]</a>
             <button type="button" class="button button--secondary" @onclick="SnoozeAsync">@L["Backup_Banner_Later"]</button>
-        </p>
+        </div>
     </div>
 }
 

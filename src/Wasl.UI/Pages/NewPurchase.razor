@@ -25,38 +25,13 @@
         </a>
     </div>
 
-    @if (_queued > 0)
-    {
-        <p><a href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a></p>
-    }
-
-    <h2>@L["Hub_NoReceipt_Title"]</h2>
-    <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
-
-    @if (_savedMessage is not null)
-    {
-        <p class="notice notice--ok" role="status">@_savedMessage</p>
-    }
-
-    <ReceiptErrors Errors="_errors" />
-
-    <form class="form" @onsubmit="SaveAsync">
-        <div class="field">
-            <label for="hub-store">@L["Purchase_Store"]</label>
-            <input id="hub-store" type="text" list="hub-stores" autocomplete="off" maxlength="100" @bind="_store" />
-            <datalist id="hub-stores">
-                @foreach (var name in _knownStores)
-                {
-                    <option value="@name"></option>
-                }
-            </datalist>
-        </div>
-        <div class="field">
-            <label for="hub-amount">@L["Purchase_Amount"]</label>
-            <input id="hub-amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
-        </div>
-        <button type="submit" class="button button--secondary">@L["Hub_NoReceipt_Save"]</button>
-    </form>
+    <div class="actions">
+        <a class="button button--secondary" href="achats/complet">@L["Hub_Full"]</a>
+        @if (_queued > 0)
+        {
+            <a class="button button--secondary" href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a>
+        }
+    </div>
 
     @if (_recent.Count > 0)
     {
@@ -74,46 +49,15 @@
             }
         </ul>
     }
-
-    <p><a href="achats/complet">@L["Hub_Full"]</a></p>
 </section>
 
 @code {
-    private string? _store;
-    private decimal? _amount;
-    private IReadOnlyList<string> _knownStores = [];
     private IReadOnlyList<Receipt> _recent = [];
-    private IReadOnlyList<ReceiptError> _errors = [];
-    private string? _savedMessage;
     private int _queued;
 
     protected override async Task OnInitializedAsync()
     {
-        await RefreshAsync();
-    }
-
-    private async Task RefreshAsync()
-    {
-        _knownStores = await Purchases.KnownStoresAsync();
         _recent = (await Purchases.ListAsync()).Take(3).ToList();
         _queued = (await Queue.SummaryAsync()).Total;
-    }
-
-    private async Task SaveAsync()
-    {
-        _savedMessage = null;
-        var now = Clock.GetLocalNow().DateTime;
-        var when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
-
-        var result = await Purchases.RecordAsync(new RecordPurchaseCommand(_store, when, _amount, []));
-        _errors = result.Errors;
-
-        if (result.Receipt is { } receipt)
-        {
-            _savedMessage = string.Format(L["Hub_NoReceipt_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
-            _store = null;
-            _amount = null;
-            await RefreshAsync();
-        }
     }
 }

@@ -1,0 +1,10 @@
+@* Retour vers l'écran précédent, en haut de page : une flèche et le nom de la destination. *@
+<p class="back"><a class="button button--ghost" href="@Href"><span aria-hidden="true">←&nbsp;</span>@Text</a></p>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Href { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+}

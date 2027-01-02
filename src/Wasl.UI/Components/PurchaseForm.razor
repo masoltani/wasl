@@ -10,7 +10,8 @@
 
 <ReceiptErrors Errors="_errors" />
 
-<form class="form" @onsubmit="SaveAsync">
+@* Un seul formulaire pour créer (saisie détaillée, brouillon d'un ticket) et modifier un achat. Ce n'est pas un <form> : Entrée ne doit jamais enregistrer par mégarde, surtout en saisissant les articles. *@
+<div class="form">
     <div class="field">
         <label for="store">@L["Purchase_Store"]</label>
         <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
@@ -32,153 +33,94 @@
         <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
     </div>
 
-    <fieldset class="field">
-        <legend>@L["Purchase_Payments"]</legend>
-        <p class="muted">@L["Purchase_Payments_Hint"]</p>
-        @for (var index = 0; index < _payments.Count; index++)
-        {
-            var row = _payments[index];
-            var methodId = $"method-{index}";
-            var amountId = $"payment-amount-{index}";
-            <div class="payment-row" @key="row">
-                <div class="field">
-                    <label for="@methodId">@L["Purchase_Payment_Method"]</label>
-                    <select id="@methodId" @bind="row.Method">
-                        <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
-                        <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
-                        <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
-                        <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
-                    <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
-                </div>
-                <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
-            </div>
-        }
-        <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
-    </fieldset>
-
-    <fieldset class="field">
-        <legend>@L["Items_Title"]</legend>
-        <p class="muted">@L["Items_Hint"]</p>
-        @if (_hasConfidence)
-        {
-            var doubtfulCount = _items.Count(IsDoubtful);
-            <div class="field">
-                <label for="doubt-threshold">@L["Doubt_Threshold"]</label>
-                <input id="doubt-threshold" type="number" inputmode="numeric" min="0" max="100" step="5"
-                       value="@Math.Round(_threshold * 100)" @onchange="OnThresholdChanged" />
-            </div>
-            <p role="status">@string.Format(L["Doubt_Count"].Value, doubtfulCount)</p>
-            @if (doubtfulCount > 0)
+    <details class="section" open="@_openPayments">
+        <summary>@L["Purchase_Payments"]</summary>
+        <div class="section__body">
+            <p class="muted">@L["Purchase_Payments_Hint"]</p>
+            @for (var index = 0; index < _payments.Count; index++)
             {
-                <button type="button" class="button button--secondary" @onclick="FocusNextDoubtfulAsync">@L["Doubt_Next"]</button>
+                var row = _payments[index];
+                var methodId = $"method-{index}";
+                var amountId = $"payment-amount-{index}";
+                <div class="payment-row" @key="row">
+                    <div class="field">
+                        <label for="@methodId">@L["Purchase_Payment_Method"]</label>
+                        <select id="@methodId" @bind="row.Method">
+                            <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
+                            <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
+                            <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
+                            <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
+                        <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
+                    </div>
+                    <div class="payment-row__actions">
+                        <button type="button" class="button button--secondary button--small" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
+                    </div>
+                </div>
             }
-        }
-        @for (var index = 0; index < _items.Count; index++)
-        {
-            var item = _items[index];
-            var nameId = $"item-name-{index}";
-            var quantityId = $"item-quantity-{index}";
-            var priceId = $"item-price-{index}";
-            var discountId = $"item-discount-{index}";
-            var loyaltyId = $"item-loyalty-{index}";
-            var lineTotal = item.ToInput().LineTotalCents;
-            var doubtful = IsDoubtful(item);
-            <div class="@(doubtful ? "payment-row payment-row--doubtful" : "payment-row")" @key="item">
-                @if (doubtful)
-                {
-                    <p class="doubt" role="status">
-                        @string.Format(L["Doubt_Line"].Value, Math.Round(item.Confidence!.Value * 100))
-                        <button type="button" class="button button--secondary" @onclick="() => item.Reviewed = true">@L["Doubt_Ok"]</button>
-                    </p>
-                }
-                <div class="field">
-                    <label for="@nameId">@L["Item_Name"]</label>
-                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" @ref="item.NameRef" />
-                </div>
-                <div class="field">
-                    <label for="@quantityId">@L["Item_Quantity"]</label>
-                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="item.Quantity" />
-                </div>
-                <div class="field">
-                    <label for="@priceId">@L["Item_UnitPrice"]</label>
-                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.UnitPrice" />
-                </div>
-                <div class="field">
-                    <label for="@discountId">@L["Item_Discount"]</label>
-                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Discount" />
-                </div>
-                <div class="field">
-                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
-                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Loyalty" />
-                </div>
-                <label class="check"><input type="checkbox" @bind="item.MealVoucher" /> @L["Item_MealVoucher"]</label>
-                <label class="check"><input type="checkbox" @bind="item.Warranty" /> @L["Item_Warranty"]</label>
-                @if (lineTotal is { } cents)
-                {
-                    <p class="muted">@string.Format(L["Item_LineTotal"].Value, Money.Format(cents))</p>
-                }
-                <button type="button" class="button button--secondary" @onclick="() => RemoveItem(item)">@L["Item_Remove"]</button>
+            <div class="actions">
+                <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
             </div>
-        }
-        <button type="button" class="button button--secondary" @onclick="AddItem">@L["Item_Add"]</button>
+        </div>
+    </details>
 
-        @if (_items.Count > 0)
-        {
-            var itemsTotal = ItemsTotalCents();
-            var purchaseTotal = _amount is { } amount ? Money.ToCents(amount) : 0;
-            var gap = purchaseTotal - itemsTotal;
-            <p role="status">
-                @string.Format(L["Items_Summary"].Value, Money.Format(itemsTotal), Money.Format(purchaseTotal))
-                <br />
-                @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
-            </p>
-            @if (itemsTotal > 0 && itemsTotal != purchaseTotal)
-            {
-                <button type="button" class="button button--secondary" @onclick="UseItemsTotal">@L["Items_UseTotal"]</button>
-            }
-        }
-    </fieldset>
+    <details class="section" open="@_openItems">
+        <summary>@L["Items_Title"]</summary>
+        <div class="section__body">
+            <ItemsEditor Rows="_items"
+                         StoreName="@_store"
+                         TotalCents="@(ToCents(_amount) ?? 0)"
+                         RowsChanged="OnItemsChanged"
+                         UseTotal="UseItemsTotal"
+                         HasConfidence="_hasConfidence"
+                         Threshold="_threshold"
+                         ThresholdChanged="OnThresholdChanged" />
+        </div>
+    </details>
 
     @if (_hasTicket)
     {
         <TicketCheckNotice Check="CurrentCheck()" />
 
-        <fieldset class="field">
-            <legend>@L["Ticket_Title"]</legend>
-            <p class="muted">@L["Ticket_Hint"]</p>
-            <div class="field">
-                <label for="ticket-address">@L["Ticket_Address"]</label>
-                <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
+        <details class="section" open>
+            <summary>@L["Ticket_Title"]</summary>
+            <div class="section__body">
+                <p class="muted">@L["Ticket_Hint"]</p>
+                <div class="field">
+                    <label for="ticket-address">@L["Ticket_Address"]</label>
+                    <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
+                </div>
+                <div class="field">
+                    <label for="ticket-city">@L["Ticket_City"]</label>
+                    <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
+                </div>
+                <div class="field">
+                    <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
+                    <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
+                </div>
+                <div class="field">
+                    <label for="ticket-tax">@L["Ticket_Tax"]</label>
+                    <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
+                </div>
+                <div class="field">
+                    <label for="ticket-discount">@L["Ticket_Discount"]</label>
+                    <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
+                </div>
+                <div class="field">
+                    <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
+                    <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
+                </div>
             </div>
-            <div class="field">
-                <label for="ticket-city">@L["Ticket_City"]</label>
-                <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
-            </div>
-            <div class="field">
-                <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
-                <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
-            </div>
-            <div class="field">
-                <label for="ticket-tax">@L["Ticket_Tax"]</label>
-                <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
-            </div>
-            <div class="field">
-                <label for="ticket-discount">@L["Ticket_Discount"]</label>
-                <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
-            </div>
-            <div class="field">
-                <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
-                <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
-            </div>
-        </fieldset>
+        </details>
     }
 
-    <button type="submit" class="button">@L["Purchase_Save"]</button>
-</form>
+    <div class="actions">
+        <button type="button" class="button" disabled="@_saving" @onclick="SaveAsync">@L["Purchase_Save"]</button>
+    </div>
+</div>
 
 @code {
     private sealed class PaymentRow
@@ -186,36 +128,6 @@
         public PaymentMethod Method { get; set; } = PaymentMethod.Card;
 
         public decimal? Amount { get; set; }
-    }
-
-    private sealed class ItemRow
-    {
-        public string? Name { get; set; }
-
-        public decimal? Quantity { get; set; } = 1;
-
-        public decimal? UnitPrice { get; set; }
-
-        public decimal? Discount { get; set; }
-
-        public decimal? Loyalty { get; set; }
-
-        public bool MealVoucher { get; set; }
-
-        public bool Warranty { get; set; }
-
-        /// <summary>Confiance de l'IA dans cette ligne (0 à 1) ; null pour une ligne saisie à la main.</summary>
-        public double? Confidence { get; set; }
-
-        /// <summary>Ligne telle que l'IA l'a lue : tant qu'elle n'a pas changé, elle reste signalée si elle est douteuse.</summary>
-        public ItemInput? Original { get; set; }
-
-        /// <summary>L'utilisateur a relu la ligne et la confirme telle quelle.</summary>
-        public bool Reviewed { get; set; }
-
-        public ElementReference NameRef { get; set; }
-
-        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
     }
 
     /// <summary>Achat à modifier ; null pour une nouvelle saisie.</summary>
@@ -255,7 +167,11 @@
 
     private bool _hasConfidence;
     private double _threshold = LineDoubt.DefaultThreshold;
-    private ItemRow? _lastFocused;
+    private bool _saving;
+
+    /// <summary>Sections repliées tant qu'elles n'ont rien à montrer, fixées une fois à l'ouverture de l'écran.</summary>
+    private bool _openPayments;
+    private bool _openItems;
 
     protected override async Task OnInitializedAsync()
     {
@@ -319,43 +235,20 @@
                 details.PromptVersion));
         }
 
+        _openPayments = _payments.Count > 0;
+        _openItems = _items.Count > 0 || Initial is not null;
         _knownStores = await Purchases.KnownStoresAsync();
     }
 
-    /// <summary>Ligne signalée « à relire » : confiance sous le seuil, pas encore modifiée ni confirmée (US-016).</summary>
-    private bool IsDoubtful(ItemRow row) =>
-        !row.Reviewed && row.Original is { } original && row.ToInput() == original && LineDoubt.IsDoubtful(row.Confidence, _threshold);
-
-    private async Task OnThresholdChanged(ChangeEventArgs args)
+    private async Task OnThresholdChanged(double threshold)
     {
-        if (double.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
-            && percent is >= 0 and <= 100)
-        {
-            _threshold = percent / 100;
-            await ReviewSettings.SetThresholdAsync(_threshold);
-        }
+        _threshold = threshold;
+        await ReviewSettings.SetThresholdAsync(threshold);
     }
 
-    /// <summary>Met le curseur sur la ligne douteuse suivante, en repartant du début après la dernière.</summary>
-    private async Task FocusNextDoubtfulAsync()
+    /// <summary>Les lignes ont changé : rien à faire ici, le formulaire se redessine et les écarts se recalculent.</summary>
+    private void OnItemsChanged()
     {
-        var doubtful = _items.Where(IsDoubtful).ToList();
-        if (doubtful.Count == 0)
-        {
-            return;
-        }
-
-        var after = _lastFocused is { } last ? _items.IndexOf(last) : -1;
-        var next = _items.Skip(after + 1).FirstOrDefault(IsDoubtful) ?? doubtful[0];
-        _lastFocused = next;
-        try
-        {
-            await next.NameRef.FocusAsync();
-        }
-        catch (InvalidOperationException)
-        {
-            // La ligne n'est pas encore affichée : le signalement visuel reste.
-        }
     }
 
     private void LoadTicket(TicketInput ticket)
@@ -381,13 +274,6 @@
 
     private void RemovePayment(PaymentRow row) => _payments.Remove(row);
 
-    private void AddItem() => _items.Add(new ItemRow());
-
-    private void RemoveItem(ItemRow row) => _items.Remove(row);
-
-    private long ItemsTotalCents() =>
-        _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
-
     /// <summary>Écarts du ticket avec les valeurs actuellement saisies (US-015). Les lignes comptent seulement si toutes sont calculables.</summary>
     private TicketCheck CurrentCheck()
     {
@@ -408,9 +294,27 @@
     private static long? ToCents(decimal? euros) =>
         euros is { } value && Math.Abs(value) <= Money.MaxTotalCents / 100m ? Money.ToCents(value) : null;
 
-    private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
+    private void UseItemsTotal(long cents) => _amount = cents / 100m;
 
     private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await SaveCoreAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveCoreAsync()
     {
         _savedMessage = null;
 

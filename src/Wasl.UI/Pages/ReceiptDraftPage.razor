@@ -20,12 +20,12 @@
             <p class="notice notice--error" role="alert">@L["Draft_OriginalFailed"]</p>
         }
 
-        <p><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></p>
+        <div class="actions"><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></div>
     }
     else if (_draft is null)
     {
         <p class="notice" role="status">@L["Draft_None"]</p>
-        <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+        <div class="actions"><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></div>
     }
     else
     {
@@ -36,13 +36,11 @@
             <div class="notice notice--error" role="alert">
                 <strong>@L["Draft_Duplicate_Title"]</strong>
                 <p>@string.Format(L["Draft_Duplicate_Existing"].Value, existing.StoreName, LocalTime.Format(existing.PurchasedAt, Clock.LocalTimeZone), Money.Format(existing.TotalCents))</p>
-                <p>
-                    <a href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
-                </p>
-                <p>
+                <div class="actions">
+                    <a class="button button--secondary" href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
                     <button type="button" class="button" disabled="@_keeping" @onclick="KeepAnywayAsync">@L["Draft_Duplicate_Keep"]</button>
                     <button type="button" class="button button--secondary" disabled="@_keeping" @onclick="CancelDuplicate">@L["Draft_Duplicate_Cancel"]</button>
-                </p>
+                </div>
             </div>
         }
 
@@ -63,7 +61,7 @@
 
         <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSavedAsync" />
 
-        <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
+        <div class="actions"><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></div>
     }
 </section>
 

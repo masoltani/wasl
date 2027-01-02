@@ -10,6 +10,7 @@
 <PageTitle>@L["Queue_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
     <h1>@L["Queue_Title"]</h1>
     <p class="muted">@L["Queue_Intro"]</p>
 
@@ -51,9 +52,9 @@
             <p class="muted" role="status">@L["Queue_Running"]</p>
         }
 
-        <p>
+        <div class="actions">
             <button type="button" class="button" disabled="@(_busy || Queue.IsRunning || !_scans.Any(scan => scan.Status != PendingScanStatus.Ready))" @onclick="ReadAllAsync">@L["Queue_ReadAll"]</button>
-        </p>
+        </div>
 
         <ul class="list">
             @foreach (var scan in _scans)
@@ -66,7 +67,7 @@
                     {
                         <span class="list__sub">@string.Format(L["Queue_Cause"].Value, cause)</span>
                     }
-                    <span class="scan__actions">
+                    <div class="actions">
                         @if (scan.Status == PendingScanStatus.Ready)
                         {
                             <button type="button" class="button" disabled="@_busy" @onclick="() => OpenAsync(scan)">@L["Queue_Open"]</button>
@@ -86,13 +87,11 @@
                         {
                             <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _confirmDelete = scan.Id">@L["Queue_Delete"]</button>
                         }
-                    </span>
+                    </div>
                 </li>
             }
         </ul>
     }
-
-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
 </section>
 
 @code {

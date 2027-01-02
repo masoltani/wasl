@@ -5,12 +5,12 @@
 <PageTitle>@L["Full_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
     <h1>@L["Full_Title"]</h1>
     <p class="muted">@L["Purchase_NoReceipt"]</p>
 
     <PurchaseForm Submit="RecordAsync" />
 
-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
 </section>
 
 @code {

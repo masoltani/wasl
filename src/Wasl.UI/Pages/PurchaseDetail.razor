@@ -7,100 +7,95 @@
 <PageTitle>@L["Detail_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
-    <h1>@L["Detail_Title"]</h1>
+    <BackLink Href="achats" Text="@L["Detail_BackToList"]" />
 
     @if (_loading)
     {
+        <h1>@L["Detail_Title"]</h1>
         <p class="muted" role="status">@L["Storage_Loading"]</p>
     }
     else if (_deleted && _receipt is not null)
     {
+        <h1>@L["Detail_Title"]</h1>
         <p class="notice notice--ok" role="status">@string.Format(L["Detail_Deleted"].Value, _receipt.StoreName, Money.Format(_receipt.TotalCents))</p>
-        <p>
+        <div class="actions">
             <button type="button" class="button" @onclick="UndoAsync">@L["Detail_Undo"]</button>
-            <a class="button button--secondary" href="achats">@L["Detail_BackToList"]</a>
-        </p>
+        </div>
     }
     else if (_receipt is null)
     {
+        <h1>@L["Detail_Title"]</h1>
         <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
-        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
     }
     else
     {
+        <h1 class="sr-only">@L["Detail_Title"]</h1>
+
+        <div class="summary-card">
+            <p class="summary-card__store">@_receipt.StoreName</p>
+            <p class="summary-card__total">@Money.Format(_receipt.TotalCents)</p>
+            <p class="summary-card__meta muted">@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone) · @(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</p>
+            @if (_receipt.Payments.Count > 0)
+            {
+                <ul class="plain chips">
+                    @foreach (var payment in _receipt.Payments)
+                    {
+                        <li class="chip"><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
+                    }
+                </ul>
+            }
+        </div>
+
         <TicketCheckNotice Check="TicketConsistency.Check(_receipt)" />
 
-        <dl class="facts">
-            <dt>@L["Detail_Store"]</dt>
-            <dd>@_receipt.StoreName</dd>
-            <dt>@L["Detail_When"]</dt>
-            <dd>@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone)</dd>
-            <dt>@L["Detail_Total"]</dt>
-            <dd>@Money.Format(_receipt.TotalCents)</dd>
-            <dt>@L["Detail_Source"]</dt>
-            <dd>@(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</dd>
-            <dt>@L["Detail_Payments"]</dt>
-            <dd>
-                @if (_receipt.Payments.Count == 0)
-                {
-                    <span class="muted">@L["Detail_Payments_None"]</span>
-                }
-                else
-                {
-                    <ul class="plain">
-                        @foreach (var payment in _receipt.Payments)
-                        {
-                            <li><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
-                        }
-                    </ul>
-                }
-            </dd>
-            <dt>@L["Detail_Items"]</dt>
-            <dd>
+        @if (_confirming)
+        {
+            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
+                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
+                <div class="actions">
+                    <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
+                    <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="actions">
+                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
+                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
+            </div>
+        }
+
+        <details class="section" open>
+            <summary>@L["Detail_Items"]<span class="muted">@(_receipt.Items.Count == 0 ? string.Empty : _receipt.Items.Count.ToString())</span></summary>
+            <div class="section__body">
                 @if (_receipt.Items.Count == 0)
                 {
-                    <span class="muted">@L["Detail_Items_None"]</span>
+                    <p class="muted">@L["Detail_Items_None"]</p>
                 }
                 else
                 {
-                    <ul class="plain items">
+                    <ul class="plain item-rows">
                         @foreach (var item in _receipt.Items)
                         {
-                            <li>
-                                <strong>@item.Name</strong> : @Money.FormatQuantity(item.Quantity) × @Money.Format(item.UnitPriceCents) = @Money.Format(item.LineTotalCents)
-                                @if (item.DiscountCents > 0)
-                                {
-                                    <span class="muted"> · @string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents))</span>
-                                }
-                                @if (item.MealVoucherEligible)
-                                {
-                                    <span class="muted"> · @L["Detail_Item_MealVoucher"]</span>
-                                }
-                                @if (item.TwoYearWarranty)
-                                {
-                                    <span class="muted"> · @L["Detail_Item_Warranty"]</span>
-                                }
-                                @if (item.LoyaltyGainCents is { } gain)
-                                {
-                                    <span class="muted"> · @string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain))</span>
-                                }
+                            <li class="item-row">
+                                <span class="item-row__name">@item.Name</span>
+                                <span class="item-row__total">@Money.Format(item.LineTotalCents)</span>
+                                <span class="item-row__detail muted">@ItemDetail(item)</span>
                             </li>
                         }
                     </ul>
-                    <p class="muted">
-                        @string.Format(L["Items_Summary"].Value, Money.Format(ReceiptRules.ItemsTotalCents(_receipt.Items)), Money.Format(_receipt.TotalCents))
-                        @{
-                            var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
-                        }
-                        <br />
-                        @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
-                    </p>
+                    var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
+                    <p class="muted">@(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))</p>
                 }
-            </dd>
-            @if (_receipt.Originals.Count > 0)
-            {
-                <dt>@L["Original_Title"]</dt>
-                <dd>
+            </div>
+        </details>
+
+        @if (_receipt.Originals.Count > 0)
+        {
+            <details class="section">
+                <summary>@L["Original_Title"]</summary>
+                <div class="section__body">
                     <ul class="plain">
                         @foreach (var original in _receipt.Originals)
                         {
@@ -118,75 +113,77 @@
                                     }
                                     else
                                     {
-                                        <p><a class="button button--secondary" download="@content.Name" href="data:@content.MimeType;base64,@content.Base64">@L["Original_Download"]</a></p>
+                                        <div class="actions"><a class="button button--secondary" download="@content.Name" href="data:@content.MimeType;base64,@content.Base64">@L["Original_Download"]</a></div>
                                     }
 
-                                    <button type="button" class="button button--secondary" @onclick="() => Hide(original.Id)">@L["Original_Hide"]</button>
+                                    <div class="actions">
+                                        <button type="button" class="button button--secondary" @onclick="() => Hide(original.Id)">@L["Original_Hide"]</button>
+                                    </div>
                                 }
                                 else
                                 {
-                                    <button type="button" class="button button--secondary" @onclick="() => ShowAsync(original.Id)">@L["Original_Show"]</button>
+                                    <div class="actions">
+                                        <button type="button" class="button button--secondary" @onclick="() => ShowAsync(original.Id)">@L["Original_Show"]</button>
+                                    </div>
                                 }
                             </li>
                         }
                     </ul>
-                </dd>
-            }
-            @if (_receipt.Ticket is { } ticket)
-            {
-                <dt>@L["Ticket_Title"]</dt>
-                <dd>
-                    <ul class="plain">
+                </div>
+            </details>
+        }
+
+        @if (_receipt.Ticket is { } ticket)
+        {
+            <details class="section">
+                <summary>@L["Ticket_Title"]</summary>
+                <div class="section__body">
+                    <dl class="facts">
                         @if (!string.IsNullOrWhiteSpace(ticket.Address) || !string.IsNullOrWhiteSpace(ticket.City))
                         {
-                            <li>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</li>
+                            <dt>@L["Ticket_Address"]</dt>
+                            <dd>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</dd>
                         }
                         @if (ticket.TotalExcludingTaxCents is { } excludingTax)
                         {
-                            <li>@L["Ticket_TotalHt"] : @Money.Format(excludingTax)</li>
+                            <dt>@L["Ticket_TotalHt"]</dt>
+                            <dd>@Money.Format(excludingTax)</dd>
                         }
                         @if (ticket.TaxCents is { } tax)
                         {
-                            <li>@L["Ticket_Tax"] : @Money.Format(tax)</li>
+                            <dt>@L["Ticket_Tax"]</dt>
+                            <dd>@Money.Format(tax)</dd>
                         }
                         @if (ticket.TotalDiscountCents is { } discount)
                         {
-                            <li>@L["Ticket_Discount"] : @Money.Format(discount)</li>
+                            <dt>@L["Ticket_Discount"]</dt>
+                            <dd>@Money.Format(discount)</dd>
                         }
                         @if (ticket.LoyaltyBalanceCents is { } loyalty)
                         {
-                            <li>@L["Ticket_Loyalty"] : @Money.Format(loyalty)</li>
+                            <dt>@L["Ticket_Loyalty"]</dt>
+                            <dd>@Money.Format(loyalty)</dd>
                         }
-                        @if (!string.IsNullOrWhiteSpace(ticket.Model))
-                        {
-                            <li class="muted">@string.Format(L["Ticket_ReadBy"].Value, ticket.Model, ticket.PromptVersion)</li>
-                        }
-                    </ul>
-                </dd>
-            }
-            <dt>@L["Detail_Created"]</dt>
-            <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
-            <dt>@L["Detail_Updated"]</dt>
-            <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
-        </dl>
+                    </dl>
+                </div>
+            </details>
+        }
 
-        @if (_confirming)
-        {
-            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
-                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
-                <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
-                <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
+        <details class="section">
+            <summary>@L["Detail_Info"]</summary>
+            <div class="section__body">
+                <dl class="facts">
+                    <dt>@L["Detail_Created"]</dt>
+                    <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
+                    <dt>@L["Detail_Updated"]</dt>
+                    <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
+                </dl>
+                @if (_receipt.Ticket is { Model: { Length: > 0 } model } readBy)
+                {
+                    <p class="muted">@string.Format(L["Ticket_ReadBy"].Value, model, readBy.PromptVersion)</p>
+                }
             </div>
-        }
-        else
-        {
-            <p>
-                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
-                <a class="button button--secondary" href="achats/@Id/articles">@L["Detail_Lines"]</a>
-                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
-            </p>
-            <p><a href="achats">@L["Detail_BackToList"]</a></p>
-        }
+        </details>
     }
 </section>
 
@@ -210,6 +207,33 @@
         _opened.Clear();
         _receipt = await Purchases.GetAsync(Id);
         _loading = false;
+    }
+
+    /// <summary>Deuxième ligne d'un article : quantité, prix et mentions, séparés par des points médians.</summary>
+    private string ItemDetail(ReceiptItem item)
+    {
+        var parts = new List<string> { $"{Money.FormatQuantity(item.Quantity)} × {Money.Format(item.UnitPriceCents)}" };
+        if (item.DiscountCents > 0)
+        {
+            parts.Add(string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents)));
+        }
+
+        if (item.MealVoucherEligible)
+        {
+            parts.Add(L["Detail_Item_MealVoucher"].Value);
+        }
+
+        if (item.TwoYearWarranty)
+        {
+            parts.Add(L["Detail_Item_Warranty"].Value);
+        }
+
+        if (item.LoyaltyGainCents is { } gain)
+        {
+            parts.Add(string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain)));
+        }
+
+        return string.Join(" · ", parts);
     }
 
     private async Task ShowAsync(Guid id) => _opened[id] = await OriginalFiles.GetAsync(id);

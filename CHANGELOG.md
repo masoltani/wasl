@@ -36,6 +36,10 @@ La version courante est définie dans `Directory.Build.props`.
 - Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
 - Contrôle des licences de toutes les dépendances (`tools/check-licenses.sh`, exécuté par la CI) : seules les licences permissives sont acceptées.
 
+### Modifié
+
+- Interface : un seul formulaire d'achat (création, modification, brouillon d'un ticket) avec sections repliables et articles en cartes (l'ancienne page « Articles » disparaît, ses suggestions sont conservées) ; détail d'un achat en carte résumé avec sections repliables ; actions en boutons (barres `actions`, pleine largeur sur mobile) et retour en flèche en haut de page ; boutons de la file « à extraire » replacés ; mini-formulaire « sans ticket » retiré de l'accueil de l'ajout (doublon de la saisie rapide). Voir spec technique § 36.
+
 ### Corrigé
 
 - Tests de la file « à extraire » (US-021) : l'ordre des entrées créées dans la même milliseconde n'était pas déterministe (horloge figée, identifiants GUID v7 aléatoires dans la milliseconde) ; le test utilise maintenant une horloge qui avance. Le code de production n'a pas changé : en usage réel, deux tickets ne sont jamais rangés dans la même milliseconde.

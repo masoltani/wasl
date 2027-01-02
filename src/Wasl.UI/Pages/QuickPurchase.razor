@@ -7,6 +7,7 @@
 <PageTitle>@L["Quick_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page quick">
+    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
     <h1>@L["Quick_Title"]</h1>
 
     <ReceiptErrors Errors="_errors" />
@@ -71,11 +72,11 @@
         <button type="button" aria-label="@L["Quick_Backspace"]" @onclick="Backspace">⌫</button>
     </div>
 
-    <p>
+    <div class="actions">
         <button type="button" class="button" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(false)">@string.Format(L["Quick_Save"].Value, Money.Format(_entry.Cents))</button>
         <button type="button" class="button button--secondary" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(true)">@L["Quick_Detail"]</button>
-    </p>
-    <p><a href="achats/complet">@L["Quick_Full"]</a></p>
+        <a class="button button--secondary" href="achats/complet">@L["Quick_Full"]</a>
+    </div>
 </section>
 
 @code {
@@ -156,7 +157,7 @@
 
             if (result.Receipt is { } receipt)
             {
-                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/articles" : $"achats/{receipt.Id}");
+                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/modifier" : $"achats/{receipt.Id}");
             }
         }
         finally

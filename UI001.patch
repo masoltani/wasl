@@ -1,0 +1,2496 @@
+From 11233c2c8cbdfe11a5ba05a7fc8bda5b37ad514c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 22:10:57 +0000
+Subject: [PATCH] UI-001 : amelioration de l'interface
+
+Un seul formulaire d'achat, articles en cartes, detail en carte resume
+avec sections repliables, actions en boutons, retour en haut de page.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   4 +
+ docs/specifications-techniques.md             |  10 +-
+ src/Wasl.UI/Components/BackLink.razor         |  10 +
+ .../Components/BackupReminderBanner.razor     |   4 +-
+ src/Wasl.UI/Components/ItemRow.cs             |  32 ++
+ src/Wasl.UI/Components/ItemsEditor.razor      | 425 +++++++++++++++++
+ src/Wasl.UI/Components/PurchaseForm.razor     | 306 +++++--------
+ src/Wasl.UI/Components/ScanQueueBanner.razor  |   2 +-
+ src/Wasl.UI/Components/TicketIntake.razor     |  11 +-
+ src/Wasl.UI/Pages/AiConfig.razor              |  10 +-
+ src/Wasl.UI/Pages/Backup.razor                |   8 +-
+ src/Wasl.UI/Pages/EditPurchase.razor          |   4 +-
+ src/Wasl.UI/Pages/ExtractionTrial.razor       |   5 +-
+ src/Wasl.UI/Pages/Home.razor                  |   4 +-
+ src/Wasl.UI/Pages/More.razor                  |   6 +-
+ src/Wasl.UI/Pages/NewPurchase.razor           |  70 +--
+ src/Wasl.UI/Pages/NewPurchaseForm.razor       |   2 +-
+ src/Wasl.UI/Pages/PurchaseDetail.razor        | 242 +++++-----
+ src/Wasl.UI/Pages/PurchaseItems.razor         | 429 ------------------
+ src/Wasl.UI/Pages/Purchases.razor             |   2 +-
+ src/Wasl.UI/Pages/QuickPurchase.razor         |   9 +-
+ src/Wasl.UI/Pages/ReceiptDraftPage.razor      |  14 +-
+ src/Wasl.UI/Pages/ScanQueuePage.razor         |  11 +-
+ src/Wasl.UI/Pages/Spending.razor              |   2 +-
+ src/Wasl.UI/Resources/Strings.resx            |  19 +-
+ src/Wasl.UI/wwwroot/css/app.css               | 173 +++++++
+ 26 files changed, 946 insertions(+), 868 deletions(-)
+ create mode 100644 src/Wasl.UI/Components/BackLink.razor
+ create mode 100644 src/Wasl.UI/Components/ItemRow.cs
+ create mode 100644 src/Wasl.UI/Components/ItemsEditor.razor
+ delete mode 100644 src/Wasl.UI/Pages/PurchaseItems.razor
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index fa3a27f..5657075 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -36,6 +36,10 @@ La version courante est définie dans `Directory.Build.props`.
+ - Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
+ - Contrôle des licences de toutes les dépendances (`tools/check-licenses.sh`, exécuté par la CI) : seules les licences permissives sont acceptées.
+ 
++### Modifié
++
++- Interface : un seul formulaire d'achat (création, modification, brouillon d'un ticket) avec sections repliables et articles en cartes (l'ancienne page « Articles » disparaît, ses suggestions sont conservées) ; détail d'un achat en carte résumé avec sections repliables ; actions en boutons (barres `actions`, pleine largeur sur mobile) et retour en flèche en haut de page ; boutons de la file « à extraire » replacés ; mini-formulaire « sans ticket » retiré de l'accueil de l'ajout (doublon de la saisie rapide). Voir spec technique § 36.
++
+ ### Corrigé
+ 
+ - Tests de la file « à extraire » (US-021) : l'ordre des entrées créées dans la même milliseconde n'était pas déterministe (horloge figée, identifiants GUID v7 aléatoires dans la milliseconde) ; le test utilise maintenant une horloge qui avance. Le code de production n'a pas changé : en usage réel, deux tickets ne sont jamais rangés dans la même milliseconde.
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 1285ee6..556e03f 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -501,7 +501,7 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ 
+ ## 22. Ajout d'un achat (US-062)
+ 
+-- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer (US-018, `/achats/importer`), achat sans ticket, trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet existant, plusieurs moyens de paiement), `/achats/{id}/articles` (détail des articles d'un achat déjà enregistré).
++- **Routes** : `/achats/nouveau` (accueil de l'ajout : saisir, scanner (US-017, `/achats/scanner`), importer (US-018, `/achats/importer`), trois derniers achats), `/achats/rapide` (saisie rapide), `/achats/complet` (formulaire complet, plusieurs moyens de paiement), `/achats/{id}/modifier` (même formulaire ; la page `/achats/{id}/articles` a disparu avec l'amélioration de l'interface, § 36).
+ - **Principe** : pas de brouillon. La saisie rapide enregistre l'achat (`RecordAsync`, un seul paiement sans montant, qui reçoit le total) puis, au choix, ouvre le détail ; le détail relit l'achat et l'enregistre par `UpdateAsync` en conservant enseigne, date, total et paiements.
+ - **`AmountEntry`** (`Wasl.Application`) : valeur immuable du pavé numérique. Deux décimales au plus, pas de zéro de tête, une seule virgule, refus au-delà de `Money.MaxTotalCents`. Le montant saisi reste en texte jusqu'au calcul des centimes : aucune erreur d'arrondi.
+ - **`TextSearch`** : normalisation (minuscules, accents français retirés à la main, espaces réduits) sans `string.Normalize`, car la globalisation invariante de Blazor WASM peut ne pas le prendre en charge. `ContainsAllWords` : tous les mots de la requête, dans n'importe quel ordre.
+@@ -632,3 +632,11 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Correction** : prompt « 2 » (quantité lue seulement dans une mention de quantité, sinon 1 ; préfixe « chiffre* » = code de rayon, ni quantité ni nom ; remises de lignes dans `remise_cts` pour toute la ligne ; `remise_totale_cts` réservé aux remises sans ligne, jamais un total d'avantages) et `TicketConsistency.Check` qui admet la remise du ticket aussi pour la TVA (même règle « si elle explique mieux l'écart »).
+ - **Limites** : le code de rayon n'est pas conservé (aucun champ « catégorie » dans le modèle ; à envisager avec le catalogue, R2). Le prompt change : les mesures du benchmark US-013 sont à refaire avec la version « 2 ». Le comportement du modèle sur ce ticket n'a pas été vérifié ici (aucun appel d'IA possible) ; seule la règle de vérification est testée.
+ - **Tests** : `TicketConsistencyTests` (cas Carrefour chiffré, remise inutile côté TVA), `ExtractionSchemaTests` (règles du prompt).
++
++## 36. Amélioration de l'interface (UI-001)
++
++- **Règle des boutons** : une action (ou un accès à un écran de travail) est un bouton ; le retour est `BackLink` (« ← destination », en haut de page) ; les groupes de boutons sont des `div.actions` (ligne qui passe à la ligne, pleine largeur sous 480 px) au lieu de paragraphes. Les boutons des entrées de la file « à extraire » ne sont plus coincés dans la grille des listes (`.queue__item`).
++- **Un seul formulaire** : `PurchaseForm` sert à créer, modifier et relire un brouillon. Ce n'est plus un `<form>` (Entrée n'enregistre plus par mégarde). Sections repliables (`details.section`) : paiements (ouverte s'il y en a), articles (ouverte s'il y en a ou en modification), ticket (ouverte pour un brouillon). Les articles sont édités par `ItemsEditor` (cartes repliées, ouvertes au toucher, saisie d'une ligne avec suggestions, lignes douteuses du § 28), repris de l'ancienne page « Articles » qui est supprimée. « Détailler » de la saisie rapide mène à `/achats/{id}/modifier`. `ItemRow` est la ligne en cours de saisie.
++- **Accueil de l'ajout** : le mini-formulaire « sans ticket » (doublon de la saisie rapide) est retiré ; « Saisie complète » et « Tickets à extraire » sont des boutons.
++- **Détail d'un achat** : carte résumé (enseigne, total, date et source, moyens de paiement en pastilles), actions, puis sections repliables : articles (une ligne compacte par article, ouverte), original, ticket, informations (création, modification, modèle d'IA). 
++- **Limites** : rien n'a été vu à l'écran (aucun navigateur pour le .NET dans l'environnement) ; la ligne en cours dans la zone « nouvelle ligne » n'est pas enregistrée si on enregistre l'achat sans l'avoir ajoutée avec « + ».
+diff --git a/src/Wasl.UI/Components/BackLink.razor b/src/Wasl.UI/Components/BackLink.razor
+new file mode 100644
+index 0000000..58162d8
+--- /dev/null
++++ b/src/Wasl.UI/Components/BackLink.razor
+@@ -0,0 +1,10 @@
++@* Retour vers l'écran précédent, en haut de page : une flèche et le nom de la destination. *@
++<p class="back"><a class="button button--ghost" href="@Href"><span aria-hidden="true">←&nbsp;</span>@Text</a></p>
++
++@code {
++    [Parameter, EditorRequired]
++    public string Href { get; set; } = string.Empty;
++
++    [Parameter, EditorRequired]
++    public string Text { get; set; } = string.Empty;
++}
+diff --git a/src/Wasl.UI/Components/BackupReminderBanner.razor b/src/Wasl.UI/Components/BackupReminderBanner.razor
+index 5a91d0e..da6894f 100644
+--- a/src/Wasl.UI/Components/BackupReminderBanner.razor
++++ b/src/Wasl.UI/Components/BackupReminderBanner.razor
+@@ -5,10 +5,10 @@
+ {
+     <div class="notice" role="status">
+         <p>@ReminderText()</p>
+-        <p>
++        <div class="actions">
+             <a class="button" href="plus/sauvegarde">@L["Backup_Banner_Action"]</a>
+             <button type="button" class="button button--secondary" @onclick="SnoozeAsync">@L["Backup_Banner_Later"]</button>
+-        </p>
++        </div>
+     </div>
+ }
+ 
+diff --git a/src/Wasl.UI/Components/ItemRow.cs b/src/Wasl.UI/Components/ItemRow.cs
+new file mode 100644
+index 0000000..e22b526
+--- /dev/null
++++ b/src/Wasl.UI/Components/ItemRow.cs
+@@ -0,0 +1,32 @@
++using Wasl.Application;
++
++namespace Wasl.UI.Components;
++
++/// <summary>Ligne d'article en cours de saisie (formulaire d'achat). Les montants sont en euros, comme dans les champs.</summary>
++public sealed class ItemRow
++{
++    public string? Name { get; set; }
++
++    public decimal? Quantity { get; set; } = 1;
++
++    public decimal? UnitPrice { get; set; }
++
++    public decimal? Discount { get; set; }
++
++    public decimal? Loyalty { get; set; }
++
++    public bool MealVoucher { get; set; }
++
++    public bool Warranty { get; set; }
++
++    /// <summary>Confiance de l'IA dans cette ligne (0 à 1) ; null pour une ligne saisie à la main.</summary>
++    public double? Confidence { get; set; }
++
++    /// <summary>Ligne telle que l'IA l'a lue : tant qu'elle n'a pas changé, elle reste signalée si elle est douteuse.</summary>
++    public ItemInput? Original { get; set; }
++
++    /// <summary>L'utilisateur a relu la ligne et la confirme telle quelle.</summary>
++    public bool Reviewed { get; set; }
++
++    public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
++}
+diff --git a/src/Wasl.UI/Components/ItemsEditor.razor b/src/Wasl.UI/Components/ItemsEditor.razor
+new file mode 100644
+index 0000000..482e4b2
+--- /dev/null
++++ b/src/Wasl.UI/Components/ItemsEditor.razor
+@@ -0,0 +1,425 @@
++@inject IStringLocalizer<Strings> L
++@inject PurchaseService Purchases
++
++@* Éditeur des articles d'un achat : cartes repliées (une ligne par article), ouvertes au toucher, et saisie d'une nouvelle ligne avec suggestions (US-062). Utilisé par le formulaire d'achat, en création comme en modification. *@
++
++<div class="items-editor">
++    <div class="lines__summary" role="status">
++        <span class="chip @GapClass()">@GapText()</span>
++        @if (LinesTotalCents() > 0 && GapCents() != 0)
++        {
++            <button type="button" class="button button--secondary button--small" @onclick="() => UseTotal.InvokeAsync(LinesTotalCents())">@L["Items_UseTotal"]</button>
++        }
++    </div>
++
++    @if (HasConfidence)
++    {
++        var doubtfulCount = Rows.Count(IsDoubtful);
++        <div class="field">
++            <label for="doubt-threshold">@L["Doubt_Threshold"]</label>
++            <input id="doubt-threshold" type="number" inputmode="numeric" min="0" max="100" step="5"
++                   value="@Math.Round(Threshold * 100)" @onchange="OnThresholdChanged" />
++        </div>
++        <p role="status">@string.Format(L["Doubt_Count"].Value, doubtfulCount)</p>
++        @if (doubtfulCount > 0)
++        {
++            <div class="actions">
++                <button type="button" class="button button--secondary" @onclick="FocusNextDoubtful">@L["Doubt_Next"]</button>
++            </div>
++        }
++    }
++
++    @if (Rows.Count == 0)
++    {
++        <p class="muted">@L["Lines_Empty"]</p>
++    }
++
++    <ul class="plain line-cards">
++        @for (var index = 0; index < Rows.Count; index++)
++        {
++            var row = Rows[index];
++            var position = index;
++            var input = row.ToInput();
++            var doubtful = IsDoubtful(row);
++            <li class="@(doubtful ? "line-card payment-row--doubtful" : "line-card")" @key="row">
++                @if (!ReferenceEquals(_open, row))
++                {
++                    <button type="button" class="line-card__summary" aria-label="@string.Format(L["Lines_Edit"].Value, DisplayName(row))" @onclick="() => Open(row)">
++                        <span class="line-card__name">@DisplayName(row)</span>
++                        <span class="line-card__detail muted">
++                            @Money.FormatQuantity(row.Quantity ?? 0) × @Money.Format(row.UnitPrice is { } unit ? Money.ToCents(unit) : 0)
++                            @if (row.MealVoucher)
++                            {
++                                <text> · @L["Lines_Voucher"]</text>
++                            }
++                            @if (row.Discount is { } discount and > 0)
++                            {
++                                <text> · @string.Format(L["Lines_Discount"].Value, Money.Format(Money.ToCents(discount)))</text>
++                            }
++                            @if (doubtful)
++                            {
++                                <text> · <strong>@string.Format(L["Doubt_Line"].Value, Math.Round(row.Confidence!.Value * 100))</strong></text>
++                            }
++                        </span>
++                        <span class="line-card__total">@Money.Format(input.LineTotalCents ?? 0)</span>
++                    </button>
++                }
++                else
++                {
++                    var nameId = $"line-name-{position}";
++                    var quantityId = $"line-quantity-{position}";
++                    var priceId = $"line-price-{position}";
++                    var discountId = $"line-discount-{position}";
++                    var loyaltyId = $"line-loyalty-{position}";
++                    <div class="line-card__edit">
++                        @if (doubtful)
++                        {
++                            <p class="doubt" role="status">@string.Format(L["Doubt_Line"].Value, Math.Round(row.Confidence!.Value * 100))</p>
++                        }
++                        <div class="field">
++                            <label for="@nameId">@L["Item_Name"]</label>
++                            <input id="@nameId" @ref="_editName" type="text" autocomplete="off" maxlength="150" @bind="row.Name" @bind:after="NotifyAsync" />
++                        </div>
++                        <div class="line-card__grid">
++                            <div class="field">
++                                <label for="@quantityId">@L["Item_Quantity"]</label>
++                                <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="row.Quantity" @bind:after="NotifyAsync" />
++                            </div>
++                            <div class="field">
++                                <label for="@priceId">@L["Item_UnitPrice"]</label>
++                                <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.UnitPrice" @bind:after="NotifyAsync" />
++                            </div>
++                        </div>
++                        <p class="line-card__sum"><span>@L["Lines_Total"]</span> <strong>@Money.Format(input.LineTotalCents ?? 0)</strong></p>
++                        <label class="check"><input type="checkbox" @bind="row.MealVoucher" @bind:after="NotifyAsync" /> @L["Item_MealVoucher"]</label>
++                        <label class="check"><input type="checkbox" @bind="row.Warranty" @bind:after="NotifyAsync" /> @L["Item_Warranty"]</label>
++                        <div class="line-card__grid">
++                            <div class="field">
++                                <label for="@discountId">@L["Item_Discount"]</label>
++                                <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Discount" @bind:after="NotifyAsync" />
++                            </div>
++                            <div class="field">
++                                <label for="@loyaltyId">@L["Item_Loyalty"]</label>
++                                <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Loyalty" @bind:after="NotifyAsync" />
++                            </div>
++                        </div>
++                        <div class="actions">
++                            <button type="button" class="button button--secondary" @onclick="Close">@L["Lines_Close"]</button>
++                            @if (doubtful)
++                            {
++                                <button type="button" class="button button--secondary" @onclick="() => Confirm(row)">@L["Doubt_Ok"]</button>
++                            }
++                            <button type="button" class="button button--secondary" @onclick="() => DeleteAsync(row)">@L["Lines_Delete"]</button>
++                        </div>
++                    </div>
++                }
++            </li>
++        }
++    </ul>
++
++    @if (_message is not null)
++    {
++        <p class="notice notice--error" role="alert">@_message</p>
++    }
++
++    @if (_open is null)
++    {
++        <div class="composer">
++            @if (_suggestions.Count > 0 || _showNew)
++            {
++                <ul class="plain suggestions" aria-label="@L["Lines_Suggest_Title"]">
++                    @foreach (var suggestion in _suggestions)
++                    {
++                        var chosen = suggestion;
++                        <li>
++                            <button type="button" @onclick="() => Choose(chosen)">
++                                <strong>@chosen.Name</strong>
++                                <span class="muted">@SuggestionHint(chosen)</span>
++                            </button>
++                        </li>
++                    }
++                    @if (_showNew)
++                    {
++                        <li>
++                            <button type="button" @onclick="ChooseNew">
++                                <strong>@string.Format(L["Lines_Suggest_New"].Value, _newName.Trim())</strong>
++                            </button>
++                        </li>
++                    }
++                </ul>
++            }
++            <div class="composer__row">
++                <label class="sr-only" for="new-name">@L["Lines_Name"]</label>
++                <input id="new-name" @ref="_nameInput" type="text" autocomplete="off" maxlength="150"
++                       placeholder="@L["Lines_Name"]" @bind="_newName" @bind:event="oninput" @bind:after="UpdateSuggestionsAsync"
++                       @onkeydown="OnKey" />
++            </div>
++            <div class="composer__row">
++                <label class="sr-only" for="new-quantity">@L["Item_Quantity"]</label>
++                <input id="new-quantity" @ref="_quantityInput" type="number" inputmode="decimal" step="any" min="0"
++                       placeholder="@L["Item_Quantity"]" @bind="_newQuantity" @onkeydown="OnKey" />
++                <label class="sr-only" for="new-price">@L["Item_UnitPrice"]</label>
++                <input id="new-price" type="number" inputmode="decimal" step="0.01" min="0"
++                       placeholder="@L["Item_UnitPrice"]" @bind="_newPrice" @onkeydown="OnKey" />
++                <button type="button" class="button" aria-label="@L["Lines_AddLine"]" @onclick="AddAsync">+</button>
++            </div>
++        </div>
++    }
++    else
++    {
++        <div class="actions">
++            <button type="button" class="button" @onclick="Close">@L["Item_Add"]</button>
++        </div>
++    }
++</div>
++
++@code {
++    /// <summary>Lignes en cours de saisie. La liste appartient au formulaire : l'éditeur la modifie directement.</summary>
++    [Parameter, EditorRequired]
++    public List<ItemRow> Rows { get; set; } = default!;
++
++    /// <summary>Enseigne de l'achat, pour proposer d'abord les articles déjà achetés dans cette enseigne.</summary>
++    [Parameter]
++    public string? StoreName { get; set; }
++
++    /// <summary>Total saisi de l'achat, en centimes, pour montrer ce qu'il reste à détailler.</summary>
++    [Parameter]
++    public long TotalCents { get; set; }
++
++    /// <summary>Appelé à chaque changement des lignes : le formulaire se redessine (écart de ticket, totaux).</summary>
++    [Parameter]
++    public EventCallback RowsChanged { get; set; }
++
++    /// <summary>« Utiliser ce total » : reçoit la somme des lignes, en centimes.</summary>
++    [Parameter]
++    public EventCallback<long> UseTotal { get; set; }
++
++    /// <summary>Le brouillon vient de l'IA : les lignes peu sûres sont signalées (US-016).</summary>
++    [Parameter]
++    public bool HasConfidence { get; set; }
++
++    /// <summary>Seuil de confiance, entre 0 et 1.</summary>
++    [Parameter]
++    public double Threshold { get; set; } = LineDoubt.DefaultThreshold;
++
++    [Parameter]
++    public EventCallback<double> ThresholdChanged { get; set; }
++
++    private ItemRow? _open;
++    private ItemRow? _lastFocused;
++    private string? _message;
++
++    private string _newName = string.Empty;
++    private decimal? _newQuantity = 1;
++    private decimal? _newPrice;
++    private bool _newVoucher;
++    private bool _newWarranty;
++    private IReadOnlyList<ItemSuggestion> _suggestions = [];
++    private bool _showNew;
++    private int _suggestToken;
++    private bool _focusName;
++    private bool _focusQuantity;
++    private bool _focusEdit;
++    private ElementReference _nameInput;
++    private ElementReference _quantityInput;
++    private ElementReference _editName;
++
++    protected override async Task OnAfterRenderAsync(bool firstRender)
++    {
++        try
++        {
++            if (_focusEdit)
++            {
++                _focusEdit = false;
++                await _editName.FocusAsync();
++            }
++            else if (_focusQuantity)
++            {
++                _focusQuantity = false;
++                await _quantityInput.FocusAsync();
++            }
++            else if (_focusName)
++            {
++                _focusName = false;
++                await _nameInput.FocusAsync();
++            }
++        }
++        catch (InvalidOperationException)
++        {
++            // Le champ n'est pas (ou plus) affiché : rien à focaliser.
++        }
++    }
++
++    private Task NotifyAsync() => RowsChanged.InvokeAsync();
++
++    private long LinesTotalCents() =>
++        Rows.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
++
++    private long GapCents() => TotalCents - LinesTotalCents();
++
++    private string GapText()
++    {
++        if (Rows.Count == 0)
++        {
++            return L["Lines_None"].Value;
++        }
++
++        var gap = GapCents();
++        if (gap == 0)
++        {
++            return L["Lines_NoGap"].Value;
++        }
++
++        return gap > 0
++            ? string.Format(L["Lines_Rest"].Value, Money.Format(gap))
++            : string.Format(L["Lines_Over"].Value, Money.Format(-gap));
++    }
++
++    private string GapClass() => Rows.Count > 0 && GapCents() == 0 ? "chip--ok" : string.Empty;
++
++    private string DisplayName(ItemRow row) =>
++        string.IsNullOrWhiteSpace(row.Name) ? L["Lines_Unnamed"].Value : row.Name.Trim();
++
++    private string SuggestionHint(ItemSuggestion suggestion) => suggestion.SameStore
++        ? string.Format(L["Lines_Suggest_Here"].Value, Money.Format(suggestion.LastUnitPriceCents))
++        : string.Format(L["Lines_Suggest_Elsewhere"].Value, Money.Format(suggestion.LastUnitPriceCents), suggestion.LastStore);
++
++    /// <summary>Ligne signalée « à relire » : confiance sous le seuil, pas encore modifiée ni confirmée.</summary>
++    private bool IsDoubtful(ItemRow row) =>
++        !row.Reviewed && row.Original is { } original && row.ToInput() == original && LineDoubt.IsDoubtful(row.Confidence, Threshold);
++
++    private async Task OnThresholdChanged(ChangeEventArgs args)
++    {
++        if (double.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
++            && percent is >= 0 and <= 100)
++        {
++            await ThresholdChanged.InvokeAsync(percent / 100);
++        }
++    }
++
++    /// <summary>Ouvre la ligne douteuse suivante, en repartant du début après la dernière.</summary>
++    private void FocusNextDoubtful()
++    {
++        var doubtful = Rows.Where(IsDoubtful).ToList();
++        if (doubtful.Count == 0)
++        {
++            return;
++        }
++
++        var after = _lastFocused is { } last ? Rows.IndexOf(last) : -1;
++        var next = Rows.Skip(after + 1).FirstOrDefault(IsDoubtful) ?? doubtful[0];
++        _lastFocused = next;
++        _open = next;
++        _focusEdit = true;
++    }
++
++    private async Task Confirm(ItemRow row)
++    {
++        row.Reviewed = true;
++        _open = null;
++        await NotifyAsync();
++    }
++
++    private void Open(ItemRow row)
++    {
++        _open = row;
++        _focusEdit = true;
++    }
++
++    private void Close()
++    {
++        _open = null;
++        _focusName = true;
++    }
++
++    private async Task DeleteAsync(ItemRow row)
++    {
++        Rows.Remove(row);
++        _open = null;
++        await NotifyAsync();
++    }
++
++    private async Task UpdateSuggestionsAsync()
++    {
++        var token = ++_suggestToken;
++        var query = _newName.Trim();
++        if (query.Length == 0)
++        {
++            _suggestions = [];
++            _showNew = false;
++            return;
++        }
++
++        var found = await Purchases.SuggestItemsAsync(query, StoreName, 4);
++        if (token != _suggestToken)
++        {
++            return;
++        }
++
++        _suggestions = found;
++        _showNew = true;
++    }
++
++    private void ClearSuggestions()
++    {
++        _suggestToken++;
++        _suggestions = [];
++        _showNew = false;
++    }
++
++    private void Choose(ItemSuggestion suggestion)
++    {
++        _newName = suggestion.Name;
++        _newPrice = suggestion.LastUnitPriceCents / 100m;
++        _newVoucher = suggestion.MealVoucherEligible;
++        _newWarranty = suggestion.TwoYearWarranty;
++        ClearSuggestions();
++        _focusQuantity = true;
++    }
++
++    private void ChooseNew()
++    {
++        ClearSuggestions();
++        _focusQuantity = true;
++    }
++
++    private async Task OnKey(KeyboardEventArgs args)
++    {
++        if (args.Key == "Escape")
++        {
++            ClearSuggestions();
++        }
++        else if (args.Key == "Enter")
++        {
++            await AddAsync();
++        }
++    }
++
++    private async Task AddAsync()
++    {
++        _message = null;
++        var complete = !string.IsNullOrWhiteSpace(_newName) && _newPrice is not null && _newQuantity is > 0;
++        if (!complete)
++        {
++            _message = L["Lines_Add_Incomplete"].Value;
++            return;
++        }
++
++        Rows.Add(new ItemRow
++        {
++            Name = _newName.Trim(),
++            Quantity = _newQuantity,
++            UnitPrice = _newPrice,
++            MealVoucher = _newVoucher,
++            Warranty = _newWarranty,
++        });
++        _newName = string.Empty;
++        _newQuantity = 1;
++        _newPrice = null;
++        _newVoucher = false;
++        _newWarranty = false;
++        ClearSuggestions();
++        _focusName = true;
++        await NotifyAsync();
++    }
++}
+diff --git a/src/Wasl.UI/Components/PurchaseForm.razor b/src/Wasl.UI/Components/PurchaseForm.razor
+index fc1dc43..bf94423 100644
+--- a/src/Wasl.UI/Components/PurchaseForm.razor
++++ b/src/Wasl.UI/Components/PurchaseForm.razor
+@@ -10,7 +10,8 @@
+ 
+ <ReceiptErrors Errors="_errors" />
+ 
+-<form class="form" @onsubmit="SaveAsync">
++@* Un seul formulaire pour créer (saisie détaillée, brouillon d'un ticket) et modifier un achat. Ce n'est pas un <form> : Entrée ne doit jamais enregistrer par mégarde, surtout en saisissant les articles. *@
++<div class="form">
+     <div class="field">
+         <label for="store">@L["Purchase_Store"]</label>
+         <input id="store" type="text" list="known-stores" autocomplete="off" maxlength="100" @bind="_store" />
+@@ -32,153 +33,94 @@
+         <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
+     </div>
+ 
+-    <fieldset class="field">
+-        <legend>@L["Purchase_Payments"]</legend>
+-        <p class="muted">@L["Purchase_Payments_Hint"]</p>
+-        @for (var index = 0; index < _payments.Count; index++)
+-        {
+-            var row = _payments[index];
+-            var methodId = $"method-{index}";
+-            var amountId = $"payment-amount-{index}";
+-            <div class="payment-row" @key="row">
+-                <div class="field">
+-                    <label for="@methodId">@L["Purchase_Payment_Method"]</label>
+-                    <select id="@methodId" @bind="row.Method">
+-                        <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
+-                        <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
+-                        <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
+-                        <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
+-                    </select>
+-                </div>
+-                <div class="field">
+-                    <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
+-                    <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
++    <details class="section" open="@_openPayments">
++        <summary>@L["Purchase_Payments"]</summary>
++        <div class="section__body">
++            <p class="muted">@L["Purchase_Payments_Hint"]</p>
++            @for (var index = 0; index < _payments.Count; index++)
++            {
++                var row = _payments[index];
++                var methodId = $"method-{index}";
++                var amountId = $"payment-amount-{index}";
++                <div class="payment-row" @key="row">
++                    <div class="field">
++                        <label for="@methodId">@L["Purchase_Payment_Method"]</label>
++                        <select id="@methodId" @bind="row.Method">
++                            <option value="@PaymentMethod.Card">@L["Purchase_Method_Card"]</option>
++                            <option value="@PaymentMethod.Cash">@L["Purchase_Method_Cash"]</option>
++                            <option value="@PaymentMethod.MealVoucher">@L["Purchase_Method_MealVoucher"]</option>
++                            <option value="@PaymentMethod.Other">@L["Purchase_Method_Other"]</option>
++                        </select>
++                    </div>
++                    <div class="field">
++                        <label for="@amountId">@L["Purchase_Payment_Amount"]</label>
++                        <input id="@amountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Amount" />
++                    </div>
++                    <div class="payment-row__actions">
++                        <button type="button" class="button button--secondary button--small" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
++                    </div>
+                 </div>
+-                <button type="button" class="button button--secondary" @onclick="() => RemovePayment(row)">@L["Purchase_Payment_Remove"]</button>
++            }
++            <div class="actions">
++                <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
+             </div>
+-        }
+-        <button type="button" class="button button--secondary" @onclick="AddPayment">@L["Purchase_Payment_Add"]</button>
+-    </fieldset>
++        </div>
++    </details>
++
++    <details class="section" open="@_openItems">
++        <summary>@L["Items_Title"]</summary>
++        <div class="section__body">
++            <ItemsEditor Rows="_items"
++                         StoreName="@_store"
++                         TotalCents="@(ToCents(_amount) ?? 0)"
++                         RowsChanged="OnItemsChanged"
++                         UseTotal="UseItemsTotal"
++                         HasConfidence="_hasConfidence"
++                         Threshold="_threshold"
++                         ThresholdChanged="OnThresholdChanged" />
++        </div>
++    </details>
+ 
+-    <fieldset class="field">
+-        <legend>@L["Items_Title"]</legend>
+-        <p class="muted">@L["Items_Hint"]</p>
+-        @if (_hasConfidence)
+-        {
+-            var doubtfulCount = _items.Count(IsDoubtful);
+-            <div class="field">
+-                <label for="doubt-threshold">@L["Doubt_Threshold"]</label>
+-                <input id="doubt-threshold" type="number" inputmode="numeric" min="0" max="100" step="5"
+-                       value="@Math.Round(_threshold * 100)" @onchange="OnThresholdChanged" />
+-            </div>
+-            <p role="status">@string.Format(L["Doubt_Count"].Value, doubtfulCount)</p>
+-            @if (doubtfulCount > 0)
+-            {
+-                <button type="button" class="button button--secondary" @onclick="FocusNextDoubtfulAsync">@L["Doubt_Next"]</button>
+-            }
+-        }
+-        @for (var index = 0; index < _items.Count; index++)
+-        {
+-            var item = _items[index];
+-            var nameId = $"item-name-{index}";
+-            var quantityId = $"item-quantity-{index}";
+-            var priceId = $"item-price-{index}";
+-            var discountId = $"item-discount-{index}";
+-            var loyaltyId = $"item-loyalty-{index}";
+-            var lineTotal = item.ToInput().LineTotalCents;
+-            var doubtful = IsDoubtful(item);
+-            <div class="@(doubtful ? "payment-row payment-row--doubtful" : "payment-row")" @key="item">
+-                @if (doubtful)
+-                {
+-                    <p class="doubt" role="status">
+-                        @string.Format(L["Doubt_Line"].Value, Math.Round(item.Confidence!.Value * 100))
+-                        <button type="button" class="button button--secondary" @onclick="() => item.Reviewed = true">@L["Doubt_Ok"]</button>
+-                    </p>
+-                }
++    @if (_hasTicket)
++    {
++        <TicketCheckNotice Check="CurrentCheck()" />
++
++        <details class="section" open>
++            <summary>@L["Ticket_Title"]</summary>
++            <div class="section__body">
++                <p class="muted">@L["Ticket_Hint"]</p>
+                 <div class="field">
+-                    <label for="@nameId">@L["Item_Name"]</label>
+-                    <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="item.Name" @ref="item.NameRef" />
++                    <label for="ticket-address">@L["Ticket_Address"]</label>
++                    <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
+                 </div>
+                 <div class="field">
+-                    <label for="@quantityId">@L["Item_Quantity"]</label>
+-                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="item.Quantity" />
++                    <label for="ticket-city">@L["Ticket_City"]</label>
++                    <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
+                 </div>
+                 <div class="field">
+-                    <label for="@priceId">@L["Item_UnitPrice"]</label>
+-                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.UnitPrice" />
++                    <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
++                    <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
+                 </div>
+                 <div class="field">
+-                    <label for="@discountId">@L["Item_Discount"]</label>
+-                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Discount" />
++                    <label for="ticket-tax">@L["Ticket_Tax"]</label>
++                    <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
+                 </div>
+                 <div class="field">
+-                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
+-                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Loyalty" />
++                    <label for="ticket-discount">@L["Ticket_Discount"]</label>
++                    <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
++                </div>
++                <div class="field">
++                    <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
++                    <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
+                 </div>
+-                <label class="check"><input type="checkbox" @bind="item.MealVoucher" /> @L["Item_MealVoucher"]</label>
+-                <label class="check"><input type="checkbox" @bind="item.Warranty" /> @L["Item_Warranty"]</label>
+-                @if (lineTotal is { } cents)
+-                {
+-                    <p class="muted">@string.Format(L["Item_LineTotal"].Value, Money.Format(cents))</p>
+-                }
+-                <button type="button" class="button button--secondary" @onclick="() => RemoveItem(item)">@L["Item_Remove"]</button>
+-            </div>
+-        }
+-        <button type="button" class="button button--secondary" @onclick="AddItem">@L["Item_Add"]</button>
+-
+-        @if (_items.Count > 0)
+-        {
+-            var itemsTotal = ItemsTotalCents();
+-            var purchaseTotal = _amount is { } amount ? Money.ToCents(amount) : 0;
+-            var gap = purchaseTotal - itemsTotal;
+-            <p role="status">
+-                @string.Format(L["Items_Summary"].Value, Money.Format(itemsTotal), Money.Format(purchaseTotal))
+-                <br />
+-                @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
+-            </p>
+-            @if (itemsTotal > 0 && itemsTotal != purchaseTotal)
+-            {
+-                <button type="button" class="button button--secondary" @onclick="UseItemsTotal">@L["Items_UseTotal"]</button>
+-            }
+-        }
+-    </fieldset>
+-
+-    @if (_hasTicket)
+-    {
+-        <TicketCheckNotice Check="CurrentCheck()" />
+-
+-        <fieldset class="field">
+-            <legend>@L["Ticket_Title"]</legend>
+-            <p class="muted">@L["Ticket_Hint"]</p>
+-            <div class="field">
+-                <label for="ticket-address">@L["Ticket_Address"]</label>
+-                <input id="ticket-address" type="text" autocomplete="off" maxlength="200" @bind="_ticketAddress" />
+-            </div>
+-            <div class="field">
+-                <label for="ticket-city">@L["Ticket_City"]</label>
+-                <input id="ticket-city" type="text" autocomplete="off" maxlength="100" @bind="_ticketCity" />
+-            </div>
+-            <div class="field">
+-                <label for="ticket-ht">@L["Ticket_TotalHt"]</label>
+-                <input id="ticket-ht" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketExcludingTax" />
+-            </div>
+-            <div class="field">
+-                <label for="ticket-tax">@L["Ticket_Tax"]</label>
+-                <input id="ticket-tax" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketTax" />
+-            </div>
+-            <div class="field">
+-                <label for="ticket-discount">@L["Ticket_Discount"]</label>
+-                <input id="ticket-discount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketDiscount" />
+-            </div>
+-            <div class="field">
+-                <label for="ticket-loyalty">@L["Ticket_Loyalty"]</label>
+-                <input id="ticket-loyalty" type="number" inputmode="decimal" step="0.01" min="0" @bind="_ticketLoyalty" />
+             </div>
+-        </fieldset>
++        </details>
+     }
+ 
+-    <button type="submit" class="button">@L["Purchase_Save"]</button>
+-</form>
++    <div class="actions">
++        <button type="button" class="button" disabled="@_saving" @onclick="SaveAsync">@L["Purchase_Save"]</button>
++    </div>
++</div>
+ 
+ @code {
+     private sealed class PaymentRow
+@@ -188,36 +130,6 @@
+         public decimal? Amount { get; set; }
+     }
+ 
+-    private sealed class ItemRow
+-    {
+-        public string? Name { get; set; }
+-
+-        public decimal? Quantity { get; set; } = 1;
+-
+-        public decimal? UnitPrice { get; set; }
+-
+-        public decimal? Discount { get; set; }
+-
+-        public decimal? Loyalty { get; set; }
+-
+-        public bool MealVoucher { get; set; }
+-
+-        public bool Warranty { get; set; }
+-
+-        /// <summary>Confiance de l'IA dans cette ligne (0 à 1) ; null pour une ligne saisie à la main.</summary>
+-        public double? Confidence { get; set; }
+-
+-        /// <summary>Ligne telle que l'IA l'a lue : tant qu'elle n'a pas changé, elle reste signalée si elle est douteuse.</summary>
+-        public ItemInput? Original { get; set; }
+-
+-        /// <summary>L'utilisateur a relu la ligne et la confirme telle quelle.</summary>
+-        public bool Reviewed { get; set; }
+-
+-        public ElementReference NameRef { get; set; }
+-
+-        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
+-    }
+-
+     /// <summary>Achat à modifier ; null pour une nouvelle saisie.</summary>
+     [Parameter]
+     public Receipt? Initial { get; set; }
+@@ -255,7 +167,11 @@
+ 
+     private bool _hasConfidence;
+     private double _threshold = LineDoubt.DefaultThreshold;
+-    private ItemRow? _lastFocused;
++    private bool _saving;
++
++    /// <summary>Sections repliées tant qu'elles n'ont rien à montrer, fixées une fois à l'ouverture de l'écran.</summary>
++    private bool _openPayments;
++    private bool _openItems;
+ 
+     protected override async Task OnInitializedAsync()
+     {
+@@ -319,43 +235,20 @@
+                 details.PromptVersion));
+         }
+ 
++        _openPayments = _payments.Count > 0;
++        _openItems = _items.Count > 0 || Initial is not null;
+         _knownStores = await Purchases.KnownStoresAsync();
+     }
+ 
+-    /// <summary>Ligne signalée « à relire » : confiance sous le seuil, pas encore modifiée ni confirmée (US-016).</summary>
+-    private bool IsDoubtful(ItemRow row) =>
+-        !row.Reviewed && row.Original is { } original && row.ToInput() == original && LineDoubt.IsDoubtful(row.Confidence, _threshold);
+-
+-    private async Task OnThresholdChanged(ChangeEventArgs args)
++    private async Task OnThresholdChanged(double threshold)
+     {
+-        if (double.TryParse(args.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+-            && percent is >= 0 and <= 100)
+-        {
+-            _threshold = percent / 100;
+-            await ReviewSettings.SetThresholdAsync(_threshold);
+-        }
++        _threshold = threshold;
++        await ReviewSettings.SetThresholdAsync(threshold);
+     }
+ 
+-    /// <summary>Met le curseur sur la ligne douteuse suivante, en repartant du début après la dernière.</summary>
+-    private async Task FocusNextDoubtfulAsync()
++    /// <summary>Les lignes ont changé : rien à faire ici, le formulaire se redessine et les écarts se recalculent.</summary>
++    private void OnItemsChanged()
+     {
+-        var doubtful = _items.Where(IsDoubtful).ToList();
+-        if (doubtful.Count == 0)
+-        {
+-            return;
+-        }
+-
+-        var after = _lastFocused is { } last ? _items.IndexOf(last) : -1;
+-        var next = _items.Skip(after + 1).FirstOrDefault(IsDoubtful) ?? doubtful[0];
+-        _lastFocused = next;
+-        try
+-        {
+-            await next.NameRef.FocusAsync();
+-        }
+-        catch (InvalidOperationException)
+-        {
+-            // La ligne n'est pas encore affichée : le signalement visuel reste.
+-        }
+     }
+ 
+     private void LoadTicket(TicketInput ticket)
+@@ -381,13 +274,6 @@
+ 
+     private void RemovePayment(PaymentRow row) => _payments.Remove(row);
+ 
+-    private void AddItem() => _items.Add(new ItemRow());
+-
+-    private void RemoveItem(ItemRow row) => _items.Remove(row);
+-
+-    private long ItemsTotalCents() =>
+-        _items.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+-
+     /// <summary>Écarts du ticket avec les valeurs actuellement saisies (US-015). Les lignes comptent seulement si toutes sont calculables.</summary>
+     private TicketCheck CurrentCheck()
+     {
+@@ -408,9 +294,27 @@
+     private static long? ToCents(decimal? euros) =>
+         euros is { } value && Math.Abs(value) <= Money.MaxTotalCents / 100m ? Money.ToCents(value) : null;
+ 
+-    private void UseItemsTotal() => _amount = ItemsTotalCents() / 100m;
++    private void UseItemsTotal(long cents) => _amount = cents / 100m;
+ 
+     private async Task SaveAsync()
++    {
++        if (_saving)
++        {
++            return;
++        }
++
++        _saving = true;
++        try
++        {
++            await SaveCoreAsync();
++        }
++        finally
++        {
++            _saving = false;
++        }
++    }
++
++    private async Task SaveCoreAsync()
+     {
+         _savedMessage = null;
+ 
+diff --git a/src/Wasl.UI/Components/ScanQueueBanner.razor b/src/Wasl.UI/Components/ScanQueueBanner.razor
+index b8f2998..28bef3c 100644
+--- a/src/Wasl.UI/Components/ScanQueueBanner.razor
++++ b/src/Wasl.UI/Components/ScanQueueBanner.razor
+@@ -20,7 +20,7 @@
+                 <li>@string.Format(L["Queue_Banner_Failed"].Value, summary.Failed)</li>
+             }
+         </ul>
+-        <p><a class="button button--secondary" href="achats/a-extraire">@L["Queue_Banner_Open"]</a></p>
++        <div class="actions"><a class="button button--secondary" href="achats/a-extraire">@L["Queue_Banner_Open"]</a></div>
+     </div>
+ }
+ 
+diff --git a/src/Wasl.UI/Components/TicketIntake.razor b/src/Wasl.UI/Components/TicketIntake.razor
+index 5cede82..593fe65 100644
+--- a/src/Wasl.UI/Components/TicketIntake.razor
++++ b/src/Wasl.UI/Components/TicketIntake.razor
+@@ -14,6 +14,7 @@
+ <PageTitle>@(Import ? L["Import_Title"] : L["Scan_Title"]) · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
+     <h1>@(Import ? L["Import_Title"] : L["Scan_Title"])</h1>
+     <p class="muted">@(Import ? L["Import_Intro"] : L["Scan_Intro"])</p>
+ 
+@@ -39,7 +40,7 @@
+         <p class="notice notice--error" role="alert">@_problem</p>
+         @if (_notConfigured)
+         {
+-            <p><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></p>
++            <div class="actions"><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></div>
+         }
+     }
+ 
+@@ -65,7 +66,7 @@
+                     {
+                         <img class="trial__preview" src="@photo.DataUrl" alt="@string.Format(L["Scan_PhotoAlt"].Value, position)" />
+                     }
+-                    <div class="scan__actions">
++                    <div class="actions">
+                         @if (!Import && position == _photos.Count)
+                         {
+                             <button type="button" class="button button--secondary" disabled="@_busy" @onclick="RedoLast">@L["Scan_Redo"]</button>
+@@ -81,7 +82,7 @@
+         @if (_photos.Any(photo => photo.FromPdf))
+         {
+             <p class="muted">@L["Import_PdfPages"]</p>
+-            <p><button type="button" class="button button--secondary" disabled="@_busy" @onclick="Clear">@L["Import_Other"]</button></p>
++            <div class="actions"><button type="button" class="button button--secondary" disabled="@_busy" @onclick="Clear">@L["Import_Other"]</button></div>
+         }
+     }
+ 
+@@ -111,7 +112,7 @@
+ 
+     @if (_photos.Count > 0)
+     {
+-        <div class="scan__actions">
++        <div class="actions">
+             @if (Network.IsOnline)
+             {
+                 <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
+@@ -131,8 +132,6 @@
+             <p class="muted">@string.Format(L["Scan_Max"].Value, MaxPhotos)</p>
+         }
+     }
+-
+-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+ </section>
+ 
+ @code {
+diff --git a/src/Wasl.UI/Pages/AiConfig.razor b/src/Wasl.UI/Pages/AiConfig.razor
+index 18062fc..27c1773 100644
+--- a/src/Wasl.UI/Pages/AiConfig.razor
++++ b/src/Wasl.UI/Pages/AiConfig.razor
+@@ -5,6 +5,7 @@
+ <PageTitle>@L["Ai_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="plus" Text="@L["Detail_BackToMore"]" />
+     <h1>@L["Ai_Title"]</h1>
+     <p class="muted">@L["Ai_Intro"]</p>
+     <p class="notice">@L["Ai_Privacy"]</p>
+@@ -84,10 +85,10 @@
+                 <p class="muted">@string.Format(L["Ai_Passphrase_Hint"].Value, AiConfigService.MinPassphraseLength)</p>
+             </div>
+ 
+-            <p>
++            <div class="actions">
+                 <button type="submit" class="button" disabled="@_busy">@L["Ai_Save"]</button>
+                 <button type="button" class="button button--secondary" disabled="@_busy" @onclick="TestAsync">@(_testing ? L["Ai_Testing"].Value : L["Ai_Test"].Value)</button>
+-            </p>
++            </div>
+         </form>
+ 
+         @if (_hasKey)
+@@ -102,12 +103,11 @@
+             }
+             else
+             {
+-                <p><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></p>
++                <div class="actions"><button type="button" class="button button--secondary" @onclick="() => _confirmingDelete = true">@L["Ai_DeleteKey"]</button></div>
+             }
+         }
+ 
+-        <p><a class="button button--secondary" href="plus/ia/extraction">@L["Trial_Link"]</a></p>
+-        <p><a href="plus">@L["Detail_BackToMore"]</a></p>
++        <div class="actions"><a class="button button--secondary" href="plus/ia/extraction">@L["Trial_Link"]</a></div>
+     }
+ </section>
+ 
+diff --git a/src/Wasl.UI/Pages/Backup.razor b/src/Wasl.UI/Pages/Backup.razor
+index 5d0f518..43d0251 100644
+--- a/src/Wasl.UI/Pages/Backup.razor
++++ b/src/Wasl.UI/Pages/Backup.razor
+@@ -35,13 +35,13 @@
+             <p class="muted">@L["Backup_Originals_Hint"]</p>
+         </div>
+     }
+-    <p>
++    <div class="actions">
+         <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Backup_Export_Save"]</button>
+         @if (_canShare)
+         {
+             <button type="button" class="button button--secondary" disabled="@_busy" @onclick="ShareAsync">@L["Backup_Export_Share"]</button>
+         }
+-    </p>
++    </div>
+ 
+     <div class="field">
+         <label for="reminder-days">@L["Backup_Reminder_Label"]</label>
+@@ -68,10 +68,10 @@
+                 }
+                 <p class="muted">@L["Backup_Preview_NoDelete"]</p>
+             </div>
+-            <p>
++            <div class="actions">
+                 <button type="button" class="button" disabled="@(_busy || _preview.ToAdd + _preview.ToUpdate == 0)" @onclick="ApplyAsync">@L["Backup_Import_Apply"]</button>
+                 <button type="button" class="button button--secondary" disabled="@_busy" @onclick="CancelImport">@L["Backup_Import_Cancel"]</button>
+-            </p>
++            </div>
+         }
+         else
+         {
+diff --git a/src/Wasl.UI/Pages/EditPurchase.razor b/src/Wasl.UI/Pages/EditPurchase.razor
+index 1966a25..0765939 100644
+--- a/src/Wasl.UI/Pages/EditPurchase.razor
++++ b/src/Wasl.UI/Pages/EditPurchase.razor
+@@ -6,6 +6,7 @@
+ <PageTitle>@L["Edit_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="@($"achats/{Id}")" Text="@L["Edit_Cancel"]" />
+     <h1>@L["Edit_Title"]</h1>
+ 
+     @if (_loading)
+@@ -15,12 +16,11 @@
+     else if (_receipt is null)
+     {
+         <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
+-        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
++        <div class="actions"><a class="button" href="achats">@L["Detail_BackToList"]</a></div>
+     }
+     else
+     {
+         <PurchaseForm Initial="_receipt" Submit="UpdateAsync" Saved="GoToDetail" />
+-        <p><a href="achats/@Id">@L["Edit_Cancel"]</a></p>
+     }
+ </section>
+ 
+diff --git a/src/Wasl.UI/Pages/ExtractionTrial.razor b/src/Wasl.UI/Pages/ExtractionTrial.razor
+index e993890..f4f7bbd 100644
+--- a/src/Wasl.UI/Pages/ExtractionTrial.razor
++++ b/src/Wasl.UI/Pages/ExtractionTrial.razor
+@@ -11,6 +11,7 @@
+ <PageTitle>@L["Trial_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="plus/ia" Text="@L["Trial_Back"]" />
+     <h1>@L["Trial_Title"]</h1>
+     <p class="muted">@L["Trial_Intro"]</p>
+ 
+@@ -50,7 +51,7 @@
+     {
+         <h2>@L["Trial_Result"]</h2>
+         <p class="notice">@L["Trial_Draft"]</p>
+-        <p><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></p>
++        <div class="actions"><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></div>
+         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
+         @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
+         {
+@@ -146,8 +147,6 @@
+             <pre class="trial__raw">@raw</pre>
+         </details>
+     }
+-
+-    <p><a href="plus/ia">@L["Trial_Back"]</a></p>
+ </section>
+ 
+ @code {
+diff --git a/src/Wasl.UI/Pages/Home.razor b/src/Wasl.UI/Pages/Home.razor
+index 26d7659..2eef5de 100644
+--- a/src/Wasl.UI/Pages/Home.razor
++++ b/src/Wasl.UI/Pages/Home.razor
+@@ -8,9 +8,9 @@
+     <BackupReminderBanner />
+     <ScanQueueBanner />
+     <p>@L["Home_Welcome"]</p>
+-    <p>
++    <div class="actions">
+         <a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a>
+         <a class="button button--secondary" href="depenses">@L["Home_Spending"]</a>
+-    </p>
++    </div>
+     <p class="muted">@L["Home_Next"]</p>
+ </section>
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index 2750882..d68db50 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -15,15 +15,15 @@
+         <dd>@AppInfo.Version</dd>
+     </dl>
+ 
+-    <p><a class="button button--secondary" href="plus/nouveautes">@L["WhatsNew_Title"]</a></p>
++    <div class="actions"><a class="button button--secondary" href="plus/nouveautes">@L["WhatsNew_Title"]</a></div>
+ 
+     <h2>@L["Backup_Title"]</h2>
+     <p class="muted">@L["More_Backup_Hint"]</p>
+-    <p><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></p>
++    <div class="actions"><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></div>
+ 
+     <h2>@L["Ai_Title"]</h2>
+     <p class="muted">@L["More_Ai_Hint"]</p>
+-    <p><a class="button" href="plus/ia">@L["More_Ai_Link"]</a></p>
++    <div class="actions"><a class="button" href="plus/ia">@L["More_Ai_Link"]</a></div>
+ 
+     <h2>@L["Storage_Title"]</h2>
+     <dl class="facts">
+diff --git a/src/Wasl.UI/Pages/NewPurchase.razor b/src/Wasl.UI/Pages/NewPurchase.razor
+index 38620ac..92def15 100644
+--- a/src/Wasl.UI/Pages/NewPurchase.razor
++++ b/src/Wasl.UI/Pages/NewPurchase.razor
+@@ -25,38 +25,13 @@
+         </a>
+     </div>
+ 
+-    @if (_queued > 0)
+-    {
+-        <p><a href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a></p>
+-    }
+-
+-    <h2>@L["Hub_NoReceipt_Title"]</h2>
+-    <p class="muted">@L["Hub_NoReceipt_Hint"]</p>
+-
+-    @if (_savedMessage is not null)
+-    {
+-        <p class="notice notice--ok" role="status">@_savedMessage</p>
+-    }
+-
+-    <ReceiptErrors Errors="_errors" />
+-
+-    <form class="form" @onsubmit="SaveAsync">
+-        <div class="field">
+-            <label for="hub-store">@L["Purchase_Store"]</label>
+-            <input id="hub-store" type="text" list="hub-stores" autocomplete="off" maxlength="100" @bind="_store" />
+-            <datalist id="hub-stores">
+-                @foreach (var name in _knownStores)
+-                {
+-                    <option value="@name"></option>
+-                }
+-            </datalist>
+-        </div>
+-        <div class="field">
+-            <label for="hub-amount">@L["Purchase_Amount"]</label>
+-            <input id="hub-amount" type="number" inputmode="decimal" step="0.01" min="0" @bind="_amount" />
+-        </div>
+-        <button type="submit" class="button button--secondary">@L["Hub_NoReceipt_Save"]</button>
+-    </form>
++    <div class="actions">
++        <a class="button button--secondary" href="achats/complet">@L["Hub_Full"]</a>
++        @if (_queued > 0)
++        {
++            <a class="button button--secondary" href="achats/a-extraire">@string.Format(L["Hub_Queue"].Value, _queued)</a>
++        }
++    </div>
+ 
+     @if (_recent.Count > 0)
+     {
+@@ -74,46 +49,15 @@
+             }
+         </ul>
+     }
+-
+-    <p><a href="achats/complet">@L["Hub_Full"]</a></p>
+ </section>
+ 
+ @code {
+-    private string? _store;
+-    private decimal? _amount;
+-    private IReadOnlyList<string> _knownStores = [];
+     private IReadOnlyList<Receipt> _recent = [];
+-    private IReadOnlyList<ReceiptError> _errors = [];
+-    private string? _savedMessage;
+     private int _queued;
+ 
+     protected override async Task OnInitializedAsync()
+     {
+-        await RefreshAsync();
+-    }
+-
+-    private async Task RefreshAsync()
+-    {
+-        _knownStores = await Purchases.KnownStoresAsync();
+         _recent = (await Purchases.ListAsync()).Take(3).ToList();
+         _queued = (await Queue.SummaryAsync()).Total;
+     }
+-
+-    private async Task SaveAsync()
+-    {
+-        _savedMessage = null;
+-        var now = Clock.GetLocalNow().DateTime;
+-        var when = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Unspecified);
+-
+-        var result = await Purchases.RecordAsync(new RecordPurchaseCommand(_store, when, _amount, []));
+-        _errors = result.Errors;
+-
+-        if (result.Receipt is { } receipt)
+-        {
+-            _savedMessage = string.Format(L["Hub_NoReceipt_Saved"].Value, receipt.StoreName, Money.Format(receipt.TotalCents));
+-            _store = null;
+-            _amount = null;
+-            await RefreshAsync();
+-        }
+-    }
+ }
+diff --git a/src/Wasl.UI/Pages/NewPurchaseForm.razor b/src/Wasl.UI/Pages/NewPurchaseForm.razor
+index 95392e0..5e5a47b 100644
+--- a/src/Wasl.UI/Pages/NewPurchaseForm.razor
++++ b/src/Wasl.UI/Pages/NewPurchaseForm.razor
+@@ -5,12 +5,12 @@
+ <PageTitle>@L["Full_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
+     <h1>@L["Full_Title"]</h1>
+     <p class="muted">@L["Purchase_NoReceipt"]</p>
+ 
+     <PurchaseForm Submit="RecordAsync" />
+ 
+-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+ </section>
+ 
+ @code {
+diff --git a/src/Wasl.UI/Pages/PurchaseDetail.razor b/src/Wasl.UI/Pages/PurchaseDetail.razor
+index 7117be5..4fc4a45 100644
+--- a/src/Wasl.UI/Pages/PurchaseDetail.razor
++++ b/src/Wasl.UI/Pages/PurchaseDetail.razor
+@@ -7,100 +7,97 @@
+ <PageTitle>@L["Detail_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
+-    <h1>@L["Detail_Title"]</h1>
++    <BackLink Href="achats" Text="@L["Detail_BackToList"]" />
+ 
+     @if (_loading)
+     {
++        <h1>@L["Detail_Title"]</h1>
+         <p class="muted" role="status">@L["Storage_Loading"]</p>
+     }
+     else if (_deleted && _receipt is not null)
+     {
++        <h1>@L["Detail_Title"]</h1>
+         <p class="notice notice--ok" role="status">@string.Format(L["Detail_Deleted"].Value, _receipt.StoreName, Money.Format(_receipt.TotalCents))</p>
+-        <p>
++        <div class="actions">
+             <button type="button" class="button" @onclick="UndoAsync">@L["Detail_Undo"]</button>
+-            <a class="button button--secondary" href="achats">@L["Detail_BackToList"]</a>
+-        </p>
++        </div>
+     }
+     else if (_receipt is null)
+     {
++        <h1>@L["Detail_Title"]</h1>
+         <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
+-        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
+     }
+     else
+     {
++        <h1 class="sr-only">@L["Detail_Title"]</h1>
++
++        <div class="summary-card">
++            <p class="summary-card__store">@_receipt.StoreName</p>
++            <p class="summary-card__total">@Money.Format(_receipt.TotalCents)</p>
++            <p class="summary-card__meta muted">@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone) · @(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</p>
++            @if (_receipt.Payments.Count > 0)
++            {
++                <ul class="plain chips">
++                    @foreach (var payment in _receipt.Payments)
++                    {
++                        <li class="chip"><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
++                    }
++                </ul>
++            }
++        </div>
++
+         <TicketCheckNotice Check="TicketConsistency.Check(_receipt)" />
+ 
+-        <dl class="facts">
+-            <dt>@L["Detail_Store"]</dt>
+-            <dd>@_receipt.StoreName</dd>
+-            <dt>@L["Detail_When"]</dt>
+-            <dd>@LocalTime.Format(_receipt.PurchasedAt, Clock.LocalTimeZone)</dd>
+-            <dt>@L["Detail_Total"]</dt>
+-            <dd>@Money.Format(_receipt.TotalCents)</dd>
+-            <dt>@L["Detail_Source"]</dt>
+-            <dd>@(_receipt.Source == ReceiptSource.Manual ? L["Purchase_Source_Manual"].Value : L["Purchase_Source_Scanned"].Value)</dd>
+-            <dt>@L["Detail_Payments"]</dt>
+-            <dd>
+-                @if (_receipt.Payments.Count == 0)
+-                {
+-                    <span class="muted">@L["Detail_Payments_None"]</span>
+-                }
+-                else
+-                {
+-                    <ul class="plain">
+-                        @foreach (var payment in _receipt.Payments)
+-                        {
+-                            <li><PaymentMethodLabel Method="payment.Method" /> : @Money.Format(payment.AmountCents)</li>
+-                        }
+-                    </ul>
+-                }
+-            </dd>
+-            <dt>@L["Detail_Items"]</dt>
+-            <dd>
++        @if (_confirming)
++        {
++            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
++                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
++                <div class="actions">
++                    <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
++                    <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
++                </div>
++            </div>
++        }
++        else
++        {
++            <div class="actions">
++                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
++                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
++            </div>
++        }
++
++        <details class="section" open>
++            <summary>@L["Detail_Items"]<span class="muted">@(_receipt.Items.Count == 0 ? string.Empty : _receipt.Items.Count.ToString())</span></summary>
++            <div class="section__body">
+                 @if (_receipt.Items.Count == 0)
+                 {
+-                    <span class="muted">@L["Detail_Items_None"]</span>
++                    <p class="muted">@L["Detail_Items_None"]</p>
+                 }
+                 else
+                 {
+-                    <ul class="plain items">
++                    <ul class="plain item-rows">
+                         @foreach (var item in _receipt.Items)
+                         {
+-                            <li>
+-                                <strong>@item.Name</strong> : @Money.FormatQuantity(item.Quantity) × @Money.Format(item.UnitPriceCents) = @Money.Format(item.LineTotalCents)
+-                                @if (item.DiscountCents > 0)
+-                                {
+-                                    <span class="muted"> · @string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents))</span>
+-                                }
+-                                @if (item.MealVoucherEligible)
+-                                {
+-                                    <span class="muted"> · @L["Detail_Item_MealVoucher"]</span>
+-                                }
+-                                @if (item.TwoYearWarranty)
+-                                {
+-                                    <span class="muted"> · @L["Detail_Item_Warranty"]</span>
+-                                }
+-                                @if (item.LoyaltyGainCents is { } gain)
+-                                {
+-                                    <span class="muted"> · @string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain))</span>
+-                                }
++                            <li class="item-row">
++                                <span class="item-row__name">@item.Name</span>
++                                <span class="item-row__total">@Money.Format(item.LineTotalCents)</span>
++                                <span class="item-row__detail muted">@ItemDetail(item)</span>
+                             </li>
+                         }
+                     </ul>
+-                    <p class="muted">
+-                        @string.Format(L["Items_Summary"].Value, Money.Format(ReceiptRules.ItemsTotalCents(_receipt.Items)), Money.Format(_receipt.TotalCents))
+-                        @{
+-                            var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
+-                        }
+-                        <br />
+-                        @(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))
+-                    </p>
++                    @{
++                        var gap = _receipt.TotalCents - ReceiptRules.ItemsTotalCents(_receipt.Items);
++                    }
++                    <p class="muted">@(gap == 0 ? L["Items_NoGap"].Value : string.Format(L["Items_Gap"].Value, Money.Format(gap)))</p>
+                 }
+-            </dd>
+-            @if (_receipt.Originals.Count > 0)
+-            {
+-                <dt>@L["Original_Title"]</dt>
+-                <dd>
++            </div>
++        </details>
++
++        @if (_receipt.Originals.Count > 0)
++        {
++            <details class="section">
++                <summary>@L["Original_Title"]</summary>
++                <div class="section__body">
+                     <ul class="plain">
+                         @foreach (var original in _receipt.Originals)
+                         {
+@@ -118,75 +115,77 @@
+                                     }
+                                     else
+                                     {
+-                                        <p><a class="button button--secondary" download="@content.Name" href="data:@content.MimeType;base64,@content.Base64">@L["Original_Download"]</a></p>
++                                        <div class="actions"><a class="button button--secondary" download="@content.Name" href="data:@content.MimeType;base64,@content.Base64">@L["Original_Download"]</a></div>
+                                     }
+ 
+-                                    <button type="button" class="button button--secondary" @onclick="() => Hide(original.Id)">@L["Original_Hide"]</button>
++                                    <div class="actions">
++                                        <button type="button" class="button button--secondary" @onclick="() => Hide(original.Id)">@L["Original_Hide"]</button>
++                                    </div>
+                                 }
+                                 else
+                                 {
+-                                    <button type="button" class="button button--secondary" @onclick="() => ShowAsync(original.Id)">@L["Original_Show"]</button>
++                                    <div class="actions">
++                                        <button type="button" class="button button--secondary" @onclick="() => ShowAsync(original.Id)">@L["Original_Show"]</button>
++                                    </div>
+                                 }
+                             </li>
+                         }
+                     </ul>
+-                </dd>
+-            }
+-            @if (_receipt.Ticket is { } ticket)
+-            {
+-                <dt>@L["Ticket_Title"]</dt>
+-                <dd>
+-                    <ul class="plain">
++                </div>
++            </details>
++        }
++
++        @if (_receipt.Ticket is { } ticket)
++        {
++            <details class="section">
++                <summary>@L["Ticket_Title"]</summary>
++                <div class="section__body">
++                    <dl class="facts">
+                         @if (!string.IsNullOrWhiteSpace(ticket.Address) || !string.IsNullOrWhiteSpace(ticket.City))
+                         {
+-                            <li>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</li>
++                            <dt>@L["Ticket_Address"]</dt>
++                            <dd>@string.Join(", ", new[] { ticket.Address, ticket.City }.Where(part => !string.IsNullOrWhiteSpace(part)))</dd>
+                         }
+                         @if (ticket.TotalExcludingTaxCents is { } excludingTax)
+                         {
+-                            <li>@L["Ticket_TotalHt"] : @Money.Format(excludingTax)</li>
++                            <dt>@L["Ticket_TotalHt"]</dt>
++                            <dd>@Money.Format(excludingTax)</dd>
+                         }
+                         @if (ticket.TaxCents is { } tax)
+                         {
+-                            <li>@L["Ticket_Tax"] : @Money.Format(tax)</li>
++                            <dt>@L["Ticket_Tax"]</dt>
++                            <dd>@Money.Format(tax)</dd>
+                         }
+                         @if (ticket.TotalDiscountCents is { } discount)
+                         {
+-                            <li>@L["Ticket_Discount"] : @Money.Format(discount)</li>
++                            <dt>@L["Ticket_Discount"]</dt>
++                            <dd>@Money.Format(discount)</dd>
+                         }
+                         @if (ticket.LoyaltyBalanceCents is { } loyalty)
+                         {
+-                            <li>@L["Ticket_Loyalty"] : @Money.Format(loyalty)</li>
+-                        }
+-                        @if (!string.IsNullOrWhiteSpace(ticket.Model))
+-                        {
+-                            <li class="muted">@string.Format(L["Ticket_ReadBy"].Value, ticket.Model, ticket.PromptVersion)</li>
++                            <dt>@L["Ticket_Loyalty"]</dt>
++                            <dd>@Money.Format(loyalty)</dd>
+                         }
+-                    </ul>
+-                </dd>
+-            }
+-            <dt>@L["Detail_Created"]</dt>
+-            <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
+-            <dt>@L["Detail_Updated"]</dt>
+-            <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
+-        </dl>
++                    </dl>
++                </div>
++            </details>
++        }
+ 
+-        @if (_confirming)
+-        {
+-            <div class="notice notice--error" role="alertdialog" aria-labelledby="confirm-title">
+-                <p id="confirm-title">@L["Detail_Delete_Confirm"]</p>
+-                <button type="button" class="button" @onclick="DeleteAsync">@L["Detail_Delete_Yes"]</button>
+-                <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
++        <details class="section">
++            <summary>@L["Detail_Info"]</summary>
++            <div class="section__body">
++                <dl class="facts">
++                    <dt>@L["Detail_Created"]</dt>
++                    <dd>@LocalTime.Format(_receipt.CreatedAt, Clock.LocalTimeZone)</dd>
++                    <dt>@L["Detail_Updated"]</dt>
++                    <dd>@LocalTime.Format(_receipt.UpdatedAt, Clock.LocalTimeZone)</dd>
++                </dl>
++                @if (_receipt.Ticket is { Model: { Length: > 0 } model } readBy)
++                {
++                    <p class="muted">@string.Format(L["Ticket_ReadBy"].Value, model, readBy.PromptVersion)</p>
++                }
+             </div>
+-        }
+-        else
+-        {
+-            <p>
+-                <a class="button" href="achats/@Id/modifier">@L["Detail_Edit"]</a>
+-                <a class="button button--secondary" href="achats/@Id/articles">@L["Detail_Lines"]</a>
+-                <button type="button" class="button button--secondary" @onclick="AskDelete">@L["Detail_Delete"]</button>
+-            </p>
+-            <p><a href="achats">@L["Detail_BackToList"]</a></p>
+-        }
++        </details>
+     }
+ </section>
+ 
+@@ -212,6 +211,33 @@
+         _loading = false;
+     }
+ 
++    /// <summary>Deuxième ligne d'un article : quantité, prix et mentions, séparés par des points médians.</summary>
++    private string ItemDetail(ReceiptItem item)
++    {
++        var parts = new List<string> { $"{Money.FormatQuantity(item.Quantity)} × {Money.Format(item.UnitPriceCents)}" };
++        if (item.DiscountCents > 0)
++        {
++            parts.Add(string.Format(L["Detail_Item_Discount"].Value, Money.Format(item.DiscountCents)));
++        }
++
++        if (item.MealVoucherEligible)
++        {
++            parts.Add(L["Detail_Item_MealVoucher"].Value);
++        }
++
++        if (item.TwoYearWarranty)
++        {
++            parts.Add(L["Detail_Item_Warranty"].Value);
++        }
++
++        if (item.LoyaltyGainCents is { } gain)
++        {
++            parts.Add(string.Format(L["Detail_Item_Loyalty"].Value, Money.Format(gain)));
++        }
++
++        return string.Join(" · ", parts);
++    }
++
+     private async Task ShowAsync(Guid id) => _opened[id] = await OriginalFiles.GetAsync(id);
+ 
+     private void Hide(Guid id) => _opened.Remove(id);
+diff --git a/src/Wasl.UI/Pages/PurchaseItems.razor b/src/Wasl.UI/Pages/PurchaseItems.razor
+deleted file mode 100644
+index 28f1e0b..0000000
+--- a/src/Wasl.UI/Pages/PurchaseItems.razor
++++ /dev/null
+@@ -1,429 +0,0 @@
+-@page "/achats/{Id:guid}/articles"
+-@inject IStringLocalizer<Strings> L
+-@inject PurchaseService Purchases
+-@inject TimeProvider Clock
+-@inject NavigationManager Navigation
+-
+-<PageTitle>@L["Lines_Title"] · @L["App_Name"]</PageTitle>
+-
+-<section class="page lines">
+-    @if (_loading)
+-    {
+-        <h1>@L["Lines_Title"]</h1>
+-        <p class="muted" role="status">@L["Storage_Loading"]</p>
+-    }
+-    else if (_receipt is null)
+-    {
+-        <h1>@L["Lines_Title"]</h1>
+-        <p class="notice notice--error" role="alert">@L["Detail_NotFound"]</p>
+-        <p><a class="button" href="achats">@L["Detail_BackToList"]</a></p>
+-    }
+-    else
+-    {
+-        <h1>@L["Lines_Title"]</h1>
+-
+-        <div class="lines__summary" role="status">
+-            <span><strong>@_receipt.StoreName</strong> · @Money.Format(_receipt.TotalCents)</span>
+-            <span class="chip @GapClass()">@GapText()</span>
+-        </div>
+-
+-        <ReceiptErrors Errors="_errors" />
+-
+-        @if (_message is not null)
+-        {
+-            <p class="notice notice--error" role="alert">@_message</p>
+-        }
+-
+-        @if (_rows.Count == 0)
+-        {
+-            <p class="muted">@L["Lines_Empty"]</p>
+-        }
+-
+-        <ul class="plain line-cards">
+-            @for (var index = 0; index < _rows.Count; index++)
+-            {
+-                var row = _rows[index];
+-                var position = index;
+-                var input = row.ToInput();
+-                <li class="line-card" @key="row">
+-                    @if (!ReferenceEquals(_open, row))
+-                    {
+-                        <button type="button" class="line-card__summary" aria-label="@string.Format(L["Lines_Edit"].Value, DisplayName(row))" @onclick="() => Open(row)">
+-                            <span class="line-card__name">@DisplayName(row)</span>
+-                            <span class="line-card__detail muted">
+-                                @Money.FormatQuantity(row.Quantity ?? 0) × @Money.Format(row.UnitPrice is { } unit ? Money.ToCents(unit) : 0)
+-                                @if (row.MealVoucher)
+-                                {
+-                                    <text> · @L["Lines_Voucher"]</text>
+-                                }
+-                                @if (row.Discount is { } discount and > 0)
+-                                {
+-                                    <text> · @string.Format(L["Lines_Discount"].Value, Money.Format(Money.ToCents(discount)))</text>
+-                                }
+-                            </span>
+-                            <span class="line-card__total">@Money.Format(input.LineTotalCents ?? 0)</span>
+-                        </button>
+-                    }
+-                    else
+-                    {
+-                        var nameId = $"line-name-{position}";
+-                        var quantityId = $"line-quantity-{position}";
+-                        var priceId = $"line-price-{position}";
+-                        var discountId = $"line-discount-{position}";
+-                        var loyaltyId = $"line-loyalty-{position}";
+-                        <div class="line-card__edit">
+-                            <div class="field">
+-                                <label for="@nameId">@L["Item_Name"]</label>
+-                                <input id="@nameId" type="text" autocomplete="off" maxlength="150" @bind="row.Name" />
+-                            </div>
+-                            <div class="line-card__grid">
+-                                <div class="field">
+-                                    <label for="@quantityId">@L["Item_Quantity"]</label>
+-                                    <input id="@quantityId" type="number" inputmode="decimal" step="any" min="0" @bind="row.Quantity" />
+-                                </div>
+-                                <div class="field">
+-                                    <label for="@priceId">@L["Item_UnitPrice"]</label>
+-                                    <input id="@priceId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.UnitPrice" />
+-                                </div>
+-                            </div>
+-                            <p class="line-card__sum"><span>@L["Lines_Total"]</span> <strong>@Money.Format(input.LineTotalCents ?? 0)</strong></p>
+-                            <label class="check"><input type="checkbox" @bind="row.MealVoucher" /> @L["Item_MealVoucher"]</label>
+-                            <label class="check"><input type="checkbox" @bind="row.Warranty" /> @L["Item_Warranty"]</label>
+-                            <div class="line-card__grid">
+-                                <div class="field">
+-                                    <label for="@discountId">@L["Item_Discount"]</label>
+-                                    <input id="@discountId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Discount" />
+-                                </div>
+-                                <div class="field">
+-                                    <label for="@loyaltyId">@L["Item_Loyalty"]</label>
+-                                    <input id="@loyaltyId" type="number" inputmode="decimal" step="0.01" min="0" @bind="row.Loyalty" />
+-                                </div>
+-                            </div>
+-                            <p>
+-                                <button type="button" class="button button--secondary" @onclick="() => Close()">@L["Lines_Close"]</button>
+-                                <button type="button" class="button button--secondary" @onclick="() => Delete(row)">@L["Lines_Delete"]</button>
+-                            </p>
+-                        </div>
+-                    }
+-                </li>
+-            }
+-        </ul>
+-
+-        <p>
+-            <button type="button" class="button" disabled="@_saving" @onclick="FinishAsync">@L["Lines_Done"]</button>
+-            <a class="button button--secondary" href="achats/@Id">@L["Lines_Cancel"]</a>
+-        </p>
+-
+-        @if (_open is null)
+-        {
+-            <form class="composer" @onsubmit="AddAsync">
+-                @if (_suggestions.Count > 0 || _showNew)
+-                {
+-                    <ul class="plain suggestions" aria-label="@L["Lines_Suggest_Title"]">
+-                        @foreach (var suggestion in _suggestions)
+-                        {
+-                            var chosen = suggestion;
+-                            <li>
+-                                <button type="button" @onclick="() => ChooseAsync(chosen)">
+-                                    <strong>@chosen.Name</strong>
+-                                    <span class="muted">@SuggestionHint(chosen)</span>
+-                                </button>
+-                            </li>
+-                        }
+-                        @if (_showNew)
+-                        {
+-                            <li>
+-                                <button type="button" @onclick="ChooseNewAsync">
+-                                    <strong>@string.Format(L["Lines_Suggest_New"].Value, _newName.Trim())</strong>
+-                                </button>
+-                            </li>
+-                        }
+-                    </ul>
+-                }
+-                <div class="composer__row">
+-                    <label class="sr-only" for="new-name">@L["Lines_Name"]</label>
+-                    <input id="new-name" @ref="_nameInput" type="text" autocomplete="off" maxlength="150"
+-                           placeholder="@L["Lines_Name"]" @bind="_newName" @bind:event="oninput" @bind:after="UpdateSuggestionsAsync"
+-                           @onkeydown="OnNameKey" />
+-                </div>
+-                <div class="composer__row">
+-                    <label class="sr-only" for="new-quantity">@L["Item_Quantity"]</label>
+-                    <input id="new-quantity" @ref="_quantityInput" type="number" inputmode="decimal" step="any" min="0"
+-                           placeholder="@L["Item_Quantity"]" @bind="_newQuantity" />
+-                    <label class="sr-only" for="new-price">@L["Item_UnitPrice"]</label>
+-                    <input id="new-price" type="number" inputmode="decimal" step="0.01" min="0"
+-                           placeholder="@L["Item_UnitPrice"]" @bind="_newPrice" />
+-                    <button type="submit" class="button" aria-label="@L["Lines_AddLine"]">+</button>
+-                </div>
+-            </form>
+-        }
+-        else
+-        {
+-            <div class="composer">
+-                <button type="button" class="button" @onclick="() => Close()">@L["Item_Add"]</button>
+-            </div>
+-        }
+-    }
+-</section>
+-
+-@code {
+-    private sealed class Row
+-    {
+-        public string? Name { get; set; }
+-
+-        public decimal? Quantity { get; set; } = 1;
+-
+-        public decimal? UnitPrice { get; set; }
+-
+-        public decimal? Discount { get; set; }
+-
+-        public decimal? Loyalty { get; set; }
+-
+-        public bool MealVoucher { get; set; }
+-
+-        public bool Warranty { get; set; }
+-
+-        public ItemInput ToInput() => new(Name, Quantity, UnitPrice, Discount, MealVoucher, Loyalty, Warranty);
+-    }
+-
+-    [Parameter]
+-    public Guid Id { get; set; }
+-
+-    private Receipt? _receipt;
+-    private bool _loading = true;
+-    private bool _saving;
+-    private readonly List<Row> _rows = [];
+-    private Row? _open;
+-    private IReadOnlyList<ReceiptError> _errors = [];
+-    private string? _message;
+-
+-    private string _newName = string.Empty;
+-    private decimal? _newQuantity = 1;
+-    private decimal? _newPrice;
+-    private bool _newVoucher;
+-    private bool _newWarranty;
+-    private IReadOnlyList<ItemSuggestion> _suggestions = [];
+-    private bool _showNew;
+-    private int _suggestToken;
+-    private bool _focusName;
+-    private bool _focusQuantity;
+-    private ElementReference _nameInput;
+-    private ElementReference _quantityInput;
+-
+-    protected override async Task OnParametersSetAsync()
+-    {
+-        _loading = true;
+-        _rows.Clear();
+-        _open = null;
+-        _receipt = await Purchases.GetAsync(Id);
+-        if (_receipt is not null)
+-        {
+-            _rows.AddRange(_receipt.Items.Select(item => new Row
+-            {
+-                Name = item.Name,
+-                Quantity = item.Quantity,
+-                UnitPrice = item.UnitPriceCents / 100m,
+-                Discount = item.DiscountCents == 0 ? null : item.DiscountCents / 100m,
+-                Loyalty = item.LoyaltyGainCents is { } gain ? gain / 100m : null,
+-                MealVoucher = item.MealVoucherEligible,
+-                Warranty = item.TwoYearWarranty,
+-            }));
+-        }
+-
+-        _loading = false;
+-    }
+-
+-    protected override async Task OnAfterRenderAsync(bool firstRender)
+-    {
+-        if (_focusQuantity)
+-        {
+-            _focusQuantity = false;
+-            await _quantityInput.FocusAsync();
+-        }
+-        else if (_focusName)
+-        {
+-            _focusName = false;
+-            await _nameInput.FocusAsync();
+-        }
+-    }
+-
+-    private long LinesTotalCents() =>
+-        _rows.Select(row => row.ToInput()).Where(input => !input.IsBlank).Sum(input => input.LineTotalCents ?? 0);
+-
+-    private long GapCents() => (_receipt?.TotalCents ?? 0) - LinesTotalCents();
+-
+-    private string GapText()
+-    {
+-        if (_rows.Count == 0)
+-        {
+-            return L["Lines_None"].Value;
+-        }
+-
+-        var gap = GapCents();
+-        if (gap == 0)
+-        {
+-            return L["Lines_NoGap"].Value;
+-        }
+-
+-        return gap > 0
+-            ? string.Format(L["Lines_Rest"].Value, Money.Format(gap))
+-            : string.Format(L["Lines_Over"].Value, Money.Format(-gap));
+-    }
+-
+-    private string GapClass() => _rows.Count > 0 && GapCents() == 0 ? "chip--ok" : string.Empty;
+-
+-    private string DisplayName(Row row) =>
+-        string.IsNullOrWhiteSpace(row.Name) ? L["Lines_Unnamed"].Value : row.Name.Trim();
+-
+-    private string SuggestionHint(ItemSuggestion suggestion) => suggestion.SameStore
+-        ? string.Format(L["Lines_Suggest_Here"].Value, Money.Format(suggestion.LastUnitPriceCents))
+-        : string.Format(L["Lines_Suggest_Elsewhere"].Value, Money.Format(suggestion.LastUnitPriceCents), suggestion.LastStore);
+-
+-    private void Open(Row row) => _open = row;
+-
+-    private void Close()
+-    {
+-        _open = null;
+-        _focusName = true;
+-    }
+-
+-    private void Delete(Row row)
+-    {
+-        _rows.Remove(row);
+-        _open = null;
+-    }
+-
+-    private async Task UpdateSuggestionsAsync()
+-    {
+-        var token = ++_suggestToken;
+-        var query = _newName.Trim();
+-        if (query.Length == 0)
+-        {
+-            _suggestions = [];
+-            _showNew = false;
+-            return;
+-        }
+-
+-        var found = await Purchases.SuggestItemsAsync(query, _receipt?.StoreName, 4);
+-        if (token != _suggestToken)
+-        {
+-            return;
+-        }
+-
+-        _suggestions = found;
+-        _showNew = true;
+-    }
+-
+-    private void ClearSuggestions()
+-    {
+-        _suggestToken++;
+-        _suggestions = [];
+-        _showNew = false;
+-    }
+-
+-    private Task ChooseAsync(ItemSuggestion suggestion)
+-    {
+-        _newName = suggestion.Name;
+-        _newPrice = suggestion.LastUnitPriceCents / 100m;
+-        _newVoucher = suggestion.MealVoucherEligible;
+-        _newWarranty = suggestion.TwoYearWarranty;
+-        ClearSuggestions();
+-        _focusQuantity = true;
+-        return Task.CompletedTask;
+-    }
+-
+-    private Task ChooseNewAsync()
+-    {
+-        ClearSuggestions();
+-        _focusQuantity = true;
+-        return Task.CompletedTask;
+-    }
+-
+-    private void OnNameKey(KeyboardEventArgs args)
+-    {
+-        if (args.Key == "Escape")
+-        {
+-            ClearSuggestions();
+-        }
+-    }
+-
+-    private bool PendingIsEmpty() =>
+-        string.IsNullOrWhiteSpace(_newName) && _newPrice is null;
+-
+-    private bool PendingIsComplete() =>
+-        !string.IsNullOrWhiteSpace(_newName) && _newPrice is not null && _newQuantity is > 0;
+-
+-    private void AddPending()
+-    {
+-        _rows.Add(new Row
+-        {
+-            Name = _newName.Trim(),
+-            Quantity = _newQuantity,
+-            UnitPrice = _newPrice,
+-            MealVoucher = _newVoucher,
+-            Warranty = _newWarranty,
+-        });
+-        _newName = string.Empty;
+-        _newQuantity = 1;
+-        _newPrice = null;
+-        _newVoucher = false;
+-        _newWarranty = false;
+-        ClearSuggestions();
+-        _focusName = true;
+-    }
+-
+-    private Task AddAsync()
+-    {
+-        _message = null;
+-        if (!PendingIsComplete())
+-        {
+-            _message = L["Lines_Add_Incomplete"].Value;
+-            return Task.CompletedTask;
+-        }
+-
+-        AddPending();
+-        return Task.CompletedTask;
+-    }
+-
+-    private async Task FinishAsync()
+-    {
+-        if (_receipt is null || _saving)
+-        {
+-            return;
+-        }
+-
+-        _message = null;
+-        if (_open is null && !PendingIsEmpty())
+-        {
+-            if (!PendingIsComplete())
+-            {
+-                _message = L["Lines_Add_Incomplete"].Value;
+-                return;
+-            }
+-
+-            AddPending();
+-        }
+-
+-        _saving = true;
+-        try
+-        {
+-            var command = new RecordPurchaseCommand(
+-                _receipt.StoreName,
+-                LocalTime.ToLocal(_receipt.PurchasedAt, Clock.LocalTimeZone),
+-                _receipt.TotalCents / 100m,
+-                _receipt.Payments.Select(payment => new PaymentInput(payment.Method, payment.AmountCents / 100m)).ToList(),
+-                _rows.Select(row => row.ToInput()).ToList());
+-
+-            var result = await Purchases.UpdateAsync(Id, command);
+-            _errors = result.Errors;
+-            if (result.Receipt is not null)
+-            {
+-                Navigation.NavigateTo($"achats/{Id}");
+-            }
+-        }
+-        finally
+-        {
+-            _saving = false;
+-        }
+-    }
+-}
+diff --git a/src/Wasl.UI/Pages/Purchases.razor b/src/Wasl.UI/Pages/Purchases.razor
+index b3ae569..8756442 100644
+--- a/src/Wasl.UI/Pages/Purchases.razor
++++ b/src/Wasl.UI/Pages/Purchases.razor
+@@ -45,7 +45,7 @@
+         <p class="notice" role="status">@(_applied.IsEmpty ? L["History_Empty"].Value : L["History_NoMatch"].Value)</p>
+         @if (_applied.IsEmpty)
+         {
+-            <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
++            <div class="actions"><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></div>
+         }
+     }
+     else
+diff --git a/src/Wasl.UI/Pages/QuickPurchase.razor b/src/Wasl.UI/Pages/QuickPurchase.razor
+index d7ba1ec..e5446a9 100644
+--- a/src/Wasl.UI/Pages/QuickPurchase.razor
++++ b/src/Wasl.UI/Pages/QuickPurchase.razor
+@@ -7,6 +7,7 @@
+ <PageTitle>@L["Quick_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page quick">
++    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
+     <h1>@L["Quick_Title"]</h1>
+ 
+     <ReceiptErrors Errors="_errors" />
+@@ -71,11 +72,11 @@
+         <button type="button" aria-label="@L["Quick_Backspace"]" @onclick="Backspace">⌫</button>
+     </div>
+ 
+-    <p>
++    <div class="actions">
+         <button type="button" class="button" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(false)">@string.Format(L["Quick_Save"].Value, Money.Format(_entry.Cents))</button>
+         <button type="button" class="button button--secondary" disabled="@_entry.IsEmpty" @onclick="() => SaveAsync(true)">@L["Quick_Detail"]</button>
+-    </p>
+-    <p><a href="achats/complet">@L["Quick_Full"]</a></p>
++        <a class="button button--secondary" href="achats/complet">@L["Quick_Full"]</a>
++    </div>
+ </section>
+ 
+ @code {
+@@ -156,7 +157,7 @@
+ 
+             if (result.Receipt is { } receipt)
+             {
+-                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/articles" : $"achats/{receipt.Id}");
++                Navigation.NavigateTo(thenDetail ? $"achats/{receipt.Id}/modifier" : $"achats/{receipt.Id}");
+             }
+         }
+         finally
+diff --git a/src/Wasl.UI/Pages/ReceiptDraftPage.razor b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+index d8a75e8..a81379a 100644
+--- a/src/Wasl.UI/Pages/ReceiptDraftPage.razor
++++ b/src/Wasl.UI/Pages/ReceiptDraftPage.razor
+@@ -20,12 +20,12 @@
+             <p class="notice notice--error" role="alert">@L["Draft_OriginalFailed"]</p>
+         }
+ 
+-        <p><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></p>
++        <div class="actions"><a class="button" href="achats/@savedId">@L["Draft_OpenPurchase"]</a></div>
+     }
+     else if (_draft is null)
+     {
+         <p class="notice" role="status">@L["Draft_None"]</p>
+-        <p><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
++        <div class="actions"><a class="button" href="achats/nouveau">@L["Detail_BackToHub"]</a></div>
+     }
+     else
+     {
+@@ -36,13 +36,11 @@
+             <div class="notice notice--error" role="alert">
+                 <strong>@L["Draft_Duplicate_Title"]</strong>
+                 <p>@string.Format(L["Draft_Duplicate_Existing"].Value, existing.StoreName, LocalTime.Format(existing.PurchasedAt, Clock.LocalTimeZone), Money.Format(existing.TotalCents))</p>
+-                <p>
+-                    <a href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
+-                </p>
+-                <p>
++                <div class="actions">
++                    <a class="button button--secondary" href="achats/@existing.Id">@L["Draft_Duplicate_View"]</a>
+                     <button type="button" class="button" disabled="@_keeping" @onclick="KeepAnywayAsync">@L["Draft_Duplicate_Keep"]</button>
+                     <button type="button" class="button button--secondary" disabled="@_keeping" @onclick="CancelDuplicate">@L["Draft_Duplicate_Cancel"]</button>
+-                </p>
++                </div>
+             </div>
+         }
+ 
+@@ -63,7 +61,7 @@
+ 
+         <PurchaseForm Draft="_draft" Submit="RecordAsync" Saved="OnSavedAsync" />
+ 
+-        <p><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></p>
++        <div class="actions"><button type="button" class="button button--secondary" @onclick="Abandon">@L["Draft_Abandon"]</button></div>
+     }
+ </section>
+ 
+diff --git a/src/Wasl.UI/Pages/ScanQueuePage.razor b/src/Wasl.UI/Pages/ScanQueuePage.razor
+index 35ecf47..fec8a3e 100644
+--- a/src/Wasl.UI/Pages/ScanQueuePage.razor
++++ b/src/Wasl.UI/Pages/ScanQueuePage.razor
+@@ -10,6 +10,7 @@
+ <PageTitle>@L["Queue_Title"] · @L["App_Name"]</PageTitle>
+ 
+ <section class="page">
++    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
+     <h1>@L["Queue_Title"]</h1>
+     <p class="muted">@L["Queue_Intro"]</p>
+ 
+@@ -51,9 +52,9 @@
+             <p class="muted" role="status">@L["Queue_Running"]</p>
+         }
+ 
+-        <p>
++        <div class="actions">
+             <button type="button" class="button" disabled="@(_busy || Queue.IsRunning || !_scans.Any(scan => scan.Status != PendingScanStatus.Ready))" @onclick="ReadAllAsync">@L["Queue_ReadAll"]</button>
+-        </p>
++        </div>
+ 
+         <ul class="list">
+             @foreach (var scan in _scans)
+@@ -66,7 +67,7 @@
+                     {
+                         <span class="list__sub">@string.Format(L["Queue_Cause"].Value, cause)</span>
+                     }
+-                    <span class="scan__actions">
++                    <div class="actions">
+                         @if (scan.Status == PendingScanStatus.Ready)
+                         {
+                             <button type="button" class="button" disabled="@_busy" @onclick="() => OpenAsync(scan)">@L["Queue_Open"]</button>
+@@ -86,13 +87,11 @@
+                         {
+                             <button type="button" class="button button--secondary" disabled="@_busy" @onclick="() => _confirmDelete = scan.Id">@L["Queue_Delete"]</button>
+                         }
+-                    </span>
++                    </div>
+                 </li>
+             }
+         </ul>
+     }
+-
+-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
+ </section>
+ 
+ @code {
+diff --git a/src/Wasl.UI/Pages/Spending.razor b/src/Wasl.UI/Pages/Spending.razor
+index 12934a7..0adb8a9 100644
+--- a/src/Wasl.UI/Pages/Spending.razor
++++ b/src/Wasl.UI/Pages/Spending.razor
+@@ -22,7 +22,7 @@
+     {
+         <p class="notice" role="status">@string.Format(L["Spending_Empty"].Value, LocalTime.FormatMonth(_year, _month))</p>
+         <p class="muted">@L["Spending_Empty_Hint"]</p>
+-        <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
++        <div class="actions"><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></div>
+     }
+     else
+     {
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index b7e24b9..f221392 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -131,10 +131,6 @@
+   <data name="History_Filter_Reset" xml:space="preserve"><value>Réinitialiser</value></data>
+   <data name="History_More" xml:space="preserve"><value>Afficher plus</value></data>
+   <data name="Detail_Title" xml:space="preserve"><value>Détail de l'achat</value></data>
+-  <data name="Detail_Store" xml:space="preserve"><value>Enseigne</value></data>
+-  <data name="Detail_When" xml:space="preserve"><value>Date et heure</value></data>
+-  <data name="Detail_Total" xml:space="preserve"><value>Total TTC</value></data>
+-  <data name="Detail_Source" xml:space="preserve"><value>Origine</value></data>
+   <data name="Detail_Payments" xml:space="preserve"><value>Paiement</value></data>
+   <data name="Detail_Payments_None" xml:space="preserve"><value>Non renseigné</value></data>
+   <data name="Detail_Created" xml:space="preserve"><value>Enregistré le</value></data>
+@@ -154,7 +150,6 @@
+   <data name="Purchase_Source_Scanned" xml:space="preserve"><value>Avec ticket</value></data>
+ 
+   <data name="Items_Title" xml:space="preserve"><value>Articles</value></data>
+-  <data name="Items_Hint" xml:space="preserve"><value>Facultatif. Détaille ce que tu as acheté, ligne par ligne.</value></data>
+   <data name="Item_Name" xml:space="preserve"><value>Article</value></data>
+   <data name="Item_Quantity" xml:space="preserve"><value>Quantité</value></data>
+   <data name="Item_UnitPrice" xml:space="preserve"><value>Prix unitaire (€)</value></data>
+@@ -162,10 +157,7 @@
+   <data name="Item_Loyalty" xml:space="preserve"><value>Gain de fidélité (€)</value></data>
+   <data name="Item_MealVoucher" xml:space="preserve"><value>Éligible titre-restaurant</value></data>
+   <data name="Item_Warranty" xml:space="preserve"><value>Garantie 2 ans</value></data>
+-  <data name="Item_LineTotal" xml:space="preserve"><value>Montant de la ligne : {0}</value></data>
+   <data name="Item_Add" xml:space="preserve"><value>Ajouter un article</value></data>
+-  <data name="Item_Remove" xml:space="preserve"><value>Retirer cet article</value></data>
+-  <data name="Items_Summary" xml:space="preserve"><value>Total des lignes : {0} · Total de l'achat : {1}</value></data>
+   <data name="Items_Gap" xml:space="preserve"><value>Écart : {0}</value></data>
+   <data name="Items_NoGap" xml:space="preserve"><value>Les totaux concordent.</value></data>
+   <data name="Items_UseTotal" xml:space="preserve"><value>Utiliser le total des lignes comme montant</value></data>
+@@ -242,7 +234,6 @@
+   <data name="WhatsNew_Unreleased" xml:space="preserve"><value>En préparation</value></data>
+   <data name="WhatsNew_Empty" xml:space="preserve"><value>Le journal des nouveautés n'est pas disponible.</value></data>
+   <data name="Detail_BackToHub" xml:space="preserve"><value>Retour à l'ajout d'un achat</value></data>
+-  <data name="Detail_Lines" xml:space="preserve"><value>Détailler les articles</value></data>
+   <data name="Full_Title" xml:space="preserve"><value>Formulaire complet</value></data>
+   <data name="Hub_Title" xml:space="preserve"><value>Ajouter un achat</value></data>
+   <data name="Hub_Question" xml:space="preserve"><value>Comment veux-tu l'ajouter ?</value></data>
+@@ -250,11 +241,7 @@
+   <data name="Hub_Enter_Hint" xml:space="preserve"><value>Enseigne, montant, puis les articles si tu veux</value></data>
+   <data name="Hub_Scan" xml:space="preserve"><value>Scanner un ticket</value></data>
+   <data name="Hub_Import" xml:space="preserve"><value>Importer un fichier</value></data>
+-    <data name="Hub_NoReceipt_Title" xml:space="preserve"><value>Un achat sans ticket ?</value></data>
+-  <data name="Hub_NoReceipt_Hint" xml:space="preserve"><value>Note juste l'enseigne et le montant, tu pourras compléter plus tard.</value></data>
+-  <data name="Hub_NoReceipt_Save" xml:space="preserve"><value>Enregistrer sans ticket</value></data>
+-  <data name="Hub_NoReceipt_Saved" xml:space="preserve"><value>Enregistré : {0}, {1}.</value></data>
+-  <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
++    <data name="Hub_Recent" xml:space="preserve"><value>Derniers achats</value></data>
+   <data name="Hub_Recent_Manual" xml:space="preserve"><value>sans ticket</value></data>
+   <data name="Hub_Recent_Scanned" xml:space="preserve"><value>avec ticket</value></data>
+   <data name="Hub_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Ouvre le formulaire complet</value></data>
+@@ -268,7 +255,6 @@
+   <data name="Quick_Backspace" xml:space="preserve"><value>Effacer le dernier chiffre</value></data>
+   <data name="Quick_Comma" xml:space="preserve"><value>Virgule</value></data>
+   <data name="Quick_Full" xml:space="preserve"><value>Plusieurs moyens de paiement ? Formulaire complet</value></data>
+-  <data name="Lines_Title" xml:space="preserve"><value>Détail des articles</value></data>
+   <data name="Lines_Empty" xml:space="preserve"><value>Aucun article pour l'instant. Ajoute le premier ci-dessous.</value></data>
+   <data name="Lines_NoGap" xml:space="preserve"><value>✓ Aucun écart</value></data>
+   <data name="Lines_Rest" xml:space="preserve"><value>Reste {0}</value></data>
+@@ -281,8 +267,6 @@
+   <data name="Lines_Close" xml:space="preserve"><value>Fermer</value></data>
+   <data name="Lines_Delete" xml:space="preserve"><value>Supprimer</value></data>
+   <data name="Lines_Total" xml:space="preserve"><value>Total de la ligne</value></data>
+-  <data name="Lines_Done" xml:space="preserve"><value>Terminer et enregistrer</value></data>
+-  <data name="Lines_Cancel" xml:space="preserve"><value>Annuler</value></data>
+   <data name="Lines_Suggest_Title" xml:space="preserve"><value>Suggestions d'articles</value></data>
+   <data name="Lines_Suggest_Here" xml:space="preserve"><value>Dernier prix ici : {0}</value></data>
+   <data name="Lines_Suggest_Elsewhere" xml:space="preserve"><value>Dernier prix : {0} · {1}</value></data>
+@@ -481,4 +465,5 @@
+   <data name="Queue_Banner_Waiting" xml:space="preserve"><value>En attente de lecture : {0}</value></data>
+   <data name="Queue_Banner_Failed" xml:space="preserve"><value>Lecture échouée : {0}</value></data>
+   <data name="Queue_Banner_Open" xml:space="preserve"><value>Voir la file</value></data>
++  <data name="Detail_Info" xml:space="preserve"><value>Informations</value></data>
+ </root>
+diff --git a/src/Wasl.UI/wwwroot/css/app.css b/src/Wasl.UI/wwwroot/css/app.css
+index 0ef136f..ee304d6 100644
+--- a/src/Wasl.UI/wwwroot/css/app.css
++++ b/src/Wasl.UI/wwwroot/css/app.css
+@@ -716,3 +716,176 @@ button.button {
+   word-break: break-word;
+   font-size: 0.8rem;
+ }
++
++/* Amélioration de l'interface : barres d'actions, retour, carte résumé, sections repliables */
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++  margin: 16px 0;
++}
++
++.actions > .button {
++  flex: 0 1 auto;
++}
++
++.actions--end {
++  justify-content: flex-end;
++}
++
++@media (max-width: 480px) {
++  .actions > .button {
++    flex: 1 1 100%;
++    justify-content: center;
++  }
++}
++
++.back {
++  margin: 0 0 4px;
++}
++
++.button--ghost {
++  min-height: 40px;
++  padding: 0 8px;
++  margin-left: -8px;
++  background: transparent;
++  color: var(--brand);
++  border: 0;
++}
++
++.button--small {
++  min-height: 36px;
++  padding: 0 12px;
++  font-size: 0.9rem;
++}
++
++.summary-card {
++  display: grid;
++  gap: 4px;
++  margin: 12px 0;
++  padding: 16px;
++  border: 1px solid var(--border);
++  border-radius: 12px;
++  background: var(--surface);
++}
++
++.summary-card__store {
++  margin: 0;
++  font-size: 1.2rem;
++  font-weight: 700;
++  overflow-wrap: anywhere;
++}
++
++.summary-card__total {
++  margin: 0;
++  font-size: 2rem;
++  font-weight: 700;
++  line-height: 1.2;
++  font-variant-numeric: tabular-nums;
++}
++
++.summary-card__meta {
++  margin: 0;
++}
++
++.summary-card .chips {
++  margin: 8px 0 0;
++}
++
++.section {
++  margin: 12px 0;
++  border: 1px solid var(--border);
++  border-radius: 12px;
++  background: var(--surface);
++}
++
++.section > summary {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  min-height: 48px;
++  padding: 0 16px;
++  cursor: pointer;
++  font-weight: 600;
++}
++
++.section__body {
++  display: grid;
++  gap: 12px;
++  padding: 0 16px 16px;
++}
++
++.item-rows {
++  display: grid;
++  margin: 0;
++}
++
++.item-row {
++  display: grid;
++  grid-template-columns: 1fr auto;
++  gap: 0 12px;
++  padding: 8px 0;
++  border-bottom: 1px solid var(--border);
++}
++
++.item-row:last-child {
++  border-bottom: 0;
++}
++
++.item-row__name {
++  font-weight: 600;
++  overflow-wrap: anywhere;
++}
++
++.item-row__total {
++  grid-row: 1 / span 2;
++  grid-column: 2;
++  align-self: center;
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++}
++
++.item-row__detail {
++  font-size: 0.85rem;
++}
++
++.payment-row__actions {
++  display: flex;
++  justify-content: flex-start;
++}
++
++.queue__item {
++  display: flex;
++  flex-direction: column;
++  align-items: stretch;
++  gap: 4px;
++}
++
++.queue__item .actions {
++  margin: 8px 0 0;
++}
++
++.items-editor {
++  display: grid;
++  gap: 8px;
++}
++
++.items-editor .lines__summary {
++  position: static;
++  background: transparent;
++  padding: 0;
++  border-bottom: 0;
++}
++
++.items-editor .composer {
++  position: static;
++  border-top: 0;
++  background: transparent;
++}
++
++.chip--warn {
++  color: var(--warning, #b45309);
++  border-color: var(--warning, #b45309);
++}
+-- 
+2.43.0
+

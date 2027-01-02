@@ -11,6 +11,7 @@
 <PageTitle>@L["Trial_Title"] · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="plus/ia" Text="@L["Trial_Back"]" />
     <h1>@L["Trial_Title"]</h1>
     <p class="muted">@L["Trial_Intro"]</p>
 
@@ -50,7 +51,7 @@
     {
         <h2>@L["Trial_Result"]</h2>
         <p class="notice">@L["Trial_Draft"]</p>
-        <p><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></p>
+        <div class="actions"><button type="button" class="button" @onclick="() => CreateDraft(result)">@L["Trial_CreateDraft"]</button></div>
         <p class="muted">@string.Format(L["Trial_Meta"].Value, result.Model, result.PromptVersion, result.Attempts)</p>
         @if (result.Usage.InputTokens + result.Usage.OutputTokens > 0)
         {
@@ -146,8 +147,6 @@
             <pre class="trial__raw">@raw</pre>
         </details>
     }
-
-    <p><a href="plus/ia">@L["Trial_Back"]</a></p>
 </section>
 
 @code {

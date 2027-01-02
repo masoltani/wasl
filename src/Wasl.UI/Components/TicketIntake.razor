@@ -14,6 +14,7 @@
 <PageTitle>@(Import ? L["Import_Title"] : L["Scan_Title"]) · @L["App_Name"]</PageTitle>
 
 <section class="page">
+    <BackLink Href="achats/nouveau" Text="@L["Detail_BackToHub"]" />
     <h1>@(Import ? L["Import_Title"] : L["Scan_Title"])</h1>
     <p class="muted">@(Import ? L["Import_Intro"] : L["Scan_Intro"])</p>
 
@@ -39,7 +40,7 @@
         <p class="notice notice--error" role="alert">@_problem</p>
         @if (_notConfigured)
         {
-            <p><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></p>
+            <div class="actions"><a class="button button--secondary" href="plus/ia">@L["Scan_OpenAiSettings"]</a></div>
         }
     }
 
@@ -65,7 +66,7 @@
                     {
                         <img class="trial__preview" src="@photo.DataUrl" alt="@string.Format(L["Scan_PhotoAlt"].Value, position)" />
                     }
-                    <div class="scan__actions">
+                    <div class="actions">
                         @if (!Import && position == _photos.Count)
                         {
                             <button type="button" class="button button--secondary" disabled="@_busy" @onclick="RedoLast">@L["Scan_Redo"]</button>
@@ -81,7 +82,7 @@
         @if (_photos.Any(photo => photo.FromPdf))
         {
             <p class="muted">@L["Import_PdfPages"]</p>
-            <p><button type="button" class="button button--secondary" disabled="@_busy" @onclick="Clear">@L["Import_Other"]</button></p>
+            <div class="actions"><button type="button" class="button button--secondary" disabled="@_busy" @onclick="Clear">@L["Import_Other"]</button></div>
         }
     }
 
@@ -111,7 +112,7 @@
 
     @if (_photos.Count > 0)
     {
-        <div class="scan__actions">
+        <div class="actions">
             @if (Network.IsOnline)
             {
                 <button type="button" class="button" disabled="@(_busy || !Config.IsUnlocked)" @onclick="ReadAsync">@L["Scan_Validate"]</button>
@@ -131,8 +132,6 @@
             <p class="muted">@string.Format(L["Scan_Max"].Value, MaxPhotos)</p>
         }
     }
-
-    <p><a href="achats/nouveau">@L["Detail_BackToHub"]</a></p>
 </section>
 
 @code {

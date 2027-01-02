@@ -45,7 +45,7 @@
         <p class="notice" role="status">@(_applied.IsEmpty ? L["History_Empty"].Value : L["History_NoMatch"].Value)</p>
         @if (_applied.IsEmpty)
         {
-            <p><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></p>
+            <div class="actions"><a class="button" href="achats/nouveau">@L["Home_AddPurchase"]</a></div>
         }
     }
     else
