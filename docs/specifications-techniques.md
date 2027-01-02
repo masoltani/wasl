@@ -640,3 +640,10 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Accueil de l'ajout** : le mini-formulaire « sans ticket » (doublon de la saisie rapide) est retiré ; « Saisie complète » et « Tickets à extraire » sont des boutons.
 - **Détail d'un achat** : carte résumé (enseigne, total, date et source, moyens de paiement en pastilles), actions, puis sections repliables : articles (une ligne compacte par article, ouverte), original, ticket, informations (création, modification, modèle d'IA). 
 - **Limites** : rien n'a été vu à l'écran (aucun navigateur pour le .NET dans l'environnement) ; la ligne en cours dans la zone « nouvelle ligne » n'est pas enregistrée si on enregistre l'achat sans l'avoir ajoutée avec « + ».
+
+## 37. Version et nouveautés (0.22.0)
+
+- **Source unique** : `CHANGELOG.md`. `Directory.Build.props` calcule `Version` avec l'expression MSBuild `Regex.Match(ReadAllText(CHANGELOG.md), '(?m)^## \[(\d+\.\d+\.\d+)\]')` : la première version numérotée du fichier (le journal va du plus récent au plus ancien). Repli « 0.0.0 » si le fichier ou la version manque. `AppInfo.Version` lit l'assembly comme avant.
+- **Règle** : chaque livraison ajoute une version en tête du journal (fonction : 0.X.0 ; correctif ou bug : 0.X.Y ; 1.0.0 à la première version publique). Historique reconstitué : 0.1.0 (coquille) à 0.22.0, une version par livraison.
+- **Nouveautés** : `WhatsNew` affiche « Version X · jj/mm/aaaa » pour chaque version (la date est facultative), et « (installée) » pour celle de l'application. Le journal est rédigé pour l'utilisateur final, sans numéro d'US, de bug ni jargon ; le détail technique reste dans ce document.
+- **Tests** : `ChangelogFileTests` (version de l'application = première version du journal, versions numérotées et strictement décroissantes, au moins une rubrique par version, aucun numéro d'US ou de bug dans les entrées). Limite : l'expression MSBuild n'a pas pu être exécutée ici (pas de SDK .NET) ; si elle échoue, la version vaut « 0.0.0 » et le premier test le signale.

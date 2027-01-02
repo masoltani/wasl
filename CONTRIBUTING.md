@@ -6,6 +6,12 @@
 - **L'ordre des US** est dans `docs/user-stories.md`. Une US ne dépend que d'US de numéro inférieur.
 - **Une décision structurante** (plateforme, stockage, sécurité, format) s'écrit dans `docs/adr/` avant d'être codée.
 
+## Versions et nouveautés
+
+- **Un seul endroit : `CHANGELOG.md`.** La version de l'application est la première version numérotée de ce fichier ; `Directory.Build.props` la lit, et l'écran « Plus » et la page « Nouveautés » l'affichent. Ne jamais écrire la version ailleurs.
+- **Chaque livraison (US, correctif ou bug) ajoute en tête du journal une nouvelle version** : fonction nouvelle = version mineure (0.X.0), correctif ou bug = version de correctif (0.X.Y). Le numéro majeur (1.0.0) sera pris à la première version publique.
+- **Le journal parle à l'utilisateur** : ce qui change pour lui, sans numéro d'US ni de bug, sans nom de classe ni jargon. Rubriques « Nouveautés », « Améliorations », « Corrections ». Le détail technique va dans `docs/`. Les tests `ChangelogFileTests` vérifient la version, l'ordre des versions et l'absence de numéros d'US ou de bugs.
+
 ## Tests
 
 - xUnit, AutoFixture, AwesomeAssertions (fork maintenu de FluentAssertions, même API).

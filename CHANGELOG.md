@@ -1,48 +1,177 @@
 # Journal des changements
 
+Ce journal est affiché dans l'application (« Plus » > Nouveautés). Il est écrit pour l'utilisateur : ce qui change pour lui, sans numéro d'US ni vocabulaire technique (le détail technique est dans `docs/`).
+
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement [SemVer](https://semver.org/lang/fr/).
-La version courante est définie dans `Directory.Build.props`.
 
-## [Non publié]
+**Règle : chaque livraison (US, correctif ou bug) ajoute ici, en tête, une version, et c'est le seul endroit à modifier.** La version de l'application est la première version numérotée de ce fichier (lue par `Directory.Build.props`). Nouvelle fonction : version mineure (0.X.0). Correctif ou bug : version de correctif (0.X.Y). Rubriques : « Nouveautés », « Améliorations », « Corrections ».
 
-### Ajouté
+## [0.22.0] - 2027-01-01
 
-- Scanner hors ligne, extraire plus tard (US-021) : sans réseau (ou si tu préfères lire plus tard), « Mettre en file » / « Extraire plus tard » range les photos sur ton appareil. La file « Tickets à extraire » (`achats/a-extraire`) se vide toute seule au retour du réseau ou au lancement (clé d'IA déverrouillée), ou sur demande ; chaque ticket montre son état (en attente, échec avec la cause, brouillon prêt) et peut être relu, réessayé ou supprimé. L'accueil signale les brouillons prêts. Un échec dû à l'environnement (pas de réseau, clé verrouillée) laisse le ticket en attente. Nouvelle collection locale, non sauvegardée (migration 4) ; contrôle : `tools/network-browser-test/run.mjs`. `ScanQueue`, `INetworkStatus`, `PendingScan`.
-- Éviter les doublons (US-020) : avant d'enregistrer un ticket lu par l'IA, Wasl vérifie qu'aucun achat n'a la même enseigne, le même total et la même heure (à une minute près). S'il existe, l'avertissement le rappelle avec un lien et propose « Conserver quand même » ou « Annuler l'enregistrement ».
-- Conserver l'original du ticket (US-019) : la photo ou le PDF d'origine est gardé sur ton appareil avec l'achat, comme preuve d'achat (garantie), et s'affiche depuis le détail. Case « Conserver l'original » sur le brouillon, taille limitée (PDF de 3 Mo au plus), indicateur d'espace dans Sauvegarde, effacement avec l'achat (annulable un jour), et option « Inclure les originaux » dans la sauvegarde. Nouvelle collection locale (migration 3).
-- Importer un PDF (US-018) : la tuile « Importer un fichier » accepte une image ou un PDF exporté depuis l'application d'une enseigne. Le PDF est envoyé tel quel si ton modèle les lit, sinon toutes ses pages (8 au plus) sont converties en images sur ton appareil. Un fichier illisible ou d'un autre type est refusé avec un message clair. Embarque pdf.js (Apache-2.0, `THIRD-PARTY-NOTICES.md`) ; contrôle : `tools/pdf-browser-test/run.mjs`. `IPdfRenderer`, `IntakeFiles`.
-- Prendre un ticket en photo (US-017) : la tuile « Scanner un ticket » ouvre l'appareil photo, propose de refaire ou de valider la photo, permet d'ajouter une deuxième photo pour un ticket long (jusqu'à 4, lues ensemble), et garde l'import d'une image si l'appareil photo est refusé. La lecture réussie ouvre le brouillon à relire. `IReceiptExtractor.ExtractAsync` accepte plusieurs images.
-- Repérer les lignes douteuses (US-016) : à la relecture d'un ticket, les lignes que l'IA a lues avec peu de confiance sont marquées « À relire », avec le pourcentage. Tu règles le seuil, tu passes d'une ligne douteuse à la suivante d'un bouton, et une ligne corrigée (ou confirmée par « C'est bon ») n'est plus signalée. `LineDoubt`, `ReviewSettingsService`.
-- Être averti quand le ticket est incohérent (US-015) : si le total TTC ne correspond pas à la somme des lignes (remises déduites) ou au total HT + TVA, à plus de 0,02 € près, un encart montre l'écart en euros pendant la relecture, dans le détail et l'historique (« à vérifier »). Tu peux enregistrer quand même ; l'alerte disparaît dès que tu corriges. `TicketConsistency`.
-- Créer un achat à partir de l'extraction (US-014) : après la lecture d'un ticket, « Créer un achat à partir de ce résultat » ouvre un brouillon prérempli que tu corriges (en-tête, lignes, paiements, adresse, HT, TVA, remise, fidélité) avec les totaux recalculés. Rien n'est compté avant « Enregistrer » ; tu peux abandonner le brouillon. Un achat identique déjà présent est signalé. L'achat enregistré est « Avec ticket ». `ReceiptDraft`, `TicketDetails`, `PurchaseService.FindDuplicateAsync`.
-- Mesure de la qualité d'extraction (US-013) : un outil à lancer à la main compare la lecture de l'IA à une saisie de référence sur tes vrais tickets, pour deux ou trois modèles, et mesure lignes exactes, totaux exacts, tickets sans correction, durée et coût par ticket. Guide : `docs/mesure-extraction.md`. L'essai d'extraction affiche aussi les jetons consommés.
-- Extraire les données d'un ticket (US-012) : « Plus » > Intelligence artificielle > Essayer l'extraction. Tu choisis une photo, elle est réduite sur ton appareil puis lue par ton IA, et tu vois ce qu'elle a compris (enseigne, date, totaux, articles, paiements, fidélité) avec des alertes si les montants ne collent pas. Une réponse inexploitable est redemandée une seule fois. Rien n'est ajouté à ton historique. `AiReceiptExtractor`, `ExtractionParser`, `ExtractionSchema`, module `wasl-images.js` (contrôle : `tools/images-browser-test/run.mjs`).
-- Configurer mon IA (US-011) : « Plus » > Intelligence artificielle. Tu choisis ton fournisseur (préréglages ou adresse libre), ton modèle et ses capacités, et tu saisis ta clé : elle est chiffrée sur ton appareil avec une phrase secrète et ne s'affiche plus jamais. Un bouton teste la connexion et explique l'échec (clé refusée, quota, modèle introuvable, réseau ou accès navigateur refusé). Tu peux modifier ou supprimer la clé à tout moment. `AiConfigService`, `AiConnectionTester`, `BrowserSecretCipher`, module `wasl-secrets.js` (contrôle : `tools/secrets-browser-test/run.mjs`).
-- Ajouter un achat simplement (US-062) : un accueil de l'ajout, une saisie rapide (enseigne en un geste, montant au pavé numérique, date, moyen de paiement) et un détail article par article avec suggestions tirées de tes achats passés, écart avec le total toujours visible. Le formulaire complet reste disponible pour plusieurs moyens de paiement. Scanner et importer arrivent bientôt. `AmountEntry`, `TextSearch`, `PurchaseService.SuggestItemsAsync`.
-- Mise à jour à la demande (US-010) : bannière « nouvelle version prête » avec Recharger ou Plus tard, activation de la nouvelle version seulement après accord (`SKIP_WAITING`), page « Nouveautés » alimentée par ce journal. `IUpdateNotifier`, `BrowserUpdateNotifier`, `ChangelogParser`, module `wasl-updates.js` (contrôle avec un vrai service worker : `tools/updates-browser-test/run.mjs`).
-- Sauvegarde et restauration (US-009) : export JSON versionné (achats, lignes, paiements, suppressions), import avec aperçu et fusion par date de modification, jamais de suppression, rappel de sauvegarde réglable sur l'accueil, enregistrement ou partage selon l'appareil. `BackupService`, `IFileSaver`, module `wasl-files.js` (contrôle : `tools/files-browser-test/run.mjs`), migration 2 (collection locale `settings`).
-- Solution .NET 10 : `Wasl.Domain`, `Wasl.Application`, `Wasl.Client.Core`, `Wasl.UI` (bibliothèque Razor), `Wasl.Web` (hôte PWA).
-- PWA installable avec manifeste, icônes et service worker hors ligne (US-002).
-- Coquille de l'application : navigation, écran d'accueil, écran « Plus » avec la version (US-003).
-- Dépenses du mois (US-008) : total, nombre d'achats et répartition par enseigne avec part en pourcentage, navigation mois précédent et suivant, état vide explicite, entrée « Dépenses » dans la navigation. `SpendingService`.
-- Détail article par article (US-007) : lignes d'un achat (nom, quantité décimale, prix unitaire, remise, titre-restaurant, gain de fidélité, garantie 2 ans), total des lignes et écart, modification et suppression des lignes, affichage dans le détail. `ReceiptItem`, `ItemInput`.
-- Historique des achats (US-006) : liste du plus récent au plus ancien avec filtres (enseigne, période, montant), détail, modification, suppression avec confirmation et annulation. `IRepository<T>.RestoreAsync`.
-- Saisie d'un achat (US-005) : écran « Ajouter » (enseigne avec suggestions, date et heure, montant TTC, moyens de paiement multiples), validation (enseigne, date non future, montant positif, paiements cohérents), enregistrement hors ligne. Entité `Receipt`, `PurchaseService`.
-- Énumérations stockées en texte dans IndexedDB.
-- Stockage local IndexedDB (US-004) : `DocumentRepository<T>` derrière `IRepository<T>`, projet `Wasl.Client.Web` (module `wasl-storage.js`), migrations versionnées (`SchemaMigrations`), demande de stockage persistant, écran d'erreur si le stockage est indisponible, état de la persistance dans « Plus ».
-- Contrôle du module IndexedDB dans un vrai navigateur : `tools/storage-browser-test/run.mjs` (hors CI).
-- Dépôt en mémoire `InMemoryRepository<T>` et contrat `IRepository<T>` (suppression logique, dates gérées).
-- Tests xUnit avec AutoFixture et AwesomeAssertions, structurés en Arrange / Act / Assert.
-- Documentation : user stories, spécifications fonctionnelles et techniques, décisions d'architecture.
-- Contrôle des licences de toutes les dépendances (`tools/check-licenses.sh`, exécuté par la CI) : seules les licences permissives sont acceptées.
+### Nouveautés
 
-### Modifié
+- La page « Nouveautés » indique la version de chaque changement et repère celle que tu utilises.
 
-- Interface : un seul formulaire d'achat (création, modification, brouillon d'un ticket) avec sections repliables et articles en cartes (l'ancienne page « Articles » disparaît, ses suggestions sont conservées) ; détail d'un achat en carte résumé avec sections repliables ; actions en boutons (barres `actions`, pleine largeur sur mobile) et retour en flèche en haut de page ; boutons de la file « à extraire » replacés ; mini-formulaire « sans ticket » retiré de l'accueil de l'ajout (doublon de la saisie rapide). Voir spec technique § 36.
+## [0.21.0] - 2027-01-01
 
-### Corrigé
+### Améliorations
 
-- Tests de la file « à extraire » (US-021) : l'ordre des entrées créées dans la même milliseconde n'était pas déterministe (horloge figée, identifiants GUID v7 aléatoires dans la milliseconde) ; le test utilise maintenant une horloge qui avance. Le code de production n'a pas changé : en usage réel, deux tickets ne sont jamais rangés dans la même milliseconde.
-- BUG-002 : sur un ticket Carrefour, « 4*NOM » ou « 6*NOM » (code de rayon) était lu comme une quantité, et le bon de réduction faussait la comparaison des totaux. Le prompt (version « 2 ») précise où se lit la quantité, que le préfixe « chiffre* » est un code de rayon (ni quantité ni partie du nom), et que « remise totale » ne contient que ce qui ne se rattache à aucune ligne (bon de réduction, coupon), jamais un « total des avantages ». La vérification HT + TVA admet aussi cette remise, puisqu'un bon de réduction ne change pas les bases de TVA. Le champ du formulaire s'appelle « Remise hors lignes (bon de réduction, coupon) ».
-- BUG-001 : la date et l'heure choisies à la saisie d'un achat (formulaire complet et saisie rapide) n'étaient pas prises en compte : le champ revenait à la valeur par défaut. Le champ est maintenant lu à part, sans dépendre de la langue de l'appareil (`DateTimeLocalInput`, `LocalDateTimeInput`) ; un texte illisible est signalé au lieu d'être ignoré.
-- Contrôle des licences : quatre dépendances transitives des tests (`Fare`, `xunit.abstractions`, `NETStandard.Library`, `Microsoft.NETCore.Platforms`), illisibles pour l'outil, sont ignorées par nom sous `tests/` uniquement, avec la justification dans `tools/check-licenses.sh` et l'ADR 0006.
+- Un seul formulaire pour ajouter, modifier et relire un achat. Les paiements, les articles et le ticket sont des sections que tu déplies.
+- Les articles s'affichent en cartes compactes, une ligne par article. Touche une carte pour la modifier ; les suggestions restent proposées quand tu ajoutes une ligne.
+- Le détail d'un achat est plus lisible : un résumé (enseigne, total, date, paiements) puis des sections repliables (articles, original du ticket, ticket, informations).
+- Certains liens deviennent des boutons, le retour est une flèche en haut de page, et les boutons sont alignés à gauche (pleine largeur sur téléphone). Ceux de la file « Tickets à extraire » sont mieux placés.
+- « Détailler » après une saisie rapide ouvre le formulaire de modification. L'ancienne page « Articles » et le petit formulaire « sans ticket » de l'accueil de l'ajout disparaissent : la saisie rapide les remplace.
+- La touche Entrée n'enregistre plus l'achat par mégarde.
+
+## [0.20.2] - 2027-01-01
+
+### Corrections
+
+- Fiabilisation interne des vérifications automatiques de la file « Tickets à extraire » (aucun changement visible).
+
+## [0.20.1] - 2026-12-31
+
+### Corrections
+
+- Sur un ticket Carrefour, « 4* » ou « 6* » devant un article (code de rayon) n'est plus lu comme une quantité, et n'est plus recopié dans le nom.
+- Un bon de réduction ne provoque plus un faux écart entre le total lu et le total calculé. Le champ s'appelle « Remise hors lignes (bon de réduction, coupon) ».
+
+## [0.20.0] - 2026-12-31
+
+### Nouveautés
+
+- Scanner sans réseau : « Mettre en file » garde tes photos sur l'appareil. Elles sont lues au retour du réseau, ou quand tu le demandes (« Tickets à extraire »).
+- Chaque ticket de la file montre son état (en attente, échec avec la cause, brouillon prêt) et peut être relu, réessayé ou supprimé. L'accueil signale les brouillons prêts.
+- En ligne aussi, « Extraire plus tard » met un ticket de côté.
+
+## [0.19.1] - 2026-12-30
+
+### Corrections
+
+- La date et l'heure choisies à la saisie d'un achat sont enfin prises en compte (saisie rapide et formulaire complet).
+
+## [0.19.0]
+
+### Nouveautés
+
+- Avant d'enregistrer un ticket lu par l'IA, Wasl t'avertit si un achat identique existe déjà (même enseigne, même total, même heure à une minute près). Tu peux le conserver quand même ou annuler.
+
+## [0.18.0]
+
+### Nouveautés
+
+- La photo ou le PDF d'origine du ticket peut être gardé avec l'achat, comme preuve d'achat (garantie). Tu le revois depuis le détail de l'achat. Il est effacé avec l'achat et peut être inclus dans la sauvegarde.
+
+## [0.17.0]
+
+### Nouveautés
+
+- « Importer un fichier » accepte une image ou un PDF exporté depuis l'application d'une enseigne. Les PDF de plusieurs pages sont lus en entier.
+
+## [0.16.0]
+
+### Nouveautés
+
+- « Scanner un ticket » ouvre l'appareil photo. Tu peux refaire une photo, ou en ajouter (jusqu'à quatre) pour un ticket long.
+
+## [0.15.0]
+
+### Nouveautés
+
+- À la relecture d'un ticket, les lignes que l'IA a lues avec peu de confiance sont marquées « à relire ». Tu règles le seuil, et tu passes d'une ligne douteuse à l'autre.
+
+## [0.14.0]
+
+### Nouveautés
+
+- Un avertissement s'affiche quand le total d'un ticket ne correspond pas à la somme des lignes ou à HT + TVA.
+
+## [0.13.0]
+
+### Nouveautés
+
+- Après la lecture d'un ticket, tu relis et corrige le résultat dans le formulaire d'achat, puis tu l'enregistres : rien n'est ajouté à ton historique sans ton accord.
+
+## [0.12.0]
+
+### Nouveautés
+
+- Un outil à lancer à part mesure la qualité de lecture d'un modèle d'IA sur tes propres tickets, pour choisir le plus fiable.
+
+## [0.11.0]
+
+### Nouveautés
+
+- « Plus » > Intelligence artificielle > Essayer l'extraction : tu choisis une photo et tu vois ce que l'IA lit sur le ticket (enseigne, date, lignes, totaux, paiements).
+
+## [0.10.0]
+
+### Nouveautés
+
+- « Plus » > Intelligence artificielle : tu choisis ton fournisseur (préréglages ou adresse libre), ton modèle et ta clé. La clé reste sur ton appareil, protégée par une phrase secrète, et n'est envoyée qu'à ton fournisseur. Un test vérifie la connexion.
+
+## [0.9.0]
+
+### Nouveautés
+
+- Ajout d'un achat simplifié : un écran d'accueil de l'ajout, une saisie rapide (enseigne en un geste, montant au pavé numérique, date, moyen de paiement) et l'ajout des articles après coup, avec suggestions.
+
+## [0.8.1]
+
+### Corrections
+
+- Publication automatique de l'application en ligne, à chaque version.
+
+## [0.8.0]
+
+### Nouveautés
+
+- Quand une nouvelle version est prête, une bannière te le dit : tu choisis de recharger ou de le faire plus tard, sans perdre ce que tu saisis.
+
+## [0.7.0]
+
+### Nouveautés
+
+- Sauvegarde et restauration : tu exportes tes achats dans un fichier, et tu les restaures avec un aperçu avant de fusionner. Un rappel te prévient quand la dernière sauvegarde est ancienne.
+
+## [0.6.1]
+
+### Corrections
+
+- Correctif interne des contrôles automatiques des licences (aucun changement visible).
+
+## [0.6.0]
+
+### Nouveautés
+
+- « Dépenses » : le total du mois, le nombre d'achats et la répartition par enseigne, avec navigation de mois en mois.
+
+## [0.5.0]
+
+### Nouveautés
+
+- Le détail d'un achat peut lister les articles : nom, quantité, prix, remise, éligibilité titre-restaurant, garantie de 2 ans et gain de fidélité.
+
+## [0.4.0]
+
+### Nouveautés
+
+- L'historique des achats, du plus récent au plus ancien, avec des filtres (enseigne, période, montant), le détail, la modification et la suppression annulable.
+
+## [0.3.0]
+
+### Nouveautés
+
+- Saisie d'un achat : enseigne (avec suggestions), date et heure, montant et plusieurs moyens de paiement.
+
+## [0.2.0]
+
+### Nouveautés
+
+- Tes achats sont enregistrés sur ton appareil et restent disponibles sans réseau.
+
+## [0.1.0]
+
+### Nouveautés
+
+- Application installable sur le téléphone, qui fonctionne hors ligne, avec un accueil, une navigation et un écran « Plus » qui indique la version.

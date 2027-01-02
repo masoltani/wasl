@@ -466,4 +466,7 @@
   <data name="Queue_Banner_Failed" xml:space="preserve"><value>Lecture échouée : {0}</value></data>
   <data name="Queue_Banner_Open" xml:space="preserve"><value>Voir la file</value></data>
   <data name="Detail_Info" xml:space="preserve"><value>Informations</value></data>
+  <data name="WhatsNew_Release" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="WhatsNew_Release_Date" xml:space="preserve"><value>Version {0} · {1}</value></data>
+  <data name="WhatsNew_Installed" xml:space="preserve"><value>(installée)</value></data>
 </root>

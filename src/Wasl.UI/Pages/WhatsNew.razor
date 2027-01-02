@@ -33,7 +33,23 @@
 
     protected override void OnInitialized() => _releases = ChangelogSource.Load();
 
-    private string ReleaseTitle(ChangelogRelease release) => release.IsUnreleased
-        ? L["WhatsNew_Unreleased"].Value
-        : release.Date is null ? release.Version : $"{release.Version} · {release.Date}";
+    /// <summary>« Version 0.21.0 · 01/01/2027 », suivi de « (installée) » pour la version de l'application.</summary>
+    private string ReleaseTitle(ChangelogRelease release)
+    {
+        if (release.IsUnreleased)
+        {
+            return L["WhatsNew_Unreleased"].Value;
+        }
+
+        var title = release.Date is null
+            ? string.Format(L["WhatsNew_Release"].Value, release.Version)
+            : string.Format(L["WhatsNew_Release_Date"].Value, release.Version, FormatDate(release.Date));
+
+        return release.Version == AppInfo.Version ? $"{title} {L["WhatsNew_Installed"].Value}" : title;
+    }
+
+    private static string FormatDate(string iso) =>
+        DateOnly.TryParseExact(iso, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+            ? date.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)
+            : iso;
 }
