@@ -518,6 +518,10 @@ Objectif : rendre lisibles les noms techniques (« LAIT XD2S » devient « Lait 
 | US-028 | Fusionner deux produits en double | L'historique, les alias et les familles sont reportés sur le produit conservé. |
 | US-029 | Prix normalisé : €/kg, €/L ou €/unité, net de remise | Un article sans contenance connue est exclu des comparaisons et signalé. |
 
+#### US-022 — détail
+
+Statut : **fait dans la solution fournie.** Écran « Plus » > Catalogue (`/plus/catalogue`) : liste triée par nom, recherche, création et modification (`/plus/catalogue/nouveau`, `/plus/catalogue/{id}`). Choix : un produit est unique par (nom, marque) sans tenir compte des accents ni de la casse ; la contenance est facultative (positive, 1 000 000 au plus) ; la suppression d'un produit utilisé est refusée et propose un produit de remplacement vers lequel les lignes d'achat sont reportées ; le catalogue est sauvegardé avec les achats. Le champ `ProductId` est ajouté dès maintenant aux lignes d'achat, mais rien ne le renseigne avant l'US-023.
+
 ### R3 — Statistiques
 
 | US | Portée | Critères principaux |

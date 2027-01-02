@@ -18,6 +18,7 @@ builder.Services
     .AddDocumentRepository<Receipt>("receipts")
     .AddDocumentRepository<AppSettings>("settings")
     .AddDocumentRepository<PendingScan>("pendingScans")
+    .AddDocumentRepository<Product>("products")
     .AddWaslUi();
 
 await builder.Build().RunAsync();

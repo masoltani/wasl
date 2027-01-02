@@ -647,3 +647,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
 - **Règle** : chaque livraison ajoute une version en tête du journal (fonction : 0.X.0 ; correctif ou bug : 0.X.Y ; 1.0.0 à la première version publique). Historique reconstitué : 0.1.0 (coquille) à 0.22.0, une version par livraison.
 - **Nouveautés** : `WhatsNew` affiche « Version X · jj/mm/aaaa » pour chaque version (la date est facultative), et « (installée) » pour celle de l'application. Le journal est rédigé pour l'utilisateur final, sans numéro d'US, de bug ni jargon ; le détail technique reste dans ce document.
 - **Tests** : `ChangelogFileTests` (version de l'application = première version du journal, versions numérotées et strictement décroissantes, au moins une rubrique par version, aucun numéro d'US ou de bug dans les entrées). Limite : l'expression MSBuild n'a pas pu être exécutée ici (pas de SDK .NET) ; si elle échoue, la version vaut « 0.0.0 » et le premier test le signale.
+
+## 38. Catalogue de produits (US-022, version 0.23.0)
+
+- **Domaine** : `Product` (`Name`, `Brand?`, `Unit` parmi pièce/kg/g/L/cL/mL, `Content?`, `MealVoucherEligible`, `TwoYearWarranty`). `ReceiptItem` reçoit `Guid? ProductId` (dernier paramètre, facultatif : les anciens documents restent lisibles). Rien ne le renseigne avant l'US-023.
+- **Stockage** : migration 5 (collection `products`, gelée par un test), déclarée « sauvegardée » dans `BackupFormat` ; dépôt `IRepository<Product>` enregistré dans `Program.cs`.
+- **Service** : `ProductService` (`GetAsync`, `ListAsync(query)`, `CreateAsync`, `UpdateAsync`, `UsageAsync`, `DeleteAsync(id, replacementId?)`). Validation : nom obligatoire (150 max), marque 100 max, contenance dans ]0 ; 1 000 000]. Doublon = même (nom, marque) normalisés (accents, casse, espaces), hors le produit lui-même.
+- **Recherche** : tous les mots saisis doivent figurer dans « nom marque » normalisé ; tri par nom normalisé.
+- **Suppression** : produit utilisé par des achats actifs → `InUse` avec le décompte (achats, lignes) ; avec un produit de remplacement valide, les lignes sont reportées puis le produit est supprimé (suppression logique) ; remplacement inconnu ou identique → `ReplacementInvalid`, rien ne change. Les achats supprimés ne comptent pas.
+- **Interface** : `Catalogue`, `ProductEdit`, `ProductText` ; entrée dans « Plus ». Les suggestions de saisie restent issues de l'historique jusqu'à l'US-024.
+- **Limites** : rien n'a été compilé ni vu à l'écran (pas de SDK .NET ici) ; les modifications d'un achat reconstruisent les lignes depuis le formulaire, donc un `ProductId` serait perdu à la modification (à traiter en US-023).

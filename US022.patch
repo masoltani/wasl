@@ -1,0 +1,1233 @@
+From 49fb68bde8ed8787231376ffcfaeb78fe90e0601 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 06:02:35 +0000
+Subject: [PATCH] =?UTF-8?q?US-022=20:=20g=C3=A9rer=20le=20catalogue=20de?=
+ =?UTF-8?q?=20produits?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Produit (nom, marque, unité, contenance, titre-restaurant, garantie), service,
+recherche, suppression avec remplacement, écrans Catalogue, version 0.23.0.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HVAiz74rks2KUjrx1eJDNp
+---
+ CHANGELOG.md                                  |   9 +
+ README.md                                     |   2 +-
+ docs/specifications-techniques.md             |  10 +
+ docs/user-stories.md                          |   4 +
+ src/Wasl.Application/DependencyInjection.cs   |   1 +
+ src/Wasl.Application/ProductService.cs        | 212 +++++++++++++
+ src/Wasl.Client.Core/Storage/BackupFormat.cs  |   2 +-
+ .../Storage/SchemaMigrations.cs               |   4 +
+ src/Wasl.Domain/Product.cs                    |  37 +++
+ src/Wasl.Domain/ReceiptItem.cs                |   6 +-
+ src/Wasl.UI/Components/ProductText.cs         |  61 ++++
+ src/Wasl.UI/Pages/Catalogue.razor             |  67 ++++
+ src/Wasl.UI/Pages/More.razor                  |   4 +
+ src/Wasl.UI/Pages/ProductEdit.razor           | 232 ++++++++++++++
+ src/Wasl.UI/Resources/Strings.resx            |  37 +++
+ src/Wasl.Web/Program.cs                       |   1 +
+ .../ProductServiceTests.cs                    | 295 ++++++++++++++++++
+ .../BackupServiceTests.cs                     |   2 +-
+ .../SchemaMigrationsTests.cs                  |  14 +
+ 19 files changed, 995 insertions(+), 5 deletions(-)
+ create mode 100644 src/Wasl.Application/ProductService.cs
+ create mode 100644 src/Wasl.Domain/Product.cs
+ create mode 100644 src/Wasl.UI/Components/ProductText.cs
+ create mode 100644 src/Wasl.UI/Pages/Catalogue.razor
+ create mode 100644 src/Wasl.UI/Pages/ProductEdit.razor
+ create mode 100644 tests/Wasl.Application.Tests/ProductServiceTests.cs
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 1a9b616..654c9a7 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
+ 
+ **Règle : chaque livraison (US, correctif ou bug) ajoute ici, en tête, une version, et c'est le seul endroit à modifier.** La version de l'application est la première version numérotée de ce fichier (lue par `Directory.Build.props`). Nouvelle fonction : version mineure (0.X.0). Correctif ou bug : version de correctif (0.X.Y). Rubriques : « Nouveautés », « Améliorations », « Corrections ».
+ 
++## [0.23.0] - 2027-01-02
++
++### Nouveautés
++
++- Un catalogue de produits (« Plus » > Catalogue) : tu peux créer, modifier et rechercher tes produits avec un nom lisible, une marque, une unité, une contenance, l'éligibilité titre-restaurant et la garantie de 2 ans.
++- La recherche ignore les accents et les majuscules, et cherche aussi dans la marque.
++- Supprimer un produit déjà utilisé dans tes achats est refusé, sauf si tu choisis un produit de remplacement : tes achats sont alors reportés dessus.
++- Ton catalogue est inclus dans la sauvegarde de tes données.
++
+ ## [0.22.0] - 2027-01-01
+ 
+ ### Nouveautés
+diff --git a/README.md b/README.md
+index 61cd7bd..0bb0d7f 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Application de suivi des dépenses à partir des tickets de caisse (PWA en Blazo
+ 
+ On photographie ou on importe un ticket, une IA choisie par l'utilisateur en extrait les données, et Wasl en tire un historique, des statistiques par enseigne et par article, puis des conseils pour faire les courses au meilleur prix.
+ 
+-> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-021 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
++> **Statut : démarrage.** La solution contient la coquille installable et le stockage local (US-001 à US-022 et US-062). Les fonctions arrivent US par US, dans l'ordre de `docs/user-stories.md`.
+ 
+ ## Documents de référence
+ 
+diff --git a/docs/specifications-techniques.md b/docs/specifications-techniques.md
+index 0a88b0b..453151f 100644
+--- a/docs/specifications-techniques.md
++++ b/docs/specifications-techniques.md
+@@ -647,3 +647,13 @@ IRepository<T>                      Wasl.Application   contrat vu par les cas d'
+ - **Règle** : chaque livraison ajoute une version en tête du journal (fonction : 0.X.0 ; correctif ou bug : 0.X.Y ; 1.0.0 à la première version publique). Historique reconstitué : 0.1.0 (coquille) à 0.22.0, une version par livraison.
+ - **Nouveautés** : `WhatsNew` affiche « Version X · jj/mm/aaaa » pour chaque version (la date est facultative), et « (installée) » pour celle de l'application. Le journal est rédigé pour l'utilisateur final, sans numéro d'US, de bug ni jargon ; le détail technique reste dans ce document.
+ - **Tests** : `ChangelogFileTests` (version de l'application = première version du journal, versions numérotées et strictement décroissantes, au moins une rubrique par version, aucun numéro d'US ou de bug dans les entrées). Limite : l'expression MSBuild n'a pas pu être exécutée ici (pas de SDK .NET) ; si elle échoue, la version vaut « 0.0.0 » et le premier test le signale.
++
++## 38. Catalogue de produits (US-022, version 0.23.0)
++
++- **Domaine** : `Product` (`Name`, `Brand?`, `Unit` parmi pièce/kg/g/L/cL/mL, `Content?`, `MealVoucherEligible`, `TwoYearWarranty`). `ReceiptItem` reçoit `Guid? ProductId` (dernier paramètre, facultatif : les anciens documents restent lisibles). Rien ne le renseigne avant l'US-023.
++- **Stockage** : migration 5 (collection `products`, gelée par un test), déclarée « sauvegardée » dans `BackupFormat` ; dépôt `IRepository<Product>` enregistré dans `Program.cs`.
++- **Service** : `ProductService` (`GetAsync`, `ListAsync(query)`, `CreateAsync`, `UpdateAsync`, `UsageAsync`, `DeleteAsync(id, replacementId?)`). Validation : nom obligatoire (150 max), marque 100 max, contenance dans ]0 ; 1 000 000]. Doublon = même (nom, marque) normalisés (accents, casse, espaces), hors le produit lui-même.
++- **Recherche** : tous les mots saisis doivent figurer dans « nom marque » normalisé ; tri par nom normalisé.
++- **Suppression** : produit utilisé par des achats actifs → `InUse` avec le décompte (achats, lignes) ; avec un produit de remplacement valide, les lignes sont reportées puis le produit est supprimé (suppression logique) ; remplacement inconnu ou identique → `ReplacementInvalid`, rien ne change. Les achats supprimés ne comptent pas.
++- **Interface** : `Catalogue`, `ProductEdit`, `ProductText` ; entrée dans « Plus ». Les suggestions de saisie restent issues de l'historique jusqu'à l'US-024.
++- **Limites** : rien n'a été compilé ni vu à l'écran (pas de SDK .NET ici) ; les modifications d'un achat reconstruisent les lignes depuis le formulaire, donc un `ProductId` serait perdu à la modification (à traiter en US-023).
+diff --git a/docs/user-stories.md b/docs/user-stories.md
+index 2b7220a..0dca2fc 100644
+--- a/docs/user-stories.md
++++ b/docs/user-stories.md
+@@ -518,6 +518,10 @@ Objectif : rendre lisibles les noms techniques (« LAIT XD2S » devient « Lait
+ | US-028 | Fusionner deux produits en double | L'historique, les alias et les familles sont reportés sur le produit conservé. |
+ | US-029 | Prix normalisé : €/kg, €/L ou €/unité, net de remise | Un article sans contenance connue est exclu des comparaisons et signalé. |
+ 
++#### US-022 — détail
++
++Statut : **fait dans la solution fournie.** Écran « Plus » > Catalogue (`/plus/catalogue`) : liste triée par nom, recherche, création et modification (`/plus/catalogue/nouveau`, `/plus/catalogue/{id}`). Choix : un produit est unique par (nom, marque) sans tenir compte des accents ni de la casse ; la contenance est facultative (positive, 1 000 000 au plus) ; la suppression d'un produit utilisé est refusée et propose un produit de remplacement vers lequel les lignes d'achat sont reportées ; le catalogue est sauvegardé avec les achats. Le champ `ProductId` est ajouté dès maintenant aux lignes d'achat, mais rien ne le renseigne avant l'US-023.
++
+ ### R3 — Statistiques
+ 
+ | US | Portée | Critères principaux |
+diff --git a/src/Wasl.Application/DependencyInjection.cs b/src/Wasl.Application/DependencyInjection.cs
+index 3a70336..9b0ecac 100644
+--- a/src/Wasl.Application/DependencyInjection.cs
++++ b/src/Wasl.Application/DependencyInjection.cs
+@@ -17,6 +17,7 @@ public static class DependencyInjection
+         services.AddSingleton<ReceiptDraftStore>();
+         services.AddSingleton<ReviewSettingsService>();
+         services.AddSingleton<ScanQueue>();
++        services.AddSingleton<ProductService>();
+         services.AddSingleton<IReceiptExtractor>(provider => new AiReceiptExtractor(
+             provider.GetRequiredService<AiConfigService>(), provider.GetService<HttpClient>() ?? new HttpClient()));
+         return services;
+diff --git a/src/Wasl.Application/ProductService.cs b/src/Wasl.Application/ProductService.cs
+new file mode 100644
+index 0000000..c2a1778
+--- /dev/null
++++ b/src/Wasl.Application/ProductService.cs
+@@ -0,0 +1,212 @@
++using Wasl.Domain;
++
++namespace Wasl.Application;
++
++/// <summary>Raison du refus d'un produit (US-022).</summary>
++public enum ProductError
++{
++    NameMissing,
++    NameTooLong,
++    BrandTooLong,
++
++    /// <summary>Contenance nulle, négative ou démesurée.</summary>
++    ContentInvalid,
++
++    /// <summary>Un produit de même nom et de même marque existe déjà (la fusion de doublons viendra avec US-028).</summary>
++    Duplicate,
++
++    /// <summary>Le produit est utilisé par des achats : il ne peut être supprimé sans produit de remplacement.</summary>
++    InUse,
++
++    /// <summary>Le produit de remplacement n'existe pas, ou est le produit supprimé lui-même.</summary>
++    ReplacementInvalid,
++}
++
++/// <summary>Saisie d'un produit. La contenance est en <see cref="Unit"/> ; vide si elle n'est pas connue.</summary>
++public sealed record ProductInput(
++    string? Name,
++    string? Brand,
++    ProductUnit Unit,
++    decimal? Content,
++    bool MealVoucherEligible,
++    bool TwoYearWarranty);
++
++public sealed record ProductResult(Product? Product, IReadOnlyList<ProductError> Errors)
++{
++    public bool IsSuccess => Product is not null && Errors.Count == 0;
++}
++
++/// <summary>Achats et lignes qui utilisent un produit.</summary>
++public sealed record ProductUsage(int Receipts, int Lines)
++{
++    public bool IsUsed => Lines > 0;
++}
++
++/// <summary>Résultat d'une suppression : l'erreur éventuelle, et l'usage quand le produit est utilisé.</summary>
++public sealed record ProductDeleteResult(IReadOnlyList<ProductError> Errors, ProductUsage? Usage = null)
++{
++    public bool IsSuccess => Errors.Count == 0;
++}
++
++/// <summary>Gestion du catalogue de produits (US-022) : créer, modifier, rechercher, supprimer.</summary>
++public sealed class ProductService(IRepository<Product> products, IRepository<Receipt> receipts)
++{
++    public const int MaxNameLength = 150;
++    public const int MaxBrandLength = 100;
++
++    /// <summary>Contenance maximale : 1 000 000 (en grammes, 1 000 kg).</summary>
++    public const decimal MaxContent = 1_000_000m;
++
++    public Task<Product?> GetAsync(Guid id, CancellationToken cancellationToken = default) => products.GetAsync(id, cancellationToken);
++
++    /// <summary>
++    /// Produits actifs, par nom. Sans requête, tous. Avec une requête, ceux dont le nom ou la marque contient tous ses mots
++    /// (casse et accents ignorés) : « lait grand » trouve « Lait GrandLait 1L ».
++    /// </summary>
++    public async Task<IReadOnlyList<Product>> ListAsync(string? query = null, CancellationToken cancellationToken = default)
++    {
++        var words = TextSearch.Normalize(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
++        return (await products.ListAsync(cancellationToken))
++            .Where(product =>
++            {
++                if (words.Length == 0)
++                {
++                    return true;
++                }
++
++                var haystack = TextSearch.Normalize($"{product.Name} {product.Brand}");
++                return words.All(word => haystack.Contains(word, StringComparison.Ordinal));
++            })
++            .OrderBy(product => TextSearch.Normalize(product.Name), StringComparer.Ordinal)
++            .ThenBy(product => product.Id)
++            .ToList();
++    }
++
++    public async Task<ProductResult> CreateAsync(ProductInput input, CancellationToken cancellationToken = default)
++    {
++        var errors = await ValidateAsync(input, null, cancellationToken);
++        if (errors.Count > 0)
++        {
++            return new ProductResult(null, errors);
++        }
++
++        var product = new Product();
++        Apply(product, input);
++        await products.AddAsync(product, cancellationToken);
++        return new ProductResult(product, []);
++    }
++
++    /// <exception cref="KeyNotFoundException">Le produit n'existe pas.</exception>
++    public async Task<ProductResult> UpdateAsync(Guid id, ProductInput input, CancellationToken cancellationToken = default)
++    {
++        var product = await products.GetAsync(id, cancellationToken)
++            ?? throw new KeyNotFoundException($"Aucun produit actif ne porte l'identifiant {id}.");
++
++        var errors = await ValidateAsync(input, id, cancellationToken);
++        if (errors.Count > 0)
++        {
++            return new ProductResult(null, errors);
++        }
++
++        Apply(product, input);
++        await products.UpdateAsync(product, cancellationToken);
++        return new ProductResult(product, []);
++    }
++
++    /// <summary>Combien d'achats et de lignes d'achats actifs utilisent le produit.</summary>
++    public async Task<ProductUsage> UsageAsync(Guid productId, CancellationToken cancellationToken = default)
++    {
++        var used = (await receipts.ListAsync(cancellationToken))
++            .Select(receipt => receipt.Items.Count(item => item.ProductId == productId))
++            .Where(count => count > 0)
++            .ToList();
++        return new ProductUsage(used.Count, used.Sum());
++    }
++
++    /// <summary>
++    /// Supprime le produit (suppression logique). S'il est utilisé, la suppression est refusée (<see cref="ProductError.InUse"/>, avec l'usage)
++    /// sauf si un produit de remplacement est donné : les lignes qui l'utilisent passent alors au produit de remplacement.
++    /// </summary>
++    public async Task<ProductDeleteResult> DeleteAsync(Guid id, Guid? replacementId = null, CancellationToken cancellationToken = default)
++    {
++        if (await products.GetAsync(id, cancellationToken) is null)
++        {
++            return new ProductDeleteResult([]);
++        }
++
++        var usage = await UsageAsync(id, cancellationToken);
++        if (usage.IsUsed)
++        {
++            if (replacementId is null)
++            {
++                return new ProductDeleteResult([ProductError.InUse], usage);
++            }
++
++            if (replacementId == id || await products.GetAsync(replacementId.Value, cancellationToken) is null)
++            {
++                return new ProductDeleteResult([ProductError.ReplacementInvalid], usage);
++            }
++
++            foreach (var receipt in await receipts.ListAsync(cancellationToken))
++            {
++                if (receipt.Items.Any(item => item.ProductId == id))
++                {
++                    receipt.Items = receipt.Items.Select(item => item.ProductId == id ? item with { ProductId = replacementId } : item).ToList();
++                    await receipts.UpdateAsync(receipt, cancellationToken);
++                }
++            }
++        }
++
++        await products.DeleteAsync(id, cancellationToken);
++        return new ProductDeleteResult([]);
++    }
++
++    private async Task<IReadOnlyList<ProductError>> ValidateAsync(ProductInput input, Guid? ignoredId, CancellationToken cancellationToken)
++    {
++        var errors = new List<ProductError>();
++        var name = input.Name?.Trim() ?? string.Empty;
++        var brand = input.Brand?.Trim() ?? string.Empty;
++
++        if (name.Length == 0)
++        {
++            errors.Add(ProductError.NameMissing);
++        }
++        else if (name.Length > MaxNameLength)
++        {
++            errors.Add(ProductError.NameTooLong);
++        }
++
++        if (brand.Length > MaxBrandLength)
++        {
++            errors.Add(ProductError.BrandTooLong);
++        }
++
++        if (input.Content is { } content && (content <= 0 || content > MaxContent))
++        {
++            errors.Add(ProductError.ContentInvalid);
++        }
++
++        if (name.Length > 0 && errors.Count == 0)
++        {
++            var key = (TextSearch.Normalize(name), TextSearch.Normalize(brand));
++            var exists = (await products.ListAsync(cancellationToken))
++                .Any(other => other.Id != ignoredId && (TextSearch.Normalize(other.Name), TextSearch.Normalize(other.Brand)) == key);
++            if (exists)
++            {
++                errors.Add(ProductError.Duplicate);
++            }
++        }
++
++        return errors;
++    }
++
++    private static void Apply(Product product, ProductInput input)
++    {
++        product.Name = input.Name!.Trim();
++        product.Brand = string.IsNullOrWhiteSpace(input.Brand) ? null : input.Brand.Trim();
++        product.Unit = input.Unit;
++        product.Content = input.Content;
++        product.MealVoucherEligible = input.MealVoucherEligible;
++        product.TwoYearWarranty = input.TwoYearWarranty;
++    }
++}
+diff --git a/src/Wasl.Client.Core/Storage/BackupFormat.cs b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+index befe96d..68a4806 100644
+--- a/src/Wasl.Client.Core/Storage/BackupFormat.cs
++++ b/src/Wasl.Client.Core/Storage/BackupFormat.cs
+@@ -12,7 +12,7 @@ public static class BackupFormat
+     public const int Version = 1;
+ 
+     /// <summary>Collections exportées et importées.</summary>
+-    public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts"];
++    public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts", "products"];
+ 
+     /// <summary>Collections exportées seulement si l'utilisateur le demande (originaux des tickets, lourds), toujours importables.</summary>
+     public static IReadOnlyList<string> OptionalCollections { get; } = ["receiptOriginals"];
+diff --git a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+index 2c25dc5..27c0b12 100644
+--- a/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
++++ b/src/Wasl.Client.Core/Storage/SchemaMigrations.cs
+@@ -27,6 +27,10 @@ public static class SchemaMigrations
+         [
+             new(MigrationKinds.CreateCollection, "pendingScans"),
+         ]),
++        new(5, "Collection des produits du catalogue",
++        [
++            new(MigrationKinds.CreateCollection, "products"),
++        ]),
+     ];
+ 
+     /// <summary>Toutes les collections créées par les migrations.</summary>
+diff --git a/src/Wasl.Domain/Product.cs b/src/Wasl.Domain/Product.cs
+new file mode 100644
+index 0000000..09ae532
+--- /dev/null
++++ b/src/Wasl.Domain/Product.cs
+@@ -0,0 +1,37 @@
++namespace Wasl.Domain;
++
++/// <summary>Unité dans laquelle la contenance d'un produit est exprimée.</summary>
++public enum ProductUnit
++{
++    /// <summary>À la pièce (un pain, une boîte de 6 œufs : la contenance est un nombre de pièces).</summary>
++    Piece,
++    Kilogram,
++    Gram,
++    Litre,
++    Centilitre,
++    Millilitre,
++}
++
++/// <summary>
++/// Article lisible du catalogue (« Lait GrandLait 1L Bouteille », US-022). Il n'est pas lié à une enseigne : ce sont les alias
++/// (US-023) qui relient le nom technique imprimé par une enseigne à un produit.
++/// </summary>
++public sealed class Product : Entity
++{
++    /// <summary>Nom lisible, obligatoire.</summary>
++    public string Name { get; set; } = string.Empty;
++
++    /// <summary>Marque, facultative.</summary>
++    public string? Brand { get; set; }
++
++    public ProductUnit Unit { get; set; } = ProductUnit.Piece;
++
++    /// <summary>Contenance exprimée en <see cref="Unit"/> (1 pour une bouteille de 1 L) ; null si elle n'est pas connue.</summary>
++    public decimal? Content { get; set; }
++
++    /// <summary>Éligibilité aux titres-restaurant par défaut (RG-09), reprise à chaque achat de ce produit.</summary>
++    public bool MealVoucherEligible { get; set; }
++
++    /// <summary>Garantie légale de 2 ans par défaut (appareil électrique ou électronique).</summary>
++    public bool TwoYearWarranty { get; set; }
++}
+diff --git a/src/Wasl.Domain/ReceiptItem.cs b/src/Wasl.Domain/ReceiptItem.cs
+index 458eea4..6cf575d 100644
+--- a/src/Wasl.Domain/ReceiptItem.cs
++++ b/src/Wasl.Domain/ReceiptItem.cs
+@@ -4,7 +4,7 @@ namespace Wasl.Domain;
+ 
+ /// <summary>
+ /// Ligne d'un achat. Les montants sont en centimes. La quantité est décimale (0,734 kg de fromage).
+-/// Les liens vers le catalogue (produit, alias) s'ajouteront avec l'US-022.
++/// <see cref="ProductId"/> relie la ligne à un produit du catalogue (US-022 pour le champ, US-023 pour la liaison) ; null tant qu'elle n'est pas identifiée.
+ /// </summary>
+ /// <param name="Name">Nom de l'article, tel que saisi ou lu sur le ticket.</param>
+ /// <param name="Quantity">Quantité (nombre d'unités, ou poids, ou volume).</param>
+@@ -13,6 +13,7 @@ namespace Wasl.Domain;
+ /// <param name="MealVoucherEligible">L'article peut être payé en titre-restaurant (alimentation).</param>
+ /// <param name="LoyaltyGainCents">Gain de fidélité ou de cagnotte sur la ligne ; null s'il n'y en a pas.</param>
+ /// <param name="TwoYearWarranty">Appareil couvert par la garantie légale de 2 ans.</param>
++/// <param name="ProductId">Produit du catalogue auquel la ligne est rattachée ; null si elle n'est pas identifiée.</param>
+ public sealed record ReceiptItem(
+     string Name,
+     decimal Quantity,
+@@ -20,7 +21,8 @@ public sealed record ReceiptItem(
+     long DiscountCents = 0,
+     bool MealVoucherEligible = false,
+     long? LoyaltyGainCents = null,
+-    bool TwoYearWarranty = false)
++    bool TwoYearWarranty = false,
++    Guid? ProductId = null)
+ {
+     /// <summary>Montant de la ligne : quantité × prix unitaire, arrondi au centime, moins la remise. Calculé, donc jamais stocké.</summary>
+     [JsonIgnore]
+diff --git a/src/Wasl.UI/Components/ProductText.cs b/src/Wasl.UI/Components/ProductText.cs
+new file mode 100644
+index 0000000..b13ff9a
+--- /dev/null
++++ b/src/Wasl.UI/Components/ProductText.cs
+@@ -0,0 +1,61 @@
++using Microsoft.Extensions.Localization;
++using Wasl.Domain;
++using Wasl.UI.Resources;
++
++namespace Wasl.UI.Components;
++
++/// <summary>Textes du catalogue : unité, contenance et messages d'erreur (US-022).</summary>
++public static class ProductText
++{
++    public static string Unit(IStringLocalizer<Strings> L, ProductUnit unit) => unit switch
++    {
++        ProductUnit.Kilogram => L["Unit_Kilogram"].Value,
++        ProductUnit.Gram => L["Unit_Gram"].Value,
++        ProductUnit.Litre => L["Unit_Litre"].Value,
++        ProductUnit.Centilitre => L["Unit_Centilitre"].Value,
++        ProductUnit.Millilitre => L["Unit_Millilitre"].Value,
++        _ => L["Unit_Piece"].Value,
++    };
++
++    /// <summary>« 1 L », « 6 pièce(s) » ; vide si la contenance n'est pas connue.</summary>
++    public static string Content(IStringLocalizer<Strings> L, Product product) =>
++        product.Content is { } content ? $"{Money.FormatQuantity(content)} {Unit(L, product.Unit)}" : string.Empty;
++
++    /// <summary>Deuxième ligne d'un produit : marque, contenance et mentions, séparées par des points médians.</summary>
++    public static string Summary(IStringLocalizer<Strings> L, Product product)
++    {
++        var parts = new List<string>();
++        if (!string.IsNullOrWhiteSpace(product.Brand))
++        {
++            parts.Add(product.Brand);
++        }
++
++        if (product.Content is not null)
++        {
++            parts.Add(Content(L, product));
++        }
++
++        if (product.MealVoucherEligible)
++        {
++            parts.Add(L["Detail_Item_MealVoucher"].Value);
++        }
++
++        if (product.TwoYearWarranty)
++        {
++            parts.Add(L["Detail_Item_Warranty"].Value);
++        }
++
++        return string.Join(" · ", parts);
++    }
++
++    public static string Error(IStringLocalizer<Strings> L, Wasl.Application.ProductError error) => error switch
++    {
++        Wasl.Application.ProductError.NameMissing => L["Product_Error_NameMissing"].Value,
++        Wasl.Application.ProductError.NameTooLong => L["Product_Error_NameTooLong"].Value,
++        Wasl.Application.ProductError.BrandTooLong => L["Product_Error_BrandTooLong"].Value,
++        Wasl.Application.ProductError.ContentInvalid => L["Product_Error_ContentInvalid"].Value,
++        Wasl.Application.ProductError.Duplicate => L["Product_Error_Duplicate"].Value,
++        Wasl.Application.ProductError.InUse => L["Product_Error_InUse"].Value,
++        _ => L["Product_Error_ReplacementInvalid"].Value,
++    };
++}
+diff --git a/src/Wasl.UI/Pages/Catalogue.razor b/src/Wasl.UI/Pages/Catalogue.razor
+new file mode 100644
+index 0000000..d57acf8
+--- /dev/null
++++ b/src/Wasl.UI/Pages/Catalogue.razor
+@@ -0,0 +1,67 @@
++@page "/plus/catalogue"
++@inject IStringLocalizer<Strings> L
++@inject ProductService Products
++
++<PageTitle>@L["Catalog_Title"] · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <BackLink Href="plus" Text="@L["Detail_BackToMore"]" />
++    <h1>@L["Catalog_Title"]</h1>
++    <p class="muted">@L["Catalog_Intro"]</p>
++
++    <div class="actions">
++        <a class="button" href="plus/catalogue/nouveau">@L["Catalog_New"]</a>
++    </div>
++
++    <div class="field">
++        <label for="catalog-search">@L["Catalog_Search"]</label>
++        <input id="catalog-search" type="search" autocomplete="off" maxlength="100" @bind="_query" @bind:event="oninput" @bind:after="SearchAsync" />
++    </div>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_products.Count == 0)
++    {
++        <p class="notice" role="status">@(string.IsNullOrWhiteSpace(_query) ? L["Catalog_Empty"].Value : L["Catalog_NoResult"].Value)</p>
++    }
++    else
++    {
++        <p class="muted" role="status">@string.Format(L["Catalog_Count"].Value, _products.Count)</p>
++        <ul class="list">
++            @foreach (var product in _products)
++            {
++                <li>
++                    <a class="list__item" href="plus/catalogue/@product.Id">
++                        <span class="list__main">@product.Name</span>
++                        <span class="list__sub muted">@ProductText.Summary(L, product)</span>
++                    </a>
++                </li>
++            }
++        </ul>
++    }
++</section>
++
++@code {
++    private IReadOnlyList<Product> _products = [];
++    private string _query = string.Empty;
++    private bool _loading = true;
++    private int _token;
++
++    protected override async Task OnInitializedAsync()
++    {
++        _products = await Products.ListAsync();
++        _loading = false;
++    }
++
++    private async Task SearchAsync()
++    {
++        var token = ++_token;
++        var found = await Products.ListAsync(_query);
++        if (token == _token)
++        {
++            _products = found;
++        }
++    }
++}
+diff --git a/src/Wasl.UI/Pages/More.razor b/src/Wasl.UI/Pages/More.razor
+index d68db50..40f75e0 100644
+--- a/src/Wasl.UI/Pages/More.razor
++++ b/src/Wasl.UI/Pages/More.razor
+@@ -17,6 +17,10 @@
+ 
+     <div class="actions"><a class="button button--secondary" href="plus/nouveautes">@L["WhatsNew_Title"]</a></div>
+ 
++    <h2>@L["Catalog_Title"]</h2>
++    <p class="muted">@L["More_Catalog_Hint"]</p>
++    <div class="actions"><a class="button" href="plus/catalogue">@L["More_Catalog_Link"]</a></div>
++
+     <h2>@L["Backup_Title"]</h2>
+     <p class="muted">@L["More_Backup_Hint"]</p>
+     <div class="actions"><a class="button" href="plus/sauvegarde">@L["More_Backup_Link"]</a></div>
+diff --git a/src/Wasl.UI/Pages/ProductEdit.razor b/src/Wasl.UI/Pages/ProductEdit.razor
+new file mode 100644
+index 0000000..fa0c732
+--- /dev/null
++++ b/src/Wasl.UI/Pages/ProductEdit.razor
+@@ -0,0 +1,232 @@
++@page "/plus/catalogue/nouveau"
++@page "/plus/catalogue/{Id:guid}"
++@inject IStringLocalizer<Strings> L
++@inject ProductService Products
++@inject NavigationManager Navigation
++
++<PageTitle>@(Id is null ? L["Product_NewTitle"] : L["Product_EditTitle"]) · @L["App_Name"]</PageTitle>
++
++<section class="page">
++    <BackLink Href="plus/catalogue" Text="@L["Catalog_Title"]" />
++    <h1>@(Id is null ? L["Product_NewTitle"] : L["Product_EditTitle"])</h1>
++
++    @if (_loading)
++    {
++        <p class="muted" role="status">@L["Storage_Loading"]</p>
++    }
++    else if (_missing)
++    {
++        <p class="notice notice--error" role="alert">@L["Product_NotFound"]</p>
++    }
++    else
++    {
++        @if (_errors.Count > 0)
++        {
++            <ul class="notice notice--error" role="alert">
++                @foreach (var error in _errors)
++                {
++                    <li>@ProductText.Error(L, error)</li>
++                }
++            </ul>
++        }
++
++        @if (_saved)
++        {
++            <p class="notice notice--ok" role="status">@L["Product_Saved"]</p>
++        }
++
++        <div class="form">
++            <div class="field">
++                <label for="product-name">@L["Product_Name"]</label>
++                <input id="product-name" type="text" autocomplete="off" maxlength="150" @bind="_name" />
++            </div>
++            <div class="field">
++                <label for="product-brand">@L["Product_Brand"]</label>
++                <input id="product-brand" type="text" list="product-brands" autocomplete="off" maxlength="100" @bind="_brand" />
++                <datalist id="product-brands">
++                    @foreach (var brand in _brands)
++                    {
++                        <option value="@brand"></option>
++                    }
++                </datalist>
++            </div>
++            <div class="line-card__grid">
++                <div class="field">
++                    <label for="product-content">@L["Product_Content"]</label>
++                    <input id="product-content" type="number" inputmode="decimal" step="any" min="0" @bind="_content" />
++                </div>
++                <div class="field">
++                    <label for="product-unit">@L["Product_Unit"]</label>
++                    <select id="product-unit" @bind="_unit">
++                        @foreach (var unit in _units)
++                        {
++                            <option value="@unit">@ProductText.Unit(L, unit)</option>
++                        }
++                    </select>
++                </div>
++            </div>
++            <label class="check"><input type="checkbox" @bind="_mealVoucher" /> @L["Item_MealVoucher"]</label>
++            <label class="check"><input type="checkbox" @bind="_warranty" /> @L["Item_Warranty"]</label>
++
++            <div class="actions">
++                <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Product_Save"]</button>
++                @if (Id is not null && !_confirmingDelete)
++                {
++                    <button type="button" class="button button--secondary" disabled="@_busy" @onclick="AskDeleteAsync">@L["Product_Delete"]</button>
++                }
++            </div>
++        </div>
++
++        @if (_confirmingDelete)
++        {
++            <div class="notice notice--error" role="alertdialog" aria-labelledby="product-delete-title">
++                @if (_usage is { IsUsed: true } usage)
++                {
++                    <p id="product-delete-title">@string.Format(L["Product_InUse"].Value, usage.Lines, usage.Receipts)</p>
++                    <div class="field">
++                        <label for="product-replacement">@L["Product_Replacement"]</label>
++                        <select id="product-replacement" @bind="_replacementId">
++                            <option value="@Guid.Empty">@L["Product_Replacement_Choose"]</option>
++                            @foreach (var other in _others)
++                            {
++                                <option value="@other.Id">@other.Name@(string.IsNullOrWhiteSpace(other.Brand) ? string.Empty : " · " + other.Brand)</option>
++                            }
++                        </select>
++                    </div>
++                    <div class="actions">
++                        <button type="button" class="button" disabled="@(_busy || _replacementId == Guid.Empty)" @onclick="ConfirmDeleteAsync">@L["Product_Replace_Delete"]</button>
++                        <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
++                    </div>
++                }
++                else
++                {
++                    <p id="product-delete-title">@L["Product_Delete_Confirm"]</p>
++                    <div class="actions">
++                        <button type="button" class="button" disabled="@_busy" @onclick="ConfirmDeleteAsync">@L["Detail_Delete_Yes"]</button>
++                        <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
++                    </div>
++                }
++            </div>
++        }
++    }
++</section>
++
++@code {
++    private static readonly ProductUnit[] _units = Enum.GetValues<ProductUnit>();
++
++    /// <summary>Produit à modifier ; null pour un nouveau produit.</summary>
++    [Parameter]
++    public Guid? Id { get; set; }
++
++    private string? _name;
++    private string? _brand;
++    private decimal? _content;
++    private ProductUnit _unit = ProductUnit.Piece;
++    private bool _mealVoucher;
++    private bool _warranty;
++    private IReadOnlyList<string> _brands = [];
++    private IReadOnlyList<Product> _others = [];
++    private IReadOnlyList<ProductError> _errors = [];
++    private ProductUsage? _usage;
++    private Guid _replacementId = Guid.Empty;
++    private bool _loading = true;
++    private bool _missing;
++    private bool _busy;
++    private bool _saved;
++    private bool _confirmingDelete;
++
++    protected override async Task OnParametersSetAsync()
++    {
++        _loading = true;
++        _missing = false;
++        _saved = false;
++        _confirmingDelete = false;
++        _errors = [];
++
++        var all = await Products.ListAsync();
++        _brands = all.Select(product => product.Brand).Where(brand => !string.IsNullOrWhiteSpace(brand)).Select(brand => brand!).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
++        _others = all.Where(product => product.Id != Id).ToList();
++
++        if (Id is { } id)
++        {
++            var product = await Products.GetAsync(id);
++            if (product is null)
++            {
++                _missing = true;
++            }
++            else
++            {
++                _name = product.Name;
++                _brand = product.Brand;
++                _content = product.Content;
++                _unit = product.Unit;
++                _mealVoucher = product.MealVoucherEligible;
++                _warranty = product.TwoYearWarranty;
++            }
++        }
++
++        _loading = false;
++    }
++
++    private async Task SaveAsync()
++    {
++        _saved = false;
++        _busy = true;
++        try
++        {
++            var input = new ProductInput(_name, _brand, _unit, _content, _mealVoucher, _warranty);
++            var result = Id is { } id ? await Products.UpdateAsync(id, input) : await Products.CreateAsync(input);
++            _errors = result.Errors;
++            if (result.Product is { } product)
++            {
++                if (Id is null)
++                {
++                    Navigation.NavigateTo($"plus/catalogue/{product.Id}");
++                }
++                else
++                {
++                    _saved = true;
++                }
++            }
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++
++    private async Task AskDeleteAsync()
++    {
++        _usage = Id is { } id ? await Products.UsageAsync(id) : null;
++        _replacementId = Guid.Empty;
++        _confirmingDelete = true;
++    }
++
++    private void CancelDelete() => _confirmingDelete = false;
++
++    private async Task ConfirmDeleteAsync()
++    {
++        if (Id is not { } id)
++        {
++            return;
++        }
++
++        _busy = true;
++        try
++        {
++            var result = await Products.DeleteAsync(id, _replacementId == Guid.Empty ? null : _replacementId);
++            if (result.IsSuccess)
++            {
++                Navigation.NavigateTo("plus/catalogue");
++                return;
++            }
++
++            _errors = result.Errors;
++            _usage = result.Usage ?? _usage;
++        }
++        finally
++        {
++            _busy = false;
++        }
++    }
++}
+diff --git a/src/Wasl.UI/Resources/Strings.resx b/src/Wasl.UI/Resources/Strings.resx
+index 9fcd0af..ffbe292 100644
+--- a/src/Wasl.UI/Resources/Strings.resx
++++ b/src/Wasl.UI/Resources/Strings.resx
+@@ -469,4 +469,41 @@
+   <data name="WhatsNew_Release" xml:space="preserve"><value>Version {0}</value></data>
+   <data name="WhatsNew_Release_Date" xml:space="preserve"><value>Version {0} · {1}</value></data>
+   <data name="WhatsNew_Installed" xml:space="preserve"><value>(installée)</value></data>
++  <data name="More_Catalog_Hint" xml:space="preserve"><value>Les produits lisibles (« Lait GrandLait 1L ») qui remplaceront les noms techniques des tickets.</value></data>
++  <data name="More_Catalog_Link" xml:space="preserve"><value>Ouvrir le catalogue</value></data>
++  <data name="Catalog_Title" xml:space="preserve"><value>Catalogue</value></data>
++  <data name="Catalog_Intro" xml:space="preserve"><value>Tes produits : nom lisible, marque, contenance et mentions par défaut.</value></data>
++  <data name="Catalog_New" xml:space="preserve"><value>Nouveau produit</value></data>
++  <data name="Catalog_Search" xml:space="preserve"><value>Rechercher un produit</value></data>
++  <data name="Catalog_Empty" xml:space="preserve"><value>Aucun produit pour le moment. Ajoute le premier.</value></data>
++  <data name="Catalog_NoResult" xml:space="preserve"><value>Aucun produit ne correspond à cette recherche.</value></data>
++  <data name="Catalog_Count" xml:space="preserve"><value>Produits : {0}</value></data>
++  <data name="Product_NewTitle" xml:space="preserve"><value>Nouveau produit</value></data>
++  <data name="Product_EditTitle" xml:space="preserve"><value>Produit</value></data>
++  <data name="Product_NotFound" xml:space="preserve"><value>Ce produit n'existe plus.</value></data>
++  <data name="Product_Saved" xml:space="preserve"><value>Produit enregistré.</value></data>
++  <data name="Product_Name" xml:space="preserve"><value>Nom lisible</value></data>
++  <data name="Product_Brand" xml:space="preserve"><value>Marque</value></data>
++  <data name="Product_Content" xml:space="preserve"><value>Contenance</value></data>
++  <data name="Product_Unit" xml:space="preserve"><value>Unité</value></data>
++  <data name="Product_Save" xml:space="preserve"><value>Enregistrer</value></data>
++  <data name="Product_Delete" xml:space="preserve"><value>Supprimer</value></data>
++  <data name="Product_Delete_Confirm" xml:space="preserve"><value>Supprimer ce produit ?</value></data>
++  <data name="Product_InUse" xml:space="preserve"><value>Ce produit est utilisé par {0} ligne(s) d'achat ({1} achat(s)). Choisis un produit qui les remplacera.</value></data>
++  <data name="Product_Replacement" xml:space="preserve"><value>Remplacer par</value></data>
++  <data name="Product_Replacement_Choose" xml:space="preserve"><value>Choisir un produit</value></data>
++  <data name="Product_Replace_Delete" xml:space="preserve"><value>Remplacer et supprimer</value></data>
++  <data name="Product_Error_NameMissing" xml:space="preserve"><value>Le nom du produit est obligatoire.</value></data>
++  <data name="Product_Error_NameTooLong" xml:space="preserve"><value>Le nom du produit est trop long (150 caractères au plus).</value></data>
++  <data name="Product_Error_BrandTooLong" xml:space="preserve"><value>La marque est trop longue (100 caractères au plus).</value></data>
++  <data name="Product_Error_ContentInvalid" xml:space="preserve"><value>La contenance doit être un nombre positif, ou rester vide.</value></data>
++  <data name="Product_Error_Duplicate" xml:space="preserve"><value>Un produit de même nom et de même marque existe déjà.</value></data>
++  <data name="Product_Error_InUse" xml:space="preserve"><value>Ce produit est utilisé par des achats : choisis un produit de remplacement.</value></data>
++  <data name="Product_Error_ReplacementInvalid" xml:space="preserve"><value>Le produit de remplacement n'est pas valide.</value></data>
++  <data name="Unit_Piece" xml:space="preserve"><value>pièce(s)</value></data>
++  <data name="Unit_Kilogram" xml:space="preserve"><value>kg</value></data>
++  <data name="Unit_Gram" xml:space="preserve"><value>g</value></data>
++  <data name="Unit_Litre" xml:space="preserve"><value>L</value></data>
++  <data name="Unit_Centilitre" xml:space="preserve"><value>cl</value></data>
++  <data name="Unit_Millilitre" xml:space="preserve"><value>ml</value></data>
+ </root>
+diff --git a/src/Wasl.Web/Program.cs b/src/Wasl.Web/Program.cs
+index ac3977d..a301c5d 100644
+--- a/src/Wasl.Web/Program.cs
++++ b/src/Wasl.Web/Program.cs
+@@ -18,6 +18,7 @@ builder.Services
+     .AddDocumentRepository<Receipt>("receipts")
+     .AddDocumentRepository<AppSettings>("settings")
+     .AddDocumentRepository<PendingScan>("pendingScans")
++    .AddDocumentRepository<Product>("products")
+     .AddWaslUi();
+ 
+ await builder.Build().RunAsync();
+diff --git a/tests/Wasl.Application.Tests/ProductServiceTests.cs b/tests/Wasl.Application.Tests/ProductServiceTests.cs
+new file mode 100644
+index 0000000..210a5a0
+--- /dev/null
++++ b/tests/Wasl.Application.Tests/ProductServiceTests.cs
+@@ -0,0 +1,295 @@
++using AwesomeAssertions;
++using Wasl.Client.Core.Storage;
++using Wasl.Domain;
++
++namespace Wasl.Application.Tests;
++
++public class ProductServiceTests
++{
++    private static readonly FixedClock Clock = new(new DateTimeOffset(2027, 1, 2, 12, 0, 0, TimeSpan.Zero));
++
++    private static (ProductService Service, InMemoryRepository<Receipt> Receipts) CreateSut()
++    {
++        var receipts = new InMemoryRepository<Receipt>(Clock);
++        return (new ProductService(new InMemoryRepository<Product>(Clock), receipts), receipts);
++    }
++
++    private static ProductInput Input(string? name = "Lait GrandLait 1L", string? brand = "GrandLait", decimal? content = 1m, ProductUnit unit = ProductUnit.Litre) =>
++        new(name, brand, unit, content, true, false);
++
++    private static async Task<Guid> UseAsync(InMemoryRepository<Receipt> receipts, Guid productId, int lines)
++    {
++        var receipt = new Receipt { StoreName = "Carrefour", PurchasedAt = Clock.GetUtcNow(), TotalCents = 1000 };
++        for (var index = 0; index < lines; index++)
++        {
++            receipt.Items.Add(new ReceiptItem($"LAIT {index}", 1, 109, ProductId: productId));
++        }
++
++        await receipts.AddAsync(receipt);
++        return receipt.Id;
++    }
++
++    [Fact]
++    public async Task CreateAsync_stores_the_trimmed_product()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.CreateAsync(Input("  Lait GrandLait 1L  ", "  GrandLait "));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        var stored = await service.GetAsync(result.Product!.Id);
++        stored!.Name.Should().Be("Lait GrandLait 1L");
++        stored.Brand.Should().Be("GrandLait");
++        stored.Unit.Should().Be(ProductUnit.Litre);
++        stored.Content.Should().Be(1m);
++        stored.MealVoucherEligible.Should().BeTrue();
++        stored.TwoYearWarranty.Should().BeFalse();
++    }
++
++    [Fact]
++    public async Task CreateAsync_turns_a_blank_brand_into_no_brand_and_accepts_an_unknown_content()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.CreateAsync(Input("Baguette", "   ", null, ProductUnit.Piece));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        result.Product!.Brand.Should().BeNull();
++        result.Product.Content.Should().BeNull();
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("   ")]
++    public async Task CreateAsync_refuses_a_missing_name(string? name)
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.CreateAsync(Input(name));
++
++        // Assert
++        result.Errors.Should().Equal(ProductError.NameMissing);
++        (await service.ListAsync()).Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task CreateAsync_refuses_too_long_texts()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.CreateAsync(Input(new string('a', ProductService.MaxNameLength + 1), new string('b', ProductService.MaxBrandLength + 1)));
++
++        // Assert
++        result.Errors.Should().BeEquivalentTo([ProductError.NameTooLong, ProductError.BrandTooLong]);
++    }
++
++    [Theory]
++    [InlineData(0)]
++    [InlineData(-1)]
++    [InlineData(1_000_001)]
++    public async Task CreateAsync_refuses_an_invalid_content(int content)
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.CreateAsync(Input(content: content));
++
++        // Assert
++        result.Errors.Should().Equal(ProductError.ContentInvalid);
++    }
++
++    [Fact]
++    public async Task CreateAsync_refuses_a_duplicate_name_and_brand_ignoring_case_and_accents()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.CreateAsync(Input("Pâtes Penne", "Panzani"));
++
++        // Act
++        var duplicate = await service.CreateAsync(Input("  pates penne ", "PANZANI"));
++        var otherBrand = await service.CreateAsync(Input("Pâtes Penne", "Barilla"));
++
++        // Assert
++        duplicate.Errors.Should().Equal(ProductError.Duplicate);
++        otherBrand.IsSuccess.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task UpdateAsync_changes_the_product_and_does_not_flag_itself_as_a_duplicate()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var created = (await service.CreateAsync(Input())).Product!;
++
++        // Act
++        var result = await service.UpdateAsync(created.Id, Input("Lait GrandLait 1L", "GrandLait", 1.5m));
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        (await service.GetAsync(created.Id))!.Content.Should().Be(1.5m);
++    }
++
++    [Fact]
++    public async Task UpdateAsync_refuses_a_name_taken_by_another_product()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.CreateAsync(Input("Farine", "Francine"));
++        var other = (await service.CreateAsync(Input("Sucre", "Béghin"))).Product!;
++
++        // Act
++        var result = await service.UpdateAsync(other.Id, Input("Farine", "Francine"));
++
++        // Assert
++        result.Errors.Should().Equal(ProductError.Duplicate);
++        (await service.GetAsync(other.Id))!.Name.Should().Be("Sucre");
++    }
++
++    [Fact]
++    public async Task UpdateAsync_throws_for_an_unknown_product()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var act = () => service.UpdateAsync(Guid.NewGuid(), Input());
++
++        // Assert
++        await act.Should().ThrowAsync<KeyNotFoundException>();
++    }
++
++    [Fact]
++    public async Task ListAsync_sorts_by_name_and_finds_words_in_name_or_brand_ignoring_case_and_accents()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        await service.CreateAsync(Input("Œufs plein air", "Loué", 6, ProductUnit.Piece));
++        await service.CreateAsync(Input("Lait GrandLait 1L", "GrandLait"));
++        await service.CreateAsync(Input("Lait Candia 1L", "Candia"));
++
++        // Act
++        var all = await service.ListAsync();
++        var milk = await service.ListAsync("lait grand");
++        var byBrand = await service.ListAsync("CANDIA");
++        var none = await service.ListAsync("chocolat");
++
++        // Assert
++        all.Select(product => product.Name).Should().Equal("Lait Candia 1L", "Lait GrandLait 1L", "Œufs plein air");
++        milk.Select(product => product.Name).Should().Equal("Lait GrandLait 1L");
++        byBrand.Select(product => product.Name).Should().Equal("Lait Candia 1L");
++        none.Should().BeEmpty();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_removes_an_unused_product()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++        var product = (await service.CreateAsync(Input())).Product!;
++
++        // Act
++        var result = await service.DeleteAsync(product.Id);
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        (await service.GetAsync(product.Id)).Should().BeNull();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_refuses_a_used_product_and_reports_its_usage()
++    {
++        // Arrange
++        var (service, receipts) = CreateSut();
++        var product = (await service.CreateAsync(Input())).Product!;
++        await UseAsync(receipts, product.Id, 2);
++        await UseAsync(receipts, product.Id, 1);
++
++        // Act
++        var result = await service.DeleteAsync(product.Id);
++
++        // Assert
++        result.Errors.Should().Equal(ProductError.InUse);
++        result.Usage.Should().Be(new ProductUsage(2, 3));
++        (await service.GetAsync(product.Id)).Should().NotBeNull();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_moves_the_lines_to_the_replacement_product()
++    {
++        // Arrange
++        var (service, receipts) = CreateSut();
++        var product = (await service.CreateAsync(Input())).Product!;
++        var replacement = (await service.CreateAsync(Input("Lait Candia 1L", "Candia"))).Product!;
++        var receiptId = await UseAsync(receipts, product.Id, 2);
++
++        // Act
++        var result = await service.DeleteAsync(product.Id, replacement.Id);
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++        (await service.GetAsync(product.Id)).Should().BeNull();
++        (await receipts.GetAsync(receiptId))!.Items.Should().OnlyContain(item => item.ProductId == replacement.Id);
++        (await service.UsageAsync(replacement.Id)).Should().Be(new ProductUsage(1, 2));
++    }
++
++    [Fact]
++    public async Task DeleteAsync_refuses_an_unknown_or_identical_replacement_and_changes_nothing()
++    {
++        // Arrange
++        var (service, receipts) = CreateSut();
++        var product = (await service.CreateAsync(Input())).Product!;
++        var receiptId = await UseAsync(receipts, product.Id, 1);
++
++        // Act
++        var unknown = await service.DeleteAsync(product.Id, Guid.NewGuid());
++        var itself = await service.DeleteAsync(product.Id, product.Id);
++
++        // Assert
++        unknown.Errors.Should().Equal(ProductError.ReplacementInvalid);
++        itself.Errors.Should().Equal(ProductError.ReplacementInvalid);
++        (await service.GetAsync(product.Id)).Should().NotBeNull();
++        (await receipts.GetAsync(receiptId))!.Items.Should().OnlyContain(item => item.ProductId == product.Id);
++    }
++
++    [Fact]
++    public async Task UsageAsync_ignores_deleted_purchases()
++    {
++        // Arrange
++        var (service, receipts) = CreateSut();
++        var product = (await service.CreateAsync(Input())).Product!;
++        var receiptId = await UseAsync(receipts, product.Id, 1);
++        await receipts.DeleteAsync(receiptId);
++
++        // Act
++        var usage = await service.UsageAsync(product.Id);
++
++        // Assert
++        usage.Should().Be(new ProductUsage(0, 0));
++        (await service.DeleteAsync(product.Id)).IsSuccess.Should().BeTrue();
++    }
++
++    [Fact]
++    public async Task DeleteAsync_ignores_an_unknown_product()
++    {
++        // Arrange
++        var (service, _) = CreateSut();
++
++        // Act
++        var result = await service.DeleteAsync(Guid.NewGuid());
++
++        // Assert
++        result.IsSuccess.Should().BeTrue();
++    }
++}
+diff --git a/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+index 87506be..04e0d4d 100644
+--- a/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
++++ b/tests/Wasl.Client.Core.Tests/BackupServiceTests.cs
+@@ -108,7 +108,7 @@ public class BackupServiceTests
+         // Assert
+         using var parsed = JsonDocument.Parse(file.Content);
+         var collections = parsed.RootElement.GetProperty("collections");
+-        collections.EnumerateObject().Select(p => p.Name).Should().Equal("receipts");
++        collections.EnumerateObject().Select(p => p.Name).Should().Equal("receipts", "products");
+         collections.GetProperty("receipts").EnumerateArray().Select(r => r.GetProperty("id").GetString()).Should().Equal(IdA, IdB);
+     }
+ 
+diff --git a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+index 87b1387..91de74c 100644
+--- a/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
++++ b/tests/Wasl.Client.Core.Tests/SchemaMigrationsTests.cs
+@@ -93,6 +93,20 @@ public class SchemaMigrationsTests
+         actual.Should().Be(expected);
+     }
+ 
++    [Fact]
++    public void Migration_5_is_frozen()
++    {
++        // Arrange
++        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 6.
++        var expected = """{"version":5,"description":"Collection des produits du catalogue","operations":[{"kind":"createCollection","collection":"products","property":null,"unique":false}]}""";
++
++        // Act
++        var actual = JsonSerializer.Serialize(SchemaMigrations.All[4], StorageJson.Options);
++
++        // Assert
++        actual.Should().Be(expected);
++    }
++
+     [Fact]
+     public void Every_collection_is_classified_for_backup_exactly_once()
+     {
+-- 
+2.43.0
+

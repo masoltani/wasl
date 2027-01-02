@@ -108,7 +108,7 @@ public class BackupServiceTests
         // Assert
         using var parsed = JsonDocument.Parse(file.Content);
         var collections = parsed.RootElement.GetProperty("collections");
-        collections.EnumerateObject().Select(p => p.Name).Should().Equal("receipts");
+        collections.EnumerateObject().Select(p => p.Name).Should().Equal("receipts", "products");
         collections.GetProperty("receipts").EnumerateArray().Select(r => r.GetProperty("id").GetString()).Should().Equal(IdA, IdB);
     }
 

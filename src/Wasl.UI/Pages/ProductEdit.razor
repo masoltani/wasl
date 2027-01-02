@@ -1,0 +1,232 @@
+@page "/plus/catalogue/nouveau"
+@page "/plus/catalogue/{Id:guid}"
+@inject IStringLocalizer<Strings> L
+@inject ProductService Products
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? L["Product_NewTitle"] : L["Product_EditTitle"]) · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <BackLink Href="plus/catalogue" Text="@L["Catalog_Title"]" />
+    <h1>@(Id is null ? L["Product_NewTitle"] : L["Product_EditTitle"])</h1>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_missing)
+    {
+        <p class="notice notice--error" role="alert">@L["Product_NotFound"]</p>
+    }
+    else
+    {
+        @if (_errors.Count > 0)
+        {
+            <ul class="notice notice--error" role="alert">
+                @foreach (var error in _errors)
+                {
+                    <li>@ProductText.Error(L, error)</li>
+                }
+            </ul>
+        }
+
+        @if (_saved)
+        {
+            <p class="notice notice--ok" role="status">@L["Product_Saved"]</p>
+        }
+
+        <div class="form">
+            <div class="field">
+                <label for="product-name">@L["Product_Name"]</label>
+                <input id="product-name" type="text" autocomplete="off" maxlength="150" @bind="_name" />
+            </div>
+            <div class="field">
+                <label for="product-brand">@L["Product_Brand"]</label>
+                <input id="product-brand" type="text" list="product-brands" autocomplete="off" maxlength="100" @bind="_brand" />
+                <datalist id="product-brands">
+                    @foreach (var brand in _brands)
+                    {
+                        <option value="@brand"></option>
+                    }
+                </datalist>
+            </div>
+            <div class="line-card__grid">
+                <div class="field">
+                    <label for="product-content">@L["Product_Content"]</label>
+                    <input id="product-content" type="number" inputmode="decimal" step="any" min="0" @bind="_content" />
+                </div>
+                <div class="field">
+                    <label for="product-unit">@L["Product_Unit"]</label>
+                    <select id="product-unit" @bind="_unit">
+                        @foreach (var unit in _units)
+                        {
+                            <option value="@unit">@ProductText.Unit(L, unit)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <label class="check"><input type="checkbox" @bind="_mealVoucher" /> @L["Item_MealVoucher"]</label>
+            <label class="check"><input type="checkbox" @bind="_warranty" /> @L["Item_Warranty"]</label>
+
+            <div class="actions">
+                <button type="button" class="button" disabled="@_busy" @onclick="SaveAsync">@L["Product_Save"]</button>
+                @if (Id is not null && !_confirmingDelete)
+                {
+                    <button type="button" class="button button--secondary" disabled="@_busy" @onclick="AskDeleteAsync">@L["Product_Delete"]</button>
+                }
+            </div>
+        </div>
+
+        @if (_confirmingDelete)
+        {
+            <div class="notice notice--error" role="alertdialog" aria-labelledby="product-delete-title">
+                @if (_usage is { IsUsed: true } usage)
+                {
+                    <p id="product-delete-title">@string.Format(L["Product_InUse"].Value, usage.Lines, usage.Receipts)</p>
+                    <div class="field">
+                        <label for="product-replacement">@L["Product_Replacement"]</label>
+                        <select id="product-replacement" @bind="_replacementId">
+                            <option value="@Guid.Empty">@L["Product_Replacement_Choose"]</option>
+                            @foreach (var other in _others)
+                            {
+                                <option value="@other.Id">@other.Name@(string.IsNullOrWhiteSpace(other.Brand) ? string.Empty : " · " + other.Brand)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="button" disabled="@(_busy || _replacementId == Guid.Empty)" @onclick="ConfirmDeleteAsync">@L["Product_Replace_Delete"]</button>
+                        <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
+                    </div>
+                }
+                else
+                {
+                    <p id="product-delete-title">@L["Product_Delete_Confirm"]</p>
+                    <div class="actions">
+                        <button type="button" class="button" disabled="@_busy" @onclick="ConfirmDeleteAsync">@L["Detail_Delete_Yes"]</button>
+                        <button type="button" class="button button--secondary" @onclick="CancelDelete">@L["Detail_Delete_No"]</button>
+                    </div>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private static readonly ProductUnit[] _units = Enum.GetValues<ProductUnit>();
+
+    /// <summary>Produit à modifier ; null pour un nouveau produit.</summary>
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private string? _name;
+    private string? _brand;
+    private decimal? _content;
+    private ProductUnit _unit = ProductUnit.Piece;
+    private bool _mealVoucher;
+    private bool _warranty;
+    private IReadOnlyList<string> _brands = [];
+    private IReadOnlyList<Product> _others = [];
+    private IReadOnlyList<ProductError> _errors = [];
+    private ProductUsage? _usage;
+    private Guid _replacementId = Guid.Empty;
+    private bool _loading = true;
+    private bool _missing;
+    private bool _busy;
+    private bool _saved;
+    private bool _confirmingDelete;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _missing = false;
+        _saved = false;
+        _confirmingDelete = false;
+        _errors = [];
+
+        var all = await Products.ListAsync();
+        _brands = all.Select(product => product.Brand).Where(brand => !string.IsNullOrWhiteSpace(brand)).Select(brand => brand!).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+        _others = all.Where(product => product.Id != Id).ToList();
+
+        if (Id is { } id)
+        {
+            var product = await Products.GetAsync(id);
+            if (product is null)
+            {
+                _missing = true;
+            }
+            else
+            {
+                _name = product.Name;
+                _brand = product.Brand;
+                _content = product.Content;
+                _unit = product.Unit;
+                _mealVoucher = product.MealVoucherEligible;
+                _warranty = product.TwoYearWarranty;
+            }
+        }
+
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saved = false;
+        _busy = true;
+        try
+        {
+            var input = new ProductInput(_name, _brand, _unit, _content, _mealVoucher, _warranty);
+            var result = Id is { } id ? await Products.UpdateAsync(id, input) : await Products.CreateAsync(input);
+            _errors = result.Errors;
+            if (result.Product is { } product)
+            {
+                if (Id is null)
+                {
+                    Navigation.NavigateTo($"plus/catalogue/{product.Id}");
+                }
+                else
+                {
+                    _saved = true;
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AskDeleteAsync()
+    {
+        _usage = Id is { } id ? await Products.UsageAsync(id) : null;
+        _replacementId = Guid.Empty;
+        _confirmingDelete = true;
+    }
+
+    private void CancelDelete() => _confirmingDelete = false;
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (Id is not { } id)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await Products.DeleteAsync(id, _replacementId == Guid.Empty ? null : _replacementId);
+            if (result.IsSuccess)
+            {
+                Navigation.NavigateTo("plus/catalogue");
+                return;
+            }
+
+            _errors = result.Errors;
+            _usage = result.Usage ?? _usage;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

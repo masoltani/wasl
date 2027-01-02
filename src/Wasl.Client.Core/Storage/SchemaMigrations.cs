@@ -27,6 +27,10 @@ public static class SchemaMigrations
         [
             new(MigrationKinds.CreateCollection, "pendingScans"),
         ]),
+        new(5, "Collection des produits du catalogue",
+        [
+            new(MigrationKinds.CreateCollection, "products"),
+        ]),
     ];
 
     /// <summary>Toutes les collections créées par les migrations.</summary>
