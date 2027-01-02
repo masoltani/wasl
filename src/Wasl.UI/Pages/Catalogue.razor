@@ -1,0 +1,67 @@
+@page "/plus/catalogue"
+@inject IStringLocalizer<Strings> L
+@inject ProductService Products
+
+<PageTitle>@L["Catalog_Title"] · @L["App_Name"]</PageTitle>
+
+<section class="page">
+    <BackLink Href="plus" Text="@L["Detail_BackToMore"]" />
+    <h1>@L["Catalog_Title"]</h1>
+    <p class="muted">@L["Catalog_Intro"]</p>
+
+    <div class="actions">
+        <a class="button" href="plus/catalogue/nouveau">@L["Catalog_New"]</a>
+    </div>
+
+    <div class="field">
+        <label for="catalog-search">@L["Catalog_Search"]</label>
+        <input id="catalog-search" type="search" autocomplete="off" maxlength="100" @bind="_query" @bind:event="oninput" @bind:after="SearchAsync" />
+    </div>
+
+    @if (_loading)
+    {
+        <p class="muted" role="status">@L["Storage_Loading"]</p>
+    }
+    else if (_products.Count == 0)
+    {
+        <p class="notice" role="status">@(string.IsNullOrWhiteSpace(_query) ? L["Catalog_Empty"].Value : L["Catalog_NoResult"].Value)</p>
+    }
+    else
+    {
+        <p class="muted" role="status">@string.Format(L["Catalog_Count"].Value, _products.Count)</p>
+        <ul class="list">
+            @foreach (var product in _products)
+            {
+                <li>
+                    <a class="list__item" href="plus/catalogue/@product.Id">
+                        <span class="list__main">@product.Name</span>
+                        <span class="list__sub muted">@ProductText.Summary(L, product)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<Product> _products = [];
+    private string _query = string.Empty;
+    private bool _loading = true;
+    private int _token;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _products = await Products.ListAsync();
+        _loading = false;
+    }
+
+    private async Task SearchAsync()
+    {
+        var token = ++_token;
+        var found = await Products.ListAsync(_query);
+        if (token == _token)
+        {
+            _products = found;
+        }
+    }
+}

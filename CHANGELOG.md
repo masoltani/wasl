@@ -6,6 +6,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 **Règle : chaque livraison (US, correctif ou bug) ajoute ici, en tête, une version, et c'est le seul endroit à modifier.** La version de l'application est la première version numérotée de ce fichier (lue par `Directory.Build.props`). Nouvelle fonction : version mineure (0.X.0). Correctif ou bug : version de correctif (0.X.Y). Rubriques : « Nouveautés », « Améliorations », « Corrections ».
 
+## [0.23.0] - 2027-01-02
+
+### Nouveautés
+
+- Un catalogue de produits (« Plus » > Catalogue) : tu peux créer, modifier et rechercher tes produits avec un nom lisible, une marque, une unité, une contenance, l'éligibilité titre-restaurant et la garantie de 2 ans.
+- La recherche ignore les accents et les majuscules, et cherche aussi dans la marque.
+- Supprimer un produit déjà utilisé dans tes achats est refusé, sauf si tu choisis un produit de remplacement : tes achats sont alors reportés dessus.
+- Ton catalogue est inclus dans la sauvegarde de tes données.
+
 ## [0.22.0] - 2027-01-01
 
 ### Nouveautés

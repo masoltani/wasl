@@ -12,7 +12,7 @@ public static class BackupFormat
     public const int Version = 1;
 
     /// <summary>Collections exportées et importées.</summary>
-    public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts"];
+    public static IReadOnlyList<string> BackedUpCollections { get; } = ["receipts", "products"];
 
     /// <summary>Collections exportées seulement si l'utilisateur le demande (originaux des tickets, lourds), toujours importables.</summary>
     public static IReadOnlyList<string> OptionalCollections { get; } = ["receiptOriginals"];

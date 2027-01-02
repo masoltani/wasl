@@ -94,6 +94,20 @@ public class SchemaMigrationsTests
     }
 
     [Fact]
+    public void Migration_5_is_frozen()
+    {
+        // Arrange
+        // Une migration livrée ne change jamais. Si ce test échoue, ne pas l'adapter : ajouter une migration 6.
+        var expected = """{"version":5,"description":"Collection des produits du catalogue","operations":[{"kind":"createCollection","collection":"products","property":null,"unique":false}]}""";
+
+        // Act
+        var actual = JsonSerializer.Serialize(SchemaMigrations.All[4], StorageJson.Options);
+
+        // Assert
+        actual.Should().Be(expected);
+    }
+
+    [Fact]
     public void Every_collection_is_classified_for_backup_exactly_once()
     {
         // Arrange
